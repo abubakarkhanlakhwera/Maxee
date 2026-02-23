@@ -81,31 +81,31 @@
 
 ### Sync Engine (Backend)
 
-- [ ] T025 [US2] Add sync_queue table creation to SQLite schema in backend/services/database_service.py
-- [ ] T026 [US2] Add sync enqueue helper method to DatabaseService — automatically creates sync_queue entries on insert/update/delete operations when Supabase is configured
-- [ ] T027 [US2] Create SyncService with push logic (dequeue sync_queue items, upsert to Supabase, mark synced) in backend/services/sync_service.py
-- [ ] T028 [US2] Add pull logic to SyncService — fetch records from Supabase where updated_at > last_sync_at, upsert into SQLite
-- [ ] T029 [US2] Add conflict resolution to SyncService — compare updated_at timestamps, keep newer version (last-write-wins)
-- [ ] T030 [US2] Add background polling task (asyncio.create_task with configurable interval) to SyncService in backend/services/sync_service.py
+- [x] T025 [US2] Add sync_queue table creation to SQLite schema in backend/services/database_service.py
+- [x] T026 [US2] Add sync enqueue helper method to DatabaseService — automatically creates sync_queue entries on insert/update/delete operations when Supabase is configured
+- [x] T027 [US2] Create SyncService with push logic (dequeue sync_queue items, upsert to Supabase, mark synced) in backend/services/sync_service.py
+- [x] T028 [US2] Add pull logic to SyncService — fetch records from Supabase where updated_at > last_sync_at, upsert into SQLite
+- [x] T029 [US2] Add conflict resolution to SyncService — compare updated_at timestamps, keep newer version (last-write-wins)
+- [x] T030 [US2] Add background polling task (asyncio.create_task with configurable interval) to SyncService in backend/services/sync_service.py
 
 ### Auth & Supabase Integration (Backend)
 
-- [ ] T031 [US2] Create auth router with login, signup, refresh, logout endpoints proxying to Supabase Auth in backend/routers/auth.py
-- [ ] T032 [US2] Create sync router with test-connection, trigger, status endpoints in backend/routers/sync.py
-- [ ] T033 [US2] Refactor backend/services/supabase_service.py — make get_supabase_for_user() use access_token from auth session, add connection test method
-- [ ] T034 [US2] Register sync and auth routers in backend/main.py, start/stop SyncService background task in lifespan
+- [x] T031 [US2] Create auth router with login, signup, refresh, logout endpoints proxying to Supabase Auth in backend/routers/auth.py
+- [x] T032 [US2] Create sync router with test-connection, trigger, status endpoints in backend/routers/sync.py
+- [x] T033 [US2] Refactor backend/services/supabase_service.py — make get_supabase_for_user() use access_token from auth session, add connection test method
+- [x] T034 [US2] Register sync and auth routers in backend/main.py, start/stop SyncService background task in lifespan
 
 ### Supabase Schema Migration
 
-- [ ] T035 [P] [US2] Create Supabase migration to add user_id, deleted_at, sync_status columns to all IMAx tables (conversations, messages, cost_logs, system_prompts, provider_configs, api_key_pool, user_settings)
-- [ ] T036 [P] [US2] Create Supabase migration to enable RLS on all IMAx tables and create policies (auth.uid() = user_id for SELECT, INSERT, UPDATE, DELETE)
+- [x] T035 [P] [US2] Create Supabase migration to add user_id, deleted_at, sync_status columns to all IMAx tables (conversations, messages, cost_logs, system_prompts, provider_configs, api_key_pool, user_settings)
+- [x] T036 [P] [US2] Create Supabase migration to enable RLS on all IMAx tables and create policies (auth.uid() = user_id for SELECT, INSERT, UPDATE, DELETE)
 
 ### Frontend Integration
 
-- [ ] T037 [US2] Add sync and auth API methods (testConnection, triggerSync, getSyncStatus, login, signup, refresh, logout) to IMAx/src/lib/api.ts
-- [ ] T038 [P] [US2] Create useAuth hook with login/signup/logout state management in IMAx/src/hooks/useAuth.ts
-- [ ] T039 [P] [US2] Create useSync hook with sync status polling, manual trigger, connection test in IMAx/src/hooks/useSync.ts
-- [ ] T040 [US2] Add sync settings section to settings page — Supabase URL, anon key, enable/disable toggle, test connection button, sync status indicator
+- [x] T037 [US2] Add sync and auth API methods (testConnection, triggerSync, getSyncStatus, login, signup, refresh, logout) to IMAx/src/lib/api.ts
+- [x] T038 [P] [US2] Create useAuth hook with login/signup/logout state management in IMAx/src/hooks/useAuth.ts
+- [x] T039 [P] [US2] Create useSync hook with sync status polling, manual trigger, connection test in IMAx/src/hooks/useSync.ts
+- [x] T040 [US2] Add sync settings section to settings page — Supabase URL, anon key, enable/disable toggle, test connection button, sync status indicator
 
 **Checkpoint**: At this point, offline + cloud sync works. Data syncs bidirectionally with Supabase. Multi-device access via auth.
 

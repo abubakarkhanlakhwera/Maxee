@@ -220,6 +220,7 @@ class DatabaseService:
     def __init__(self, sqlite_path: str):
         self.sqlite_path = sqlite_path
         self._db: Optional[aiosqlite.Connection] = None
+        self._sync_enabled: bool = False  # Set by SyncService when Supabase is configured
 
     async def init(self):
         """Open connection, enable WAL, create tables."""
@@ -255,6 +256,11 @@ class DatabaseService:
         except OSError:
             return 0
 
+    async def _maybe_enqueue(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
+        """Conditionally enqueue a sync item if sync is enabled."""
+        if self._sync_enabled:
+            await self.enqueue_sync(table_name, record_id, operation, payload)
+
     # ══════════════════════════════════════════════════════════════════════
     # CONVERSATIONS
     # ══════════════════════════════════════════════════════════════════════
@@ -289,7 +295,9 @@ class DatabaseService:
             ),
         )
         await self.db.commit()
-        return await self.get_conversation(conv_id)
+        result = await self.get_conversation(conv_id)
+        await self._maybe_enqueue("conversations", conv_id, "INSERT")
+        return result
 
     async def get_conversation(self, conv_id: str) -> Optional[dict]:
         """Get a single conversation by ID (excludes soft-deleted)."""
@@ -353,6 +361,7 @@ class DatabaseService:
             params,
         )
         await self.db.commit()
+        await self._maybe_enqueue("conversations", conv_id, "UPDATE")
         return await self.get_conversation(conv_id)
 
     async def soft_delete_conversation(self, conv_id: str) -> Optional[dict]:
@@ -374,6 +383,7 @@ class DatabaseService:
             (now, conv_id),
         )
         await self.db.commit()
+        await self._maybe_enqueue("conversations", conv_id, "DELETE")
         # Return with deleted_at set (bypass the deleted_at IS NULL filter)
         cursor = await self.db.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,))
         row = await cursor.fetchone()
@@ -449,6 +459,7 @@ class DatabaseService:
         )
         await self._update_conversation_aggregates(data["conversation_id"])
         await self.db.commit()
+        await self._maybe_enqueue("messages", msg_id, "INSERT")
 
         cursor = await self.db.execute("SELECT * FROM messages WHERE id = ?", (msg_id,))
         row = await cursor.fetchone()
@@ -498,7 +509,9 @@ class DatabaseService:
             ),
         )
         await self.db.commit()
-        return await self.get_system_prompt(sp_id)
+        result = await self.get_system_prompt(sp_id)
+        await self._maybe_enqueue("system_prompts", sp_id, "INSERT")
+        return result
 
     async def get_system_prompt(self, sp_id: str) -> Optional[dict]:
         cursor = await self.db.execute("SELECT * FROM system_prompts WHERE id = ?", (sp_id,))
@@ -534,12 +547,16 @@ class DatabaseService:
             f"UPDATE system_prompts SET {', '.join(sets)} WHERE id = ?", params
         )
         await self.db.commit()
+        await self._maybe_enqueue("system_prompts", sp_id, "UPDATE")
         return await self.get_system_prompt(sp_id)
 
     async def delete_system_prompt(self, sp_id: str) -> bool:
         cursor = await self.db.execute("DELETE FROM system_prompts WHERE id = ?", (sp_id,))
         await self.db.commit()
-        return cursor.rowcount > 0
+        deleted = cursor.rowcount > 0
+        if deleted:
+            await self._maybe_enqueue("system_prompts", sp_id, "DELETE")
+        return deleted
 
     async def increment_system_prompt_usage(self, sp_id: str):
         await self.db.execute(
@@ -587,7 +604,9 @@ class DatabaseService:
             ),
         )
         await self.db.commit()
-        return await self.get_provider_config(pc_id)
+        result = await self.get_provider_config(pc_id)
+        await self._maybe_enqueue("provider_configs", pc_id, "INSERT")
+        return result
 
     async def get_provider_config(self, pc_id: str) -> Optional[dict]:
         cursor = await self.db.execute("SELECT * FROM provider_configs WHERE id = ?", (pc_id,))
@@ -644,12 +663,16 @@ class DatabaseService:
             f"UPDATE provider_configs SET {', '.join(sets)} WHERE id = ?", params
         )
         await self.db.commit()
+        await self._maybe_enqueue("provider_configs", pc_id, "UPDATE")
         return await self.get_provider_config(pc_id)
 
     async def delete_provider_config(self, pc_id: str) -> bool:
         cursor = await self.db.execute("DELETE FROM provider_configs WHERE id = ?", (pc_id,))
         await self.db.commit()
-        return cursor.rowcount > 0
+        deleted = cursor.rowcount > 0
+        if deleted:
+            await self._maybe_enqueue("provider_configs", pc_id, "DELETE")
+        return deleted
 
     # ══════════════════════════════════════════════════════════════════════
     # USER SETTINGS
@@ -704,6 +727,7 @@ class DatabaseService:
             f"UPDATE user_settings SET {', '.join(sets)} WHERE id = ?", params
         )
         await self.db.commit()
+        await self._maybe_enqueue("user_settings", current["id"], "UPDATE")
         return await self.get_or_create_settings()
 
     # ══════════════════════════════════════════════════════════════════════
@@ -735,6 +759,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM api_key_pool WHERE id = ?", (key_id,))
         row = await cursor.fetchone()
+        await self._maybe_enqueue("api_key_pool", key_id, "INSERT")
         return _row_to_dict(row)
 
     async def list_api_keys(self, provider_key: Optional[str] = None) -> list[dict]:
@@ -775,7 +800,10 @@ class DatabaseService:
     async def delete_api_key(self, key_id: str) -> bool:
         cursor = await self.db.execute("DELETE FROM api_key_pool WHERE id = ?", (key_id,))
         await self.db.commit()
-        return cursor.rowcount > 0
+        deleted = cursor.rowcount > 0
+        if deleted:
+            await self._maybe_enqueue("api_key_pool", key_id, "DELETE")
+        return deleted
 
     # ══════════════════════════════════════════════════════════════════════
     # COST LOGS
@@ -820,6 +848,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM cost_logs WHERE id = ?", (log_id,))
         row = await cursor.fetchone()
+        await self._maybe_enqueue("cost_logs", log_id, "INSERT")
         return _row_to_dict(row) if row else {"id": log_id}
 
     async def list_cost_logs(

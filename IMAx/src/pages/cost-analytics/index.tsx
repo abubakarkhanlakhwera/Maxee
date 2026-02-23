@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useState } from "react";
+import { fetchCostLogs } from "@/lib/api";
+import { PageLayout } from "@/layouts";
+import {
+  Card,
+  Badge,
+  Empty,
+  Input,
+} from "@/components";
+import { BarChart3Icon, Search, DollarSign, Clock, Zap } from "lucide-react";
+import moment from "moment";
+
+const formatCost = (cost: number): string => {
+  if (cost < 0.01) return `$${cost.toFixed(6)}`;
+  if (cost < 1) return `$${cost.toFixed(4)}`;
+  return `$${cost.toFixed(2)}`;
+};
+
+const CostAnalytics = () => {
+  const [logs, setLogs] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [search, setSearch] = useState("");
+
+  const loadLogs = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const data = await fetchCostLogs({ limit: "200" });
+      setLogs(data.logs || []);
+    } catch (error) {
+      console.error("Failed to fetch cost logs:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLogs();
+  }, [loadLogs]);
+
+  const filteredLogs = logs.filter(
+    (log) =>
+      log.model?.toLowerCase().includes(search.toLowerCase()) ||
+      log.provider?.toLowerCase().includes(search.toLowerCase())
+  );
+
+  // Group by date
+  const groupedLogs = filteredLogs.reduce((acc, log) => {
+    const dateKey = moment(log.created_at).format("YYYY-MM-DD");
+    if (!acc[dateKey]) acc[dateKey] = [];
+    acc[dateKey].push(log);
+    return acc;
+  }, {} as Record<string, any[]>);
+
+  const sortedDates = Object.keys(groupedLogs).sort((a, b) =>
+    moment(b).diff(moment(a))
+  );
+
+  return (
+    <PageLayout
+      title="Cost Analytics"
+      description="Detailed breakdown of every AI request, tokens, and costs"
+    >
+      {logs.length === 0 ? (
+        <Empty
+          isLoading={isLoading}
+          icon={BarChart3Icon}
+          title="No cost data yet"
+          description="Start making AI requests to see cost analytics here"
+        />
+      ) : (
+        <div className="flex flex-col gap-6 pb-8">
+          <div className="relative w-1/3">
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="text"
+              placeholder="Search by model or provider..."
+              className="pl-9 focus-visible:ring-0 focus-visible:ring-offset-0"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+
+          {sortedDates.map((dateKey) => (
+            <div key={dateKey} className="flex flex-col gap-3">
+              <p className="text-xs text-muted-foreground select-none font-medium">
+                {moment(dateKey).format("ddd, MMM D, YYYY")}
+                <span className="ml-2 text-primary">
+                  ({groupedLogs[dateKey].length} requests &bull;{" "}
+                  {formatCost(
+                    groupedLogs[dateKey].reduce(
+                      (sum: number, l: any) => sum + (l.cost_usd || 0),
+                      0
+                    )
+                  )}
+                  )
+                </span>
+              </p>
+              <div className="grid grid-cols-1 gap-2">
+                {groupedLogs[dateKey].map((log: any) => (
+                  <Card
+                    key={log.id}
+                    className="shadow-none select-none p-4 gap-0 !bg-black/5 dark:!bg-white/5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex flex-col gap-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium">
+                            {log.model}
+                          </span>
+                          <Badge variant="outline" className="text-xs">
+                            {log.provider}
+                          </Badge>
+                        </div>
+                        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1">
+                            <Zap className="size-3" />
+                            {log.input_tokens?.toLocaleString()} in / {log.output_tokens?.toLocaleString()} out
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Clock className="size-3" />
+                            {log.latency_ms ? `${log.latency_ms}ms` : "N/A"}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <DollarSign className="size-3" />
+                            {formatCost(log.cost_usd || 0)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-sm font-bold text-primary">
+                          {formatCost(log.cost_usd || 0)}
+                        </span>
+                        <p className="text-xs text-muted-foreground">
+                          {moment(log.created_at).format("hh:mm A")}
+                        </p>
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </PageLayout>
+  );
+};
+
+export default CostAnalytics;

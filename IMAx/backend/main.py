@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from config.settings import settings
 from services.database_service import init_db, close_db, get_db
+from services.sync_service import get_sync_service
+from services.supabase_service import get_supabase_from_settings
 from routers import (
     chat_router,
     conversations_router,
@@ -19,6 +21,8 @@ from routers import (
     logs_router,
     settings_router,
 )
+from routers.auth import router as auth_router
+from routers.sync import router as sync_router
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,12 +33,33 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: init SQLite. Shutdown: close connection."""
+    """Startup: init SQLite, optionally start sync. Shutdown: stop sync, close db."""
     logger.info("Starting IMAx backend...")
     await init_db(settings.sqlite_path)
     logger.info("SQLite database ready.")
+
+    # Check if Supabase sync is configured and enabled
+    sync_service = get_sync_service()
+    db = get_db()
+    if settings.supabase_sync_enabled and settings.supabase_url and settings.supabase_anon_key:
+        try:
+            client = get_supabase_from_settings(settings.supabase_url, settings.supabase_anon_key)
+            sync_service.configure(client, settings.supabase_sync_interval_sec)
+            db._sync_enabled = True
+            await sync_service.start()
+            logger.info("Supabase sync service started (interval=%ds).", settings.supabase_sync_interval_sec)
+        except Exception as e:
+            logger.warning("Failed to start sync service: %s. Running in offline-only mode.", e)
+            db._sync_enabled = False
+    else:
+        logger.info("Supabase sync not configured — running in offline-only mode.")
+
     yield
+
     logger.info("Shutting down IMAx backend...")
+    if sync_service.is_running:
+        await sync_service.stop()
+        logger.info("Sync service stopped.")
     await close_db()
     logger.info("Shutdown complete.")
 
@@ -64,6 +89,8 @@ app.include_router(system_prompts_router)
 app.include_router(providers_router)
 app.include_router(logs_router)
 app.include_router(settings_router)
+app.include_router(auth_router)
+app.include_router(sync_router)
 
 
 @app.get("/")
@@ -79,6 +106,7 @@ async def root():
 @app.get("/health")
 async def health():
     db = get_db()
+    sync = get_sync_service()
     queue_depth = await db.get_sync_queue_depth()
     return {
         "status": "ok",
@@ -89,12 +117,12 @@ async def health():
         },
         "supabase": {
             "configured": bool(settings.supabase_url and settings.supabase_anon_key),
-            "connected": False,  # Updated in US2 when sync service is added
+            "connected": sync.is_running,
             "url": settings.supabase_url or None,
         },
         "sync": {
             "queue_depth": queue_depth,
-            "last_sync_at": None,  # Updated in US2
+            "last_sync_at": sync.last_sync_at.isoformat() if sync.last_sync_at else None,
             "enabled": settings.supabase_sync_enabled,
         },
     }

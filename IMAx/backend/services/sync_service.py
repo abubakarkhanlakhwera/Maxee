@@ -1,0 +1,393 @@
+"""
+SyncService — Background bidirectional sync engine for IMAx.
+
+Handles push (local → Supabase), pull (Supabase → local), and conflict
+resolution (last-write-wins via updated_at timestamps).
+
+Runs as an asyncio background task with configurable polling interval.
+"""
+
+import asyncio
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from typing import Optional
+
+from supabase import Client
+
+logger = logging.getLogger(__name__)
+
+# Tables that participate in sync (order matters for FK constraints)
+SYNCABLE_TABLES = [
+    "conversations",
+    "messages",
+    "system_prompts",
+    "provider_configs",
+    "user_settings",
+    "api_key_pool",
+    "cost_logs",
+]
+
+# Columns to exclude from Supabase upsert (local-only metadata)
+EXCLUDED_COLUMNS = {"sync_status"}
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class SyncService:
+    """
+    Background sync engine: polls sync_queue, pushes to Supabase,
+    pulls remote changes, resolves conflicts with last-write-wins.
+    """
+
+    def __init__(self):
+        self._task: Optional[asyncio.Task] = None
+        self._running: bool = False
+        self._last_sync_at: Optional[str] = None
+        self._supabase: Optional[Client] = None
+        self._interval_sec: int = 30
+
+    @property
+    def last_sync_at(self) -> Optional[str]:
+        return self._last_sync_at
+
+    @property
+    def is_running(self) -> bool:
+        return self._running
+
+    def configure(self, supabase_client: Client, interval_sec: int = 30):
+        """Configure the sync engine with a Supabase client."""
+        self._supabase = supabase_client
+        self._interval_sec = interval_sec
+        logger.info(f"SyncService configured (interval={interval_sec}s)")
+
+    # ══════════════════════════════════════════════════════════════════════
+    # PUSH — local → Supabase
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def push(self) -> dict:
+        """
+        Dequeue pending sync items and upsert/delete in Supabase.
+        Returns: {"pushed": int, "errors": list[str]}
+        """
+        from services.database_service import get_db
+
+        if not self._supabase:
+            return {"pushed": 0, "errors": ["Supabase not configured"]}
+
+        db = get_db()
+        items = await db.get_pending_sync_items(limit=100)
+        pushed = 0
+        errors = []
+
+        for item in items:
+            table = item["table_name"]
+            record_id = item["record_id"]
+            operation = item["operation"]
+
+            try:
+                if operation == "DELETE":
+                    # For soft-delete tables, we upsert the deleted_at field
+                    if table in ("conversations", "messages"):
+                        cursor = await db.db.execute(
+                            f"SELECT * FROM {table} WHERE id = ?", (record_id,)
+                        )
+                        row = await cursor.fetchone()
+                        if row:
+                            data = dict(row)
+                            data.pop("sync_status", None)
+                            self._supabase.table(table).upsert(
+                                data, on_conflict="id"
+                            ).execute()
+                    else:
+                        # Hard-delete in Supabase for non-soft-delete tables
+                        self._supabase.table(table).delete().eq(
+                            "id", record_id
+                        ).execute()
+
+                elif operation in ("INSERT", "UPDATE"):
+                    cursor = await db.db.execute(
+                        f"SELECT * FROM {table} WHERE id = ?", (record_id,)
+                    )
+                    row = await cursor.fetchone()
+                    if row:
+                        data = dict(row)
+                        data.pop("sync_status", None)
+                        # Parse JSON columns back for Supabase
+                        for col in ("attached_files", "variables", "metadata"):
+                            if col in data and isinstance(data[col], str):
+                                try:
+                                    data[col] = json.loads(data[col])
+                                except (json.JSONDecodeError, TypeError):
+                                    pass
+                        # Convert SQLite integers to bools for boolean columns
+                        for col in (
+                            "pinned", "archived", "is_default", "supports_streaming",
+                            "supports_images", "is_active", "success", "auto_scroll",
+                            "autostart", "always_on_top", "app_icon_visible",
+                            "supabase_sync_enabled",
+                        ):
+                            if col in data and isinstance(data[col], int):
+                                data[col] = bool(data[col])
+
+                        self._supabase.table(table).upsert(
+                            data, on_conflict="id"
+                        ).execute()
+
+                        # Mark as synced locally
+                        if table != "cost_logs":  # cost_logs have no updated_at
+                            await db.db.execute(
+                                f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
+                                (record_id,),
+                            )
+                        else:
+                            await db.db.execute(
+                                "UPDATE cost_logs SET sync_status = 'synced' WHERE id = ?",
+                                (record_id,),
+                            )
+
+                # Remove from sync queue on success
+                await db.remove_sync_item(item["id"])
+                pushed += 1
+
+            except Exception as e:
+                error_msg = f"Push {operation} {table}/{record_id}: {e}"
+                logger.warning(error_msg)
+                errors.append(error_msg)
+                await db.increment_sync_retry(item["id"], str(e))
+
+        if pushed:
+            await db.db.commit()
+
+        return {"pushed": pushed, "errors": errors}
+
+    # ══════════════════════════════════════════════════════════════════════
+    # PULL — Supabase → local
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def pull(self) -> dict:
+        """
+        Fetch records from Supabase updated since last sync.
+        Upsert into SQLite with conflict resolution (last-write-wins).
+        Returns: {"pulled": int, "conflicts": int, "errors": list[str]}
+        """
+        from services.database_service import get_db
+
+        if not self._supabase:
+            return {"pulled": 0, "conflicts": 0, "errors": ["Supabase not configured"]}
+
+        db = get_db()
+        pulled = 0
+        conflicts = 0
+        errors = []
+        since = self._last_sync_at or "2020-01-01T00:00:00+00:00"
+
+        for table in SYNCABLE_TABLES:
+            try:
+                # Fetch remote records updated since last sync
+                query = self._supabase.table(table).select("*")
+
+                # Use updated_at for tables that have it, created_at for others
+                if table in ("cost_logs",):
+                    query = query.gte("created_at", since)
+                elif table in ("messages",):
+                    query = query.gte("created_at", since)
+                else:
+                    query = query.gte("updated_at", since)
+
+                result = query.execute()
+
+                for remote_row in result.data:
+                    record_id = remote_row.get("id")
+                    if not record_id:
+                        continue
+
+                    # Check local record
+                    cursor = await db.db.execute(
+                        f"SELECT * FROM {table} WHERE id = ?", (record_id,)
+                    )
+                    local_row = await cursor.fetchone()
+
+                    if local_row:
+                        local_dict = dict(local_row)
+                        # Conflict resolution: last-write-wins
+                        conflict_resolved = self._resolve_conflict(
+                            table, local_dict, remote_row
+                        )
+                        if conflict_resolved == "remote":
+                            await self._upsert_local(db, table, remote_row)
+                            pulled += 1
+                            conflicts += 1
+                        elif conflict_resolved == "skip":
+                            # Local is newer, skip
+                            pass
+                    else:
+                        # New remote record — insert locally
+                        await self._upsert_local(db, table, remote_row)
+                        pulled += 1
+
+            except Exception as e:
+                error_msg = f"Pull {table}: {e}"
+                logger.warning(error_msg)
+                errors.append(error_msg)
+
+        if pulled:
+            await db.db.commit()
+
+        return {"pulled": pulled, "conflicts": conflicts, "errors": errors}
+
+    def _resolve_conflict(self, table: str, local: dict, remote: dict) -> str:
+        """
+        Compare timestamps and decide: 'remote' (use remote), 'skip' (keep local).
+        Uses last-write-wins strategy.
+        """
+        # Determine timestamp field
+        if table in ("cost_logs", "messages"):
+            ts_field = "created_at"
+        else:
+            ts_field = "updated_at"
+
+        local_ts = local.get(ts_field, "")
+        remote_ts = remote.get(ts_field, "")
+
+        if not local_ts or not remote_ts:
+            return "remote"  # If we can't compare, prefer remote
+
+        # If local was modified but not yet synced (pending), check timestamps
+        if local.get("sync_status") == "pending":
+            # Local has unsaved changes — only take remote if it's strictly newer
+            if remote_ts > local_ts:
+                return "remote"
+            return "skip"
+
+        # Local is synced or local_only — take remote if equal or newer
+        if remote_ts >= local_ts:
+            return "remote"
+        return "skip"
+
+    async def _upsert_local(self, db, table: str, remote_row: dict):
+        """Insert or replace a remote record into local SQLite."""
+        # Get column names from the row
+        columns = list(remote_row.keys())
+        # Add sync_status as 'synced'
+        if "sync_status" not in columns:
+            columns.append("sync_status")
+            remote_row["sync_status"] = "synced"
+        else:
+            remote_row["sync_status"] = "synced"
+
+        # Serialize JSON columns
+        for col in ("attached_files", "variables", "metadata"):
+            if col in remote_row and isinstance(remote_row[col], (dict, list)):
+                remote_row[col] = json.dumps(remote_row[col])
+
+        # Convert booleans to integers for SQLite
+        for col in (
+            "pinned", "archived", "is_default", "supports_streaming",
+            "supports_images", "is_active", "success", "auto_scroll",
+            "autostart", "always_on_top", "app_icon_visible",
+            "supabase_sync_enabled",
+        ):
+            if col in remote_row and isinstance(remote_row[col], bool):
+                remote_row[col] = 1 if remote_row[col] else 0
+
+        placeholders = ", ".join(["?"] * len(columns))
+        col_names = ", ".join(columns)
+        values = [remote_row.get(c) for c in columns]
+
+        await db.db.execute(
+            f"INSERT OR REPLACE INTO {table} ({col_names}) VALUES ({placeholders})",
+            values,
+        )
+
+    # ══════════════════════════════════════════════════════════════════════
+    # SYNC CYCLE — push + pull
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def sync_cycle(self) -> dict:
+        """Run a full sync cycle: push then pull."""
+        start = time.monotonic()
+
+        push_result = await self.push()
+        pull_result = await self.pull()
+
+        duration_ms = int((time.monotonic() - start) * 1000)
+        self._last_sync_at = _now_iso()
+
+        result = {
+            "pushed": push_result["pushed"],
+            "pulled": pull_result["pulled"],
+            "conflicts": pull_result["conflicts"],
+            "errors": push_result["errors"] + pull_result["errors"],
+            "duration_ms": duration_ms,
+        }
+
+        total = result["pushed"] + result["pulled"]
+        if total > 0 or result["errors"]:
+            logger.info(
+                f"Sync cycle: pushed={result['pushed']}, pulled={result['pulled']}, "
+                f"conflicts={result['conflicts']}, errors={len(result['errors'])}, "
+                f"duration={duration_ms}ms"
+            )
+
+        return result
+
+    # ══════════════════════════════════════════════════════════════════════
+    # BACKGROUND TASK — polling loop
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def start(self):
+        """Start the background sync polling task."""
+        if self._running:
+            logger.warning("SyncService already running")
+            return
+        if not self._supabase:
+            logger.info("SyncService not started — Supabase not configured")
+            return
+
+        self._running = True
+        self._task = asyncio.create_task(self._polling_loop())
+        logger.info(f"SyncService background task started (interval={self._interval_sec}s)")
+
+    async def stop(self):
+        """Stop the background sync polling task."""
+        self._running = False
+        if self._task and not self._task.done():
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        self._task = None
+        logger.info("SyncService background task stopped")
+
+    async def _polling_loop(self):
+        """Background loop that runs sync_cycle on interval."""
+        while self._running:
+            try:
+                await self.sync_cycle()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"Sync polling error: {e}")
+
+            try:
+                await asyncio.sleep(self._interval_sec)
+            except asyncio.CancelledError:
+                break
+
+
+# ── Singleton ───────────────────────────────────────────────────────────
+
+_sync_service: Optional[SyncService] = None
+
+
+def get_sync_service() -> SyncService:
+    """Get or create the global SyncService instance."""
+    global _sync_service
+    if _sync_service is None:
+        _sync_service = SyncService()
+    return _sync_service
