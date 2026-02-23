@@ -1,18 +1,14 @@
 <!--
 Sync Impact Report
 ===================
-Version change: 0.0.0 → 1.0.0 (initial ratification)
-Modified principles: N/A (first version)
+Version change: 1.0.0 → 1.1.0 (offline-first storage amendment)
+Modified principles:
+  - III: Backend-Mediated Storage → Offline-First Local Storage (SQLite primary, Supabase optional sync)
+  - VII: Updated "No ORM" clause to acknowledge aiosqlite as the local storage driver
 Added sections:
-  - Core Principles (7 principles)
-  - Technology Stack
-  - Development Workflow
-  - Governance
+  - Technology Stack row for aiosqlite as local database
 Removed sections: None
-Templates requiring updates:
-  - .specify/templates/plan-template.md ✅ compatible (no IMAx-specific refs needed)
-  - .specify/templates/spec-template.md ✅ compatible (no IMAx-specific refs needed)
-  - .specify/templates/tasks-template.md ✅ compatible (no IMAx-specific refs needed)
+Templates requiring updates: None
 Follow-up TODOs: None
 -->
 
@@ -49,10 +45,13 @@ complete visibility into their spending and usage patterns.
   granular, accurate cost tracking without relying on provider
   dashboards.
 
-### III. Backend-Mediated Storage
-All persistent data MUST flow through the FastAPI backend to Supabase.
-The frontend MUST NOT directly access the database.
+### III. Offline-First Local Storage
+All persistent data MUST be stored locally in SQLite as the primary
+storage layer. The FastAPI backend mediates all data access. Supabase
+cloud sync is an optional, user-enabled feature.
 
+- The local SQLite database (`backend/data/imax.db`) is the
+  single source of truth for all entities.
 - Frontend state persistence uses the REST API (`src/lib/api.ts`)
   for conversations, system prompts, provider configs, cost logs,
   and user settings.
@@ -60,9 +59,14 @@ The frontend MUST NOT directly access the database.
   localStorage via `src/lib/storage/`.
 - No SQLite, no Tauri SQL plugin, no direct database drivers in the
   frontend.
+- Cloud sync via Supabase is opt-in and MUST NOT be required for
+  core functionality. The app MUST work fully offline.
+- When sync is enabled, changes are enqueued to a local sync_queue
+  and pushed to Supabase in the background.
 - Rationale: Centralizing data access through the backend enables
-  server-side validation, consistent cost tracking, and future
-  multi-device sync without frontend changes.
+  server-side validation, consistent cost tracking, and offline-first
+  operation. Optional cloud sync adds multi-device capability without
+  creating a hard dependency on external services.
 
 ### IV. Pluely-Compatible UI
 The frontend MUST reuse pluely's UI components and design system with
@@ -115,7 +119,9 @@ a concrete, present user need.
 - No abstraction layers beyond what the current architecture requires.
 - No microservice decomposition—the FastAPI backend is a single
   service.
-- No ORM—Supabase client SDK handles all database operations.
+- No ORM—aiosqlite provides async SQLite access for local storage,
+  and the Supabase client SDK handles cloud sync operations. Raw
+  SQL is used intentionally for transparency and control.
 - Rationale: IMAx is a desktop tool for individual users. Enterprise
   patterns (service mesh, event sourcing, CQRS) add complexity
   without value at this scale.
@@ -132,7 +138,8 @@ amendment with migration plan.
 | Bundler | Vite | v7.x |
 | Styling | Tailwind CSS v4 + Radix UI | Current stable |
 | Backend | FastAPI (Python) | 0.115.x+ |
-| Database | Supabase (PostgreSQL) | Hosted or self-hosted |
+| Local Database | aiosqlite (SQLite) | 0.20.x+ |
+| Cloud Database | Supabase (PostgreSQL) | Hosted or self-hosted |
 | Encryption | cryptography (Fernet) | Current stable |
 | Tokenization | tiktoken | Current stable |
 
@@ -184,4 +191,4 @@ above take precedence.
   PR description with reference to the specific principle being
   waived and why.
 
-**Version**: 1.0.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2025-07-18
+**Version**: 1.1.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2025-07-19

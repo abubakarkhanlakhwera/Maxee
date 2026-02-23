@@ -13,6 +13,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
+from services.encryption import encrypt_api_key, decrypt_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -254,6 +255,7 @@ class DatabaseService:
         try:
             return os.path.getsize(self.sqlite_path)
         except OSError:
+            logger.debug("Could not stat DB file at %s", self.sqlite_path)
             return 0
 
     async def _maybe_enqueue(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
@@ -576,6 +578,14 @@ class DatabaseService:
         if isinstance(variables, dict):
             variables = json.dumps(variables)
 
+        # Encrypt API key if provided in plain text
+        api_key = data.get("api_key_encrypted") or data.get("api_key")
+        if api_key and not api_key.startswith("gAAAAA"):
+            try:
+                api_key = encrypt_api_key(api_key)
+            except Exception as e:
+                logger.warning("Failed to encrypt API key: %s", e)
+
         await self.db.execute(
             """INSERT INTO provider_configs
                (id, user_id, provider_key, display_name, provider_type, curl_template,
@@ -590,7 +600,7 @@ class DatabaseService:
                 data["display_name"],
                 data.get("provider_type", "builtin"),
                 data.get("curl_template"),
-                data.get("api_key_encrypted"),
+                api_key,
                 data.get("model"),
                 data.get("base_url"),
                 data.get("response_content_path", "choices[0].message.content"),
@@ -617,6 +627,13 @@ class DatabaseService:
                 d["variables"] = json.loads(d.get("variables", "{}") or "{}")
             except (json.JSONDecodeError, TypeError):
                 d["variables"] = {}
+            # Decrypt API key for consumers
+            if d.get("api_key_encrypted"):
+                try:
+                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
+                except Exception:
+                    logger.warning("Failed to decrypt API key for provider config %s", pc_id)
+                    d["api_key_decrypted"] = None
             return d
         return None
 
@@ -632,6 +649,13 @@ class DatabaseService:
                 d["variables"] = json.loads(d.get("variables", "{}") or "{}")
             except (json.JSONDecodeError, TypeError):
                 d["variables"] = {}
+            # Decrypt API key
+            if d.get("api_key_encrypted"):
+                try:
+                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
+                except Exception:
+                    logger.warning("Failed to decrypt API key for config %s", d.get("id"))
+                    d["api_key_decrypted"] = None
             result.append(d)
         return result
 
@@ -649,6 +673,8 @@ class DatabaseService:
                     value = 1 if value else 0
                 elif key == "variables" and isinstance(value, dict):
                     value = json.dumps(value)
+                elif key == "api_key_encrypted" and value and not str(value).startswith("gAAAAA"):
+                    value = encrypt_api_key(value)
                 sets.append(f"{key} = ?")
                 params.append(value)
         if not sets:
@@ -737,6 +763,10 @@ class DatabaseService:
     async def create_api_key(self, data: dict) -> dict:
         now = _now()
         key_id = data.get("id", _uuid())
+        # Encrypt the API key before storing
+        api_key_raw = data["api_key_encrypted"]
+        if api_key_raw and not str(api_key_raw).startswith("gAAAAA"):
+            api_key_raw = encrypt_api_key(api_key_raw)
         await self.db.execute(
             """INSERT INTO api_key_pool
                (id, user_id, provider_key, api_key_encrypted, label, is_active,
@@ -746,7 +776,7 @@ class DatabaseService:
                 key_id,
                 data.get("user_id"),
                 data["provider_key"],
-                data["api_key_encrypted"],
+                api_key_raw,
                 data.get("label"),
                 1 if data.get("is_active", True) else 0,
                 data.get("last_used_at"),
@@ -771,7 +801,17 @@ class DatabaseService:
         else:
             cursor = await self.db.execute("SELECT * FROM api_key_pool ORDER BY created_at ASC")
         rows = await cursor.fetchall()
-        return [_row_to_dict(r) for r in rows]
+        result = []
+        for r in rows:
+            d = _row_to_dict(r)
+            if d.get("api_key_encrypted"):
+                try:
+                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
+                except Exception:
+                    logger.warning("Failed to decrypt API key for pool entry %s", d.get("id"))
+                    d["api_key_decrypted"] = None
+            result.append(d)
+        return result
 
     async def update_api_key(self, key_id: str, data: dict) -> Optional[dict]:
         sets = []
@@ -781,6 +821,8 @@ class DatabaseService:
             if key in allowed:
                 if key == "is_active":
                     value = 1 if value else 0
+                elif key == "api_key_encrypted" and value and not str(value).startswith("gAAAAA"):
+                    value = encrypt_api_key(value)
                 sets.append(f"{key} = ?")
                 params.append(value)
         if not sets:

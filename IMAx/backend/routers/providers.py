@@ -103,6 +103,7 @@ async def list_api_keys():
                 decrypted = decrypt_api_key(encrypted)
                 key["masked_key"] = decrypted[:8] + "..." + decrypted[-4:]
             except Exception:
+                logger.warning("Failed to decrypt API key %s", key.get("id"))
                 key["masked_key"] = "***"
         key.pop("api_key_encrypted", None)
         keys.append(key)

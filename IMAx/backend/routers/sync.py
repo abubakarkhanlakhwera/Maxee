@@ -36,7 +36,7 @@ async def test_connection(body: TestConnectionRequest):
                 client.table(table).select("id").limit(1).execute()
                 tables_found += 1
             except Exception:
-                pass
+                logger.debug("Table %s not found in Supabase", table)
 
         # Extract project ref from URL
         project_ref = body.supabase_url.replace("https://", "").split(".")[0]
@@ -94,7 +94,7 @@ async def get_sync_status():
             next_dt = last + timedelta(seconds=sync._interval_sec)
             next_sync_at = next_dt.isoformat()
         except (ValueError, TypeError):
-            pass
+            logger.debug("Could not compute next_sync_at from %s", sync.last_sync_at)
 
     return {
         "enabled": sync.is_running,

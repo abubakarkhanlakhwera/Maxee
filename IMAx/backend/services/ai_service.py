@@ -1,12 +1,15 @@
 """AI completion service - handles streaming chat with multiple providers."""
 
 import json
+import logging
 import time
 import httpx
 import asyncio
 from typing import AsyncGenerator, Optional
 from config.settings import settings
 from services.cost_tracker import count_tokens, count_messages_tokens, calculate_cost
+
+logger = logging.getLogger(__name__)
 
 
 # Provider base URLs
@@ -242,6 +245,7 @@ async def stream_openai_compatible(
                         if choices[0].get("finish_reason"):
                             finish_reason = choices[0]["finish_reason"]
                 except json.JSONDecodeError:
+                    logger.debug("Malformed SSE chunk in OpenAI stream")
                     continue
 
     latency_ms = int((time.time() - start_time) * 1000)
@@ -337,6 +341,7 @@ async def stream_anthropic(
                     elif event_type == "message_stop":
                         break
                 except json.JSONDecodeError:
+                    logger.debug("Malformed SSE chunk in Anthropic stream")
                     continue
 
     latency_ms = int((time.time() - start_time) * 1000)
@@ -415,6 +420,7 @@ async def stream_google(
                         input_tokens = usage.get("promptTokenCount", 0)
                         output_tokens = usage.get("candidatesTokenCount", 0)
                 except json.JSONDecodeError:
+                    logger.debug("Malformed SSE chunk in Google stream")
                     continue
 
     latency_ms = int((time.time() - start_time) * 1000)

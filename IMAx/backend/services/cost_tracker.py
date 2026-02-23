@@ -1,7 +1,10 @@
 """Token counting and cost tracking utilities."""
 
+import logging
 import tiktoken
 from config.pricing import get_cost, PROVIDER_PRICING
+
+logger = logging.getLogger(__name__)
 
 
 def count_tokens(text: str, model: str = "gpt-4o") -> int:

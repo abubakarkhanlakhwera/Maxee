@@ -153,10 +153,10 @@
 
 **Purpose**: Improvements that affect multiple user stories
 
-- [ ] T052 [P] Integrate backend/services/encryption.py for API key encrypt/decrypt in DatabaseService — encrypt on save, decrypt on read for provider_configs and api_key_pool
-- [ ] T053 [P] Add structured error logging (Python logging module) across all routers — replace print statements with logger.error/warning/info
-- [ ] T054 Update .specify/memory/constitution.md with Amendment 1 (Principle III: SQLite primary storage) and Amendment 2 (Principle VII: aiosqlite alongside Supabase SDK), bump version
-- [ ] T055 Run quickstart.md validation — follow setup guide end-to-end, verify backend starts, SQLite created, health endpoint responds, frontend builds and connects
+- [X] T052 [P] Integrate backend/services/encryption.py for API key encrypt/decrypt in DatabaseService — encrypt on save, decrypt on read for provider_configs and api_key_pool
+- [X] T053 [P] Add structured error logging (Python logging module) across all routers — replace print statements with logger.error/warning/info
+- [X] T054 Update .specify/memory/constitution.md with Amendment 1 (Principle III: SQLite primary storage) and Amendment 2 (Principle VII: aiosqlite alongside Supabase SDK), bump version
+- [X] T055 Run quickstart.md validation — follow setup guide end-to-end, verify backend starts, SQLite created, health endpoint responds, frontend builds and connects
 
 ---
 
