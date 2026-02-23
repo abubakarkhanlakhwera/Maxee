@@ -178,9 +178,7 @@ export const formatShortcutKeyForDisplay = (key: string): string => {
 /**
  * Get all available actions (default + custom)
  */
-export const getAllShortcutActions = (
-  _hasLicense?: boolean
-): ShortcutAction[] => {
+export const getAllShortcutActions = (): ShortcutAction[] => {
   const config = getShortcutsConfig();
   const actions = [...DEFAULT_SHORTCUT_ACTIONS];
 

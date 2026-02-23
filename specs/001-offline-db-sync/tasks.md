@@ -139,11 +139,11 @@
 
 **Independent Test**: Navigate all pages — no license prompts appear. Monitor network — no requests to PostHog or pluely.com. All features work without premium unlock.
 
-- [ ] T047 [P] [US4] Audit and remove any remaining license validation, activation dialogs, or premium gate code in IMAx/src/ (components, hooks, contexts)
-- [ ] T048 [P] [US4] Audit and remove any analytics/telemetry code (PostHog, Mixpanel, etc.) in IMAx/src/
-- [ ] T049 [P] [US4] Verify all AI API calls in backend/services/ai_service.py go directly to provider endpoints — no proxy or middleware servers
-- [ ] T050 [US4] Replace silent except:pass error handling in backend/routers/chat.py with proper error logging and graceful degradation (return partial response, log error detail)
-- [ ] T051 [P] [US4] Review and improve window visibility handling for Windows in IMAx/src/hooks/useWindow.ts (fix hide/show toggle artifacts during screen share)
+- [x] T047 [P] [US4] Audit and remove any remaining license validation, activation dialogs, or premium gate code in IMAx/src/ (components, hooks, contexts)
+- [x] T048 [P] [US4] Audit and remove any analytics/telemetry code (PostHog, Mixpanel, etc.) in IMAx/src/
+- [x] T049 [P] [US4] Verify all AI API calls in backend/services/ai_service.py go directly to provider endpoints — no proxy or middleware servers
+- [x] T050 [US4] Replace silent except:pass error handling in backend/routers/chat.py with proper error logging and graceful degradation (return partial response, log error detail)
+- [x] T051 [P] [US4] Review and improve window visibility handling for Windows in IMAx/src/hooks/useWindow.ts (fix hide/show toggle artifacts during screen share)
 
 **Checkpoint**: IMAx is fully free, no telemetry, improved error handling and window behavior.
 

@@ -95,7 +95,9 @@ export const useWindowFocus = ({
   const handleFocusChange = useCallback(
     async (focused: boolean) => {
       if (focused && onFocusGained) {
-        onFocusGained();
+        // Delay focus gain slightly to avoid flicker when toggling
+        // visibility during screen share on Windows
+        requestAnimationFrame(() => onFocusGained());
       } else if (!focused && onFocusLost) {
         onFocusLost();
       }
