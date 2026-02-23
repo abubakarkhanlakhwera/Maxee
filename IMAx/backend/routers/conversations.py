@@ -1,0 +1,129 @@
+"""Conversation history router — SQLite-first with soft-delete."""
+
+import logging
+from fastapi import APIRouter, HTTPException, Query
+from typing import Optional
+from models.chat import (
+    ConversationCreate,
+    ConversationUpdate,
+    ConversationResponse,
+    MessageResponse,
+)
+from services.database_service import get_db
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+@router.get("")
+async def list_conversations(
+    search: Optional[str] = None,
+    archived: bool = False,
+    pinned: Optional[bool] = None,
+    limit: int = Query(50, le=200),
+    offset: int = 0,
+):
+    """List all conversations, optionally filtered (excludes soft-deleted)."""
+    db = get_db()
+    conversations = await db.list_conversations(
+        pinned=pinned,
+        archived=archived,
+        search=search,
+        limit=limit,
+        offset=offset,
+    )
+    return {"conversations": conversations, "count": len(conversations)}
+
+
+@router.post("")
+async def create_conversation(body: ConversationCreate):
+    """Create a new conversation."""
+    db = get_db()
+    data = body.model_dump(exclude_none=True)
+    conv = await db.create_conversation(data)
+    return conv
+
+
+@router.get("/{conversation_id}")
+async def get_conversation(conversation_id: str):
+    """Get a specific conversation with its messages."""
+    db = get_db()
+    conv = await db.get_conversation(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    messages = await db.list_messages(conversation_id)
+    return {"conversation": conv, "messages": messages}
+
+
+@router.patch("/{conversation_id}")
+async def update_conversation(conversation_id: str, body: ConversationUpdate):
+    """Update conversation title, pin/archive status."""
+    db = get_db()
+    data = body.model_dump(exclude_none=True)
+    if not data:
+        raise HTTPException(400, "No fields to update")
+    conv = await db.update_conversation(conversation_id, data)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+    return conv
+
+
+@router.delete("/{conversation_id}")
+async def delete_conversation(conversation_id: str):
+    """Soft-delete a conversation and its messages (sets deleted_at)."""
+    db = get_db()
+    result = await db.soft_delete_conversation(conversation_id)
+    if not result:
+        raise HTTPException(404, "Conversation not found")
+    return {"deleted": True}
+
+
+@router.get("/{conversation_id}/messages")
+async def get_messages(
+    conversation_id: str,
+    limit: int = Query(100, le=500),
+    offset: int = 0,
+):
+    """Get messages for a conversation."""
+    db = get_db()
+    messages = await db.list_messages(conversation_id)
+    # Apply pagination in-memory since list_messages returns all
+    paginated = messages[offset : offset + limit]
+    return {"messages": paginated}
+
+
+@router.post("/{conversation_id}/export")
+async def export_conversation(conversation_id: str):
+    """Export conversation as markdown."""
+    db = get_db()
+    conv = await db.get_conversation(conversation_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+
+    messages = await db.list_messages(conversation_id)
+
+    md = f"# {conv['title']}\n\n"
+    md += f"*Created: {conv['created_at']}*\n\n"
+    md += f"*Model: {conv.get('model', 'N/A')} | Provider: {conv.get('provider_key', 'N/A')}*\n\n"
+    md += "---\n\n"
+
+    total_cost = 0.0
+    total_tokens = 0
+
+    for msg in messages:
+        role_label = "**You**" if msg["role"] == "user" else "**Assistant**"
+        md += f"{role_label}:\n\n{msg['content']}\n\n"
+
+        if msg.get("cost_usd"):
+            total_cost += float(msg["cost_usd"])
+        if msg.get("input_tokens"):
+            total_tokens += msg["input_tokens"]
+        if msg.get("output_tokens"):
+            total_tokens += msg["output_tokens"]
+
+        md += "---\n\n"
+
+    md += f"\n*Total tokens: {total_tokens:,} | Total cost: ${total_cost:.6f}*\n"
+
+    return {"markdown": md, "title": conv["title"]}

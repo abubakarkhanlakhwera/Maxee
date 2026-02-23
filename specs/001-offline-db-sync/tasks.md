@@ -50,24 +50,24 @@
 
 ### DatabaseService CRUD Methods
 
-- [ ] T010 [US1] Implement conversation CRUD methods (create, get_by_id, list_all, update, soft_delete) in backend/services/database_service.py
-- [ ] T011 [US1] Implement message CRUD methods (create, list_by_conversation, with conversation aggregate updates) in backend/services/database_service.py
-- [ ] T012 [P] [US1] Implement system_prompts CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
-- [ ] T013 [P] [US1] Implement provider_configs CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
-- [ ] T014 [P] [US1] Implement user_settings CRUD methods (get_or_create, update) in backend/services/database_service.py
-- [ ] T015 [P] [US1] Implement api_key_pool CRUD methods (create, list_by_provider, update, delete) in backend/services/database_service.py
-- [ ] T016 [US1] Implement cost_logs insert and basic query methods (list, get_by_conversation) in backend/services/database_service.py
+- [X] T010 [US1] Implement conversation CRUD methods (create, get_by_id, list_all, update, soft_delete) in backend/services/database_service.py
+- [X] T011 [US1] Implement message CRUD methods (create, list_by_conversation, with conversation aggregate updates) in backend/services/database_service.py
+- [X] T012 [P] [US1] Implement system_prompts CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
+- [X] T013 [P] [US1] Implement provider_configs CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
+- [X] T014 [P] [US1] Implement user_settings CRUD methods (get_or_create, update) in backend/services/database_service.py
+- [X] T015 [P] [US1] Implement api_key_pool CRUD methods (create, list_by_provider, update, delete) in backend/services/database_service.py
+- [X] T016 [US1] Implement cost_logs insert and basic query methods (list, get_by_conversation) in backend/services/database_service.py
 
 ### Router Refactors
 
-- [ ] T017 [US1] Refactor backend/routers/conversations.py — replace all get_supabase() calls with DatabaseService methods, add soft-delete (set deleted_at instead of hard delete), add markdown export endpoint
-- [ ] T018 [US1] Refactor backend/routers/chat.py — replace get_supabase() calls with DatabaseService methods for conversation creation, message saving, and cost logging; fix silent except:pass error handling
-- [ ] T019 [P] [US1] Refactor backend/routers/system_prompts.py — replace get_supabase() calls with DatabaseService methods
-- [ ] T020 [P] [US1] Refactor backend/routers/providers.py — replace get_supabase() calls with DatabaseService methods
-- [ ] T021 [P] [US1] Refactor backend/routers/settings.py — replace get_supabase() calls with DatabaseService methods
-- [ ] T022 [US1] Refactor backend/routers/logs.py — replace get_supabase() calls with DatabaseService methods
-- [ ] T023 [US1] Update GET /health endpoint in backend/main.py to report SQLite connection status, db file path, and size_bytes
-- [ ] T024 [US1] Implement seed data logic in DatabaseService — insert default system prompts and user settings on first run (check if tables are empty)
+- [X] T017 [US1] Refactor backend/routers/conversations.py — replace all get_supabase() calls with DatabaseService methods, add soft-delete (set deleted_at instead of hard delete), add markdown export endpoint
+- [X] T018 [US1] Refactor backend/routers/chat.py — replace get_supabase() calls with DatabaseService methods for conversation creation, message saving, and cost logging; fix silent except:pass error handling
+- [X] T019 [P] [US1] Refactor backend/routers/system_prompts.py — replace get_supabase() calls with DatabaseService methods
+- [X] T020 [P] [US1] Refactor backend/routers/providers.py — replace get_supabase() calls with DatabaseService methods
+- [X] T021 [P] [US1] Refactor backend/routers/settings.py — replace get_supabase() calls with DatabaseService methods
+- [X] T022 [US1] Refactor backend/routers/logs.py — replace get_supabase() calls with DatabaseService methods
+- [X] T023 [US1] Update GET /health endpoint in backend/main.py to report SQLite connection status, db file path, and size_bytes
+- [X] T024 [US1] Implement seed data logic in DatabaseService — insert default system prompts and user settings on first run (check if tables are empty)
 
 **Checkpoint**: At this point, IMAx runs fully offline. All CRUD works against SQLite. No Supabase needed.
 

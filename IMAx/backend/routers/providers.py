@@ -1,0 +1,150 @@
+"""Provider configuration and API key management router — SQLite-first."""
+
+import logging
+from fastapi import APIRouter, HTTPException
+from models.provider import (
+    ProviderConfigCreate,
+    ProviderConfigUpdate,
+    ProviderConfigResponse,
+    ApiKeyPoolCreate,
+    ApiKeyPoolResponse,
+)
+from services.database_service import get_db
+from services.encryption import encrypt_api_key, decrypt_api_key
+from services.cost_tracker import get_supported_providers
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/providers", tags=["providers"])
+
+
+@router.get("/supported")
+async def list_supported_providers():
+    """List all built-in supported AI providers with models and pricing."""
+    return {"providers": get_supported_providers()}
+
+
+@router.get("/configs")
+async def list_provider_configs():
+    """List user's provider configurations."""
+    db = get_db()
+    configs = await db.list_provider_configs()
+
+    # Don't expose encrypted keys, just indicate if one is set
+    sanitized = []
+    for cfg in configs:
+        cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
+        cfg.pop("api_key_encrypted", None)
+        sanitized.append(cfg)
+
+    return {"configs": sanitized}
+
+
+@router.post("/configs")
+async def create_provider_config(body: ProviderConfigCreate):
+    """Create a provider configuration."""
+    db = get_db()
+    data = body.model_dump(exclude={"api_key"})
+
+    if body.api_key:
+        data["api_key_encrypted"] = encrypt_api_key(body.api_key)
+
+    cfg = await db.create_provider_config(data)
+    cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
+    cfg.pop("api_key_encrypted", None)
+    return cfg
+
+
+@router.patch("/configs/{config_id}")
+async def update_provider_config(config_id: str, body: ProviderConfigUpdate):
+    """Update a provider configuration."""
+    db = get_db()
+    data = body.model_dump(exclude_none=True, exclude={"api_key"})
+
+    if body.api_key is not None:
+        data["api_key_encrypted"] = encrypt_api_key(body.api_key)
+
+    if not data:
+        raise HTTPException(400, "No fields to update")
+
+    cfg = await db.update_provider_config(config_id, data)
+    if not cfg:
+        raise HTTPException(404, "Provider config not found")
+    cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
+    cfg.pop("api_key_encrypted", None)
+    return cfg
+
+
+@router.delete("/configs/{config_id}")
+async def delete_provider_config(config_id: str):
+    """Delete a provider configuration."""
+    db = get_db()
+    deleted = await db.delete_provider_config(config_id)
+    if not deleted:
+        raise HTTPException(404, "Provider config not found")
+    return {"deleted": True}
+
+
+# --- API Key Pool (rotation for rate limits - fixes Pluely issue #212) ---
+
+
+@router.get("/keys")
+async def list_api_keys():
+    """List API keys in the key pool (masked)."""
+    db = get_db()
+    raw_keys = await db.list_api_keys()
+
+    keys = []
+    for key in raw_keys:
+        # Mask the actual key
+        encrypted = key.get("api_key_encrypted", "")
+        if encrypted:
+            try:
+                decrypted = decrypt_api_key(encrypted)
+                key["masked_key"] = decrypted[:8] + "..." + decrypted[-4:]
+            except Exception:
+                key["masked_key"] = "***"
+        key.pop("api_key_encrypted", None)
+        keys.append(key)
+
+    return {"keys": keys}
+
+
+@router.post("/keys")
+async def add_api_key(body: ApiKeyPoolCreate):
+    """Add an API key to the rotation pool."""
+    db = get_db()
+    data = {
+        "provider_key": body.provider_key,
+        "api_key_encrypted": encrypt_api_key(body.api_key),
+        "label": body.label,
+    }
+    key = await db.create_api_key(data)
+    key.pop("api_key_encrypted", None)
+    key["masked_key"] = body.api_key[:8] + "..." + body.api_key[-4:]
+    return key
+
+
+@router.delete("/keys/{key_id}")
+async def delete_api_key(key_id: str):
+    """Remove an API key from the pool."""
+    db = get_db()
+    deleted = await db.delete_api_key(key_id)
+    if not deleted:
+        raise HTTPException(404, "API key not found")
+    return {"deleted": True}
+
+
+@router.post("/keys/{key_id}/toggle")
+async def toggle_api_key(key_id: str):
+    """Enable/disable an API key."""
+    db = get_db()
+    # Get current state
+    keys = await db.list_api_keys()
+    current = next((k for k in keys if k["id"] == key_id), None)
+    if not current:
+        raise HTTPException(404, "API key not found")
+
+    new_status = not bool(current["is_active"])
+    await db.update_api_key(key_id, {"is_active": new_status})
+    return {"is_active": new_status}
