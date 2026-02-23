@@ -31,12 +31,12 @@
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T004 [P] Update Pydantic models in backend/models/chat.py — add user_id (UUID|None), deleted_at (datetime|None), sync_status (str) fields to Conversation and Message models
-- [ ] T005 [P] Update Pydantic models in backend/models/logs.py — add user_id (UUID|None), sync_status (str) fields to CostLog model
-- [ ] T006 [P] Update Pydantic models in backend/models/provider.py — add user_id (UUID|None), sync_status (str) fields to ProviderConfig model
-- [ ] T007 [P] Create Pydantic models for SystemPrompt, UserSettings, ApiKeyPool, SyncQueueItem in backend/models/settings.py (new file)
-- [ ] T008 Create DatabaseService with SQLite connection management, WAL mode, schema creation (all 8 tables from data-model.md) in backend/services/database_service.py
-- [ ] T009 Wire DatabaseService startup (init_db) and shutdown (close) into FastAPI lifespan in backend/main.py
+- [x] T004 [P] Update Pydantic models in backend/models/chat.py — add user_id (UUID|None), deleted_at (datetime|None), sync_status (str) fields to Conversation and Message models
+- [x] T005 [P] Update Pydantic models in backend/models/logs.py — add user_id (UUID|None), sync_status (str) fields to CostLog model
+- [x] T006 [P] Update Pydantic models in backend/models/provider.py — add user_id (UUID|None), sync_status (str) fields to ProviderConfig model
+- [x] T007 [P] Create Pydantic models for SystemPrompt, UserSettings, ApiKeyPool, SyncQueueItem in backend/models/settings.py (new file)
+- [x] T008 Create DatabaseService with SQLite connection management, WAL mode, schema creation (all 8 tables from data-model.md) in backend/services/database_service.py
+- [x] T009 Wire DatabaseService startup (init_db) and shutdown (close) into FastAPI lifespan in backend/main.py
 
 **Checkpoint**: Foundation ready — SQLite database file created on startup with all tables. User story implementation can begin.
 
