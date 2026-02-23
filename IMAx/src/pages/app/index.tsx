@@ -8,13 +8,16 @@ import { ErrorLayout } from "@/layouts";
 const App = () => {
   const { isHidden } = useAppOverlay();
 
-  const openDashboard = async () => {
+  const focusDashboard = async () => {
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("open_dashboard");
+      const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+      const mainWindow = await WebviewWindow.getByLabel("main");
+      if (mainWindow) {
+        await mainWindow.show();
+        await mainWindow.setFocus();
+      }
     } catch (error) {
-      // Fallback: open dashboard in same window
-      console.error("Failed to open dashboard:", error);
+      console.error("Failed to focus dashboard:", error);
       window.location.href = "/dashboard";
     }
   };
@@ -41,7 +44,7 @@ const App = () => {
               size={"icon"}
               className="cursor-pointer"
               title="Open Dashboard"
-              onClick={openDashboard}
+              onClick={focusDashboard}
             >
               <SparklesIcon className="h-4 w-4" />
             </Button>

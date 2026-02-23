@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "imax",
+  "productName": "IMAx",
   "version": "0.1.0",
   "identifier": "com.rising.imax",
   "build": {
@@ -12,9 +12,17 @@
   "app": {
     "windows": [
       {
-        "title": "imax",
-        "width": 800,
-        "height": 600
+        "label": "main",
+        "title": "IMAx - Dashboard",
+        "width": 1000,
+        "height": 700,
+        "minWidth": 800,
+        "minHeight": 600,
+        "center": true,
+        "decorations": true,
+        "contentProtected": true,
+        "visible": true,
+        "focus": true
       }
     ],
     "security": {

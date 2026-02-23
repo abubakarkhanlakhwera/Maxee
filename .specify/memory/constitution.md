@@ -1,15 +1,25 @@
 <!--
 Sync Impact Report
 ===================
-Version change: 1.0.0 → 1.1.0 (offline-first storage amendment)
+Version change: 1.1.0 → 1.2.0 (auth, stealth & window amendments)
 Modified principles:
-  - III: Backend-Mediated Storage → Offline-First Local Storage (SQLite primary, Supabase optional sync)
-  - VII: Updated "No ORM" clause to acknowledge aiosqlite as the local storage driver
+  - IV: Pluely-Compatible UI → added multi-window architecture
+    guidance (floating session window, dashboard window)
 Added sections:
-  - Technology Stack row for aiosqlite as local database
+  - Principle VIII: Supabase Authentication & Auth Gating
+  - Principle IX: Stealth & Content Protection
+  - Technology Stack row for Supabase Auth
 Removed sections: None
-Templates requiring updates: None
+Templates requiring updates:
+  - plan-template.md ✅ no update needed (generic template)
+  - spec-template.md ✅ no update needed (generic template)
+  - tasks-template.md ✅ no update needed (generic template)
 Follow-up TODOs: None
+
+Previous Report (1.0.0 → 1.1.0):
+  - III: Backend-Mediated Storage → Offline-First Local Storage
+  - VII: Updated "No ORM" clause for aiosqlite
+  - Added aiosqlite to Technology Stack
 -->
 
 # IMAx Constitution
@@ -68,9 +78,10 @@ cloud sync is an optional, user-enabled feature.
   operation. Optional cloud sync adds multi-device capability without
   creating a hard dependency on external services.
 
-### IV. Pluely-Compatible UI
+### IV. Pluely-Compatible UI & Window Architecture
 The frontend MUST reuse pluely's UI components and design system with
 adaptations limited to removing restricted features and rebranding.
+The app MUST follow pluely's multi-window architecture pattern.
 
 - All Radix UI primitives, Tailwind CSS v4 styling, and component
   structure MUST be preserved from pluely.
@@ -78,9 +89,15 @@ adaptations limited to removing restricted features and rebranding.
   pluely API calls, STT/audio capture, and pluely branding.
 - New IMAx-specific pages (e.g., Cost Analytics) MUST follow the
   same component patterns and design language.
+- The app MUST support multiple Tauri windows: a main session
+  window (floating overlay) and a dashboard window (standard).
+- Window creation MUST use Tauri's `WebviewWindowBuilder` API
+  with appropriate per-window configuration (decorations,
+  transparency, always-on-top, content protection).
 - Rationale: Maximizing code reuse from pluely accelerates
-  development and ensures UI consistency. Diverging from the proven
-  design system creates unnecessary maintenance burden.
+  development and ensures UI consistency. The multi-window pattern
+  separates concerns between quick AI interaction (session) and
+  configuration/history (dashboard).
 
 ### V. Multi-Provider Support
 IMAx MUST support multiple AI providers through a unified interface
@@ -126,6 +143,45 @@ a concrete, present user need.
   patterns (service mesh, event sourcing, CQRS) add complexity
   without value at this scale.
 
+### VIII. Supabase Authentication & Auth Gating
+Users MUST authenticate via Supabase Auth before accessing the
+application. Both email/password and Google OAuth sign-in MUST be
+supported.
+
+- The app MUST display a login/signup screen as the initial view.
+  No other functionality is accessible until authentication succeeds.
+- Authentication MUST use Supabase Auth with email/password signup
+  and Google OAuth as supported sign-in methods.
+- The backend MUST proxy auth operations through
+  `backend/routers/auth.py` to avoid exposing Supabase service
+  role keys to the frontend.
+- Authenticated sessions MUST persist across app restarts using
+  stored refresh tokens.
+- The `user_id` column in all database tables MUST be populated
+  from the authenticated user's Supabase UID.
+- Logout MUST clear the session and return the user to the login
+  screen.
+- Rationale: Authentication ties data ownership to a user identity,
+  enabling secure cloud sync via RLS policies and preventing
+  unauthorized access to stored API keys and conversation history.
+
+### IX. Stealth & Content Protection
+All application windows MUST be protected from screen capture,
+screen recording, and screen sharing.
+
+- Every Tauri window MUST set `contentProtected: true` in its
+  configuration or builder call.
+- On Windows this invokes `SetWindowDisplayAffinity`; on macOS
+  it calls `setContentProtection(true)`.
+- Capture overlay windows (if any) are exempt from content
+  protection since they are temporary selection surfaces.
+- The app MUST NOT expose sensitive content (API keys, conversation
+  text) in OS-level previews, thumbnails, or task switcher views.
+- Rationale: Users interact with AI using potentially sensitive
+  prompts and store API keys in the app. Content protection
+  prevents accidental or malicious exposure through screenshots,
+  recordings, or screen-sharing.
+
 ## Technology Stack
 
 All technology choices are binding. Changes require a constitution
@@ -140,6 +196,7 @@ amendment with migration plan.
 | Backend | FastAPI (Python) | 0.115.x+ |
 | Local Database | aiosqlite (SQLite) | 0.20.x+ |
 | Cloud Database | Supabase (PostgreSQL) | Hosted or self-hosted |
+| Authentication | Supabase Auth | Hosted (email + Google OAuth) |
 | Encryption | cryptography (Fernet) | Current stable |
 | Tokenization | tiktoken | Current stable |
 
@@ -191,4 +248,4 @@ above take precedence.
   PR description with reference to the specific principle being
   waived and why.
 
-**Version**: 1.1.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2025-07-19
+**Version**: 1.2.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2026-02-23

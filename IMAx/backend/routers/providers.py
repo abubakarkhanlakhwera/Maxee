@@ -2,6 +2,7 @@
 
 import logging
 from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
 from models.provider import (
     ProviderConfigCreate,
     ProviderConfigUpdate,
@@ -149,3 +150,117 @@ async def toggle_api_key(key_id: str):
     new_status = not bool(current["is_active"])
     await db.update_api_key(key_id, {"is_active": new_status})
     return {"is_active": new_status}
+
+
+# --- Provider Verification ------------------------------------------------
+
+
+class VerifyProviderRequest(BaseModel):
+    provider_key: str
+    api_key: str
+    model: str
+
+
+@router.post("/verify")
+async def verify_provider(body: VerifyProviderRequest):
+    """Send a tiny test request to check API key + model validity."""
+    import time
+    import httpx
+
+    provider = body.provider_key.lower()
+    api_key = body.api_key
+    model = body.model
+
+    # Map provider → base URL + standard chat completions path
+    PROVIDER_URLS = {
+        "openai": "https://api.openai.com/v1/chat/completions",
+        "anthropic": "https://api.anthropic.com/v1/messages",
+        "google": f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}",
+        "groq": "https://api.groq.com/openai/v1/chat/completions",
+        "mistral": "https://api.mistral.ai/v1/chat/completions",
+        "cohere": "https://api.cohere.com/v2/chat",
+        "perplexity": "https://api.perplexity.ai/chat/completions",
+        "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+        "ollama": "http://localhost:11434/api/chat",
+    }
+
+    url = PROVIDER_URLS.get(provider)
+    if not url:
+        raise HTTPException(400, f"Unknown provider: {provider}")
+
+    start = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            if provider == "anthropic":
+                resp = await client.post(
+                    url,
+                    headers={
+                        "x-api-key": api_key,
+                        "anthropic-version": "2023-06-01",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "max_tokens": 5,
+                        "messages": [{"role": "user", "content": "Hi"}],
+                    },
+                )
+            elif provider == "google":
+                resp = await client.post(
+                    url,
+                    headers={"content-type": "application/json"},
+                    json={"contents": [{"parts": [{"text": "Hi"}]}]},
+                )
+            elif provider == "cohere":
+                resp = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "messages": [{"role": "user", "content": "Hi"}],
+                        "max_tokens": 5,
+                    },
+                )
+            elif provider == "ollama":
+                resp = await client.post(
+                    url,
+                    json={"model": model, "messages": [{"role": "user", "content": "Hi"}], "stream": False},
+                )
+            else:
+                # OpenAI-compatible format (openai, groq, mistral, perplexity, openrouter)
+                resp = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "max_tokens": 5,
+                        "messages": [{"role": "user", "content": "Hi"}],
+                    },
+                )
+
+        latency_ms = int((time.time() - start) * 1000)
+
+        if resp.status_code < 300:
+            return {
+                "valid": True,
+                "latency_ms": latency_ms,
+                "status_code": resp.status_code,
+            }
+        else:
+            detail = resp.text[:300]
+            return {
+                "valid": False,
+                "latency_ms": latency_ms,
+                "status_code": resp.status_code,
+                "error": detail,
+            }
+    except httpx.TimeoutException:
+        return {"valid": False, "error": "Request timed out (30s)", "latency_ms": 30000}
+    except Exception as e:
+        return {"valid": False, "error": str(e), "latency_ms": 0}

@@ -5,10 +5,18 @@ Free, open-source AI assistant with comprehensive logging and cost tracking.
 
 import logging
 import os
+import sys
 import uvicorn
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+# Ensure backend/ is on sys.path so internal imports resolve
+# regardless of whether uvicorn is invoked from IMAx/ or backend/
+_backend_dir = os.path.dirname(os.path.abspath(__file__))
+if _backend_dir not in sys.path:
+    sys.path.insert(0, _backend_dir)
+
 from config.settings import settings
 from services.database_service import init_db, close_db, get_db
 from services.sync_service import get_sync_service

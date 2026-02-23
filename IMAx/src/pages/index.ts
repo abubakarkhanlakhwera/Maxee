@@ -8,3 +8,5 @@ export { default as DevSpace } from "./dev";
 export { default as Shortcuts } from "./shortcuts";
 export { default as Responses } from "./responses";
 export { default as CostAnalytics } from "./cost-analytics";
+export { default as AuthPage } from "./auth";
+export { default as AuthCallback } from "./auth/callback";

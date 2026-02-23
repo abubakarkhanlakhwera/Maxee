@@ -1,12 +1,14 @@
-import { SparklesIcon } from "lucide-react";
+import { SparklesIcon, LogOutIcon } from "lucide-react";
 import { Button } from "@/components";
 import { cn } from "@/lib/utils";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMenuItems, useVersion } from "@/hooks";
+import { useAuthContext } from "@/contexts";
 
 export const Sidebar = () => {
   const { version, isLoading } = useVersion();
   const { menu, footerLinks, footerItems } = useMenuItems();
+  const { logout } = useAuthContext();
 
   const navigate = useNavigate();
   const activeRoute = useLocation().pathname;
@@ -20,6 +22,11 @@ export const Sidebar = () => {
     } catch {
       window.open(url, "_blank");
     }
+  };
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/auth");
   };
 
   return (
@@ -100,6 +107,15 @@ export const Sidebar = () => {
             </div>
           </a>
         ))}
+
+        {/* Logout */}
+        <button
+          onClick={handleLogout}
+          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs lg:text-sm text-sidebar-foreground/70 transition-all duration-300 hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+        >
+          <LogOutIcon className="size-3 lg:size-4 transition-all duration-300" />
+          Sign Out
+        </button>
       </div>
     </aside>
   );

@@ -225,11 +225,23 @@ export const login = (email: string, password: string) =>
 export const signup = (email: string, password: string) =>
   api.post<AuthSession>("/api/auth/signup", { email, password });
 
+export const getGoogleOAuthUrl = (redirectTo?: string) =>
+  api.post<{ url: string }>("/api/auth/google", {
+    redirect_to: redirectTo || "http://localhost:1420/auth/callback",
+  });
+
 export const refreshToken = (refreshToken: string) =>
   api.post<AuthSession>("/api/auth/refresh", { refresh_token: refreshToken });
 
 export const logout = () =>
   api.post<{ status: string }>("/api/auth/logout");
+
+// Provider verification
+export const verifyProvider = (providerKey: string, apiKey: string, model: string) =>
+  api.post<{ valid: boolean; latency_ms: number; status_code?: number; error?: string }>(
+    "/api/providers/verify",
+    { provider_key: providerKey, api_key: apiKey, model },
+  );
 
 // Sync
 export const testSyncConnection = (supabaseUrl: string, supabaseAnonKey: string) =>
