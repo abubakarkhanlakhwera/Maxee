@@ -20,18 +20,25 @@ const CostAnalytics = () => {
   const [logs, setLogs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [providerFilter, setProviderFilter] = useState("");
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
 
   const loadLogs = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await fetchCostLogs({ limit: "200" });
+      const params: Record<string, string> = { limit: "500" };
+      if (providerFilter) params.provider = providerFilter;
+      if (fromDate) params.from_date = new Date(fromDate).toISOString();
+      if (toDate) params.to_date = new Date(toDate + "T23:59:59").toISOString();
+      const data = await fetchCostLogs(params);
       setLogs(data.logs || []);
     } catch (error) {
       console.error("Failed to fetch cost logs:", error);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [providerFilter, fromDate, toDate]);
 
   useEffect(() => {
     loadLogs();
@@ -40,6 +47,7 @@ const CostAnalytics = () => {
   const filteredLogs = logs.filter(
     (log) =>
       log.model?.toLowerCase().includes(search.toLowerCase()) ||
+      log.provider_key?.toLowerCase().includes(search.toLowerCase()) ||
       log.provider?.toLowerCase().includes(search.toLowerCase())
   );
 
@@ -68,16 +76,48 @@ const CostAnalytics = () => {
           description="Start making AI requests to see cost analytics here"
         />
       ) : (
-        <div className="flex flex-col gap-6 pb-8">
-          <div className="relative w-1/3">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="text"
-              placeholder="Search by model or provider..."
-              className="pl-9 focus-visible:ring-0 focus-visible:ring-offset-0"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+        <div className="flex flex-col gap-4 pb-8">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="relative w-56">
+              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="text"
+                placeholder="Search model or provider..."
+                className="pl-9 focus-visible:ring-0 focus-visible:ring-offset-0"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground">From</label>
+              <Input
+                type="date"
+                className="w-40 focus-visible:ring-0 focus-visible:ring-offset-0"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label className="text-xs text-muted-foreground">To</label>
+              <Input
+                type="date"
+                className="w-40 focus-visible:ring-0 focus-visible:ring-offset-0"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+              />
+            </div>
+            {(fromDate || toDate || providerFilter) && (
+              <button
+                className="text-xs text-muted-foreground underline hover:text-foreground"
+                onClick={() => {
+                  setFromDate("");
+                  setToDate("");
+                  setProviderFilter("");
+                }}
+              >
+                Clear filters
+              </button>
+            )}
           </div>
 
           {sortedDates.map((dateKey) => (
@@ -108,7 +148,7 @@ const CostAnalytics = () => {
                             {log.model}
                           </span>
                           <Badge variant="outline" className="text-xs">
-                            {log.provider}
+                            {log.provider_key || log.provider}
                           </Badge>
                         </div>
                         <div className="flex items-center gap-4 text-xs text-muted-foreground">

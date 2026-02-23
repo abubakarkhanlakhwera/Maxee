@@ -891,6 +891,75 @@ class DatabaseService:
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
+    async def get_cost_summary(self, from_date: str) -> dict:
+        """Aggregate cost summary for a given time period (from_date onwards, success=1 only)."""
+        cursor = await self.db.execute(
+            """
+            SELECT
+                COUNT(*) AS total_requests,
+                COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
+                COALESCE(SUM(output_tokens), 0) AS total_output_tokens,
+                COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
+            FROM cost_logs
+            WHERE success = 1 AND created_at >= ?
+            """,
+            (from_date,),
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return {
+                "total_requests": 0,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "total_cost_usd": 0.0,
+                "avg_latency_ms": 0.0,
+            }
+        d = _row_to_dict(row)
+        d["total_cost_usd"] = round(float(d.get("total_cost_usd", 0)), 6)
+        d["avg_latency_ms"] = round(float(d.get("avg_latency_ms", 0)), 1)
+        return d
+
+    async def get_daily_cost_breakdown(self, from_date: str) -> list[dict]:
+        """Daily cost breakdown grouped by date, for chart data."""
+        cursor = await self.db.execute(
+            """
+            SELECT
+                DATE(created_at) AS date,
+                COALESCE(SUM(cost_usd), 0.0) AS cost_usd,
+                COUNT(*) AS requests,
+                COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                COALESCE(SUM(output_tokens), 0) AS output_tokens
+            FROM cost_logs
+            WHERE success = 1 AND created_at >= ?
+            GROUP BY DATE(created_at)
+            ORDER BY date ASC
+            """,
+            (from_date,),
+        )
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    async def get_model_usage_breakdown(self) -> list[dict]:
+        """Usage breakdown by provider + model combination."""
+        cursor = await self.db.execute(
+            """
+            SELECT
+                COALESCE(provider_key, 'unknown') AS provider,
+                COALESCE(model, 'unknown') AS model,
+                COUNT(*) AS requests,
+                COALESCE(SUM(cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
+                COALESCE(SUM(output_tokens), 0) AS total_output_tokens
+            FROM cost_logs
+            WHERE success = 1
+            GROUP BY provider_key, model
+            ORDER BY total_cost_usd DESC
+            """
+        )
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
     # ══════════════════════════════════════════════════════════════════════
     # SYNC QUEUE
     # ══════════════════════════════════════════════════════════════════════

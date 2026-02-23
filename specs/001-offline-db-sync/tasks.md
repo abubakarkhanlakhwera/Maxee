@@ -119,15 +119,15 @@
 
 ### Backend Queries
 
-- [ ] T041 [P] [US3] Implement cost summary query (today/week/month/all aggregation: total_cost, total_requests, total_input_tokens, total_output_tokens, avg_latency) in backend/services/database_service.py
-- [ ] T042 [P] [US3] Implement daily cost breakdown query (group by date, sum cost + requests for chart data) in backend/services/database_service.py
-- [ ] T043 [P] [US3] Implement per-model usage breakdown query (group by model+provider, sum cost + tokens + requests) in backend/services/database_service.py
-- [ ] T044 [US3] Update backend/routers/logs.py — wire GET /api/logs/summary, GET /api/logs/daily, GET /api/logs/models to DatabaseService queries; add search/filter params (provider_key, model, from, to) to GET /api/logs/costs
+- [x] T041 [P] [US3] Implement cost summary query (today/week/month/all aggregation: total_cost, total_requests, total_input_tokens, total_output_tokens, avg_latency) in backend/services/database_service.py
+- [x] T042 [P] [US3] Implement daily cost breakdown query (group by date, sum cost + requests for chart data) in backend/services/database_service.py
+- [x] T043 [P] [US3] Implement per-model usage breakdown query (group by model+provider, sum cost + tokens + requests) in backend/services/database_service.py
+- [x] T044 [US3] Update backend/routers/logs.py — wire GET /api/logs/summary, GET /api/logs/daily, GET /api/logs/models to DatabaseService queries; add search/filter params (provider_key, model, from, to) to GET /api/logs/costs
 
 ### Frontend Display
 
-- [ ] T045 [P] [US3] Update Dashboard page with cost summary cards (today/week/month/all totals) and daily trend chart data from API
-- [ ] T046 [P] [US3] Update Cost Analytics page with filterable cost log table, search by model/provider, date range picker
+- [x] T045 [P] [US3] Update Dashboard page with cost summary cards (today/week/month/all totals) and daily trend chart data from API
+- [x] T046 [P] [US3] Update Cost Analytics page with filterable cost log table, search by model/provider, date range picker
 
 **Checkpoint**: Full cost visibility — Dashboard and Analytics pages show accurate, filterable data sourced from SQLite.
 

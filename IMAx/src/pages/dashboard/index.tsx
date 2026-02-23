@@ -3,11 +3,19 @@ import { fetchUsageSummary, fetchDailyCosts, fetchModelUsage } from "@/lib/api";
 import { Usage } from "./components";
 import { PageLayout } from "@/layouts";
 
+interface PeriodSummary {
+  total_requests: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+  avg_latency_ms: number;
+}
+
 interface UsageSummary {
-  today: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  this_week: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  this_month: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  all_time: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
+  today: PeriodSummary;
+  this_week: PeriodSummary;
+  this_month: PeriodSummary;
+  all_time: PeriodSummary;
 }
 
 const Dashboard = () => {

@@ -34,11 +34,19 @@ const formatCost = (cost: number): string => {
   return `$${cost.toFixed(2)}`;
 };
 
+interface PeriodSummary {
+  total_requests: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+  avg_latency_ms: number;
+}
+
 interface UsageSummary {
-  today: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  this_week: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  this_month: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
-  all_time: { total_cost: number; total_input_tokens: number; total_output_tokens: number; request_count: number };
+  today: PeriodSummary;
+  this_week: PeriodSummary;
+  this_month: PeriodSummary;
+  all_time: PeriodSummary;
 }
 
 export function Usage({
@@ -54,9 +62,9 @@ export function Usage({
   loading: boolean;
   onRefresh: () => void;
 }) {
-  const allTime = summary?.all_time || { total_cost: 0, total_input_tokens: 0, total_output_tokens: 0, request_count: 0 };
-  const today = summary?.today || { total_cost: 0, total_input_tokens: 0, total_output_tokens: 0, request_count: 0 };
-  const thisMonth = summary?.this_month || { total_cost: 0, total_input_tokens: 0, total_output_tokens: 0, request_count: 0 };
+  const allTime = summary?.all_time || { total_cost_usd: 0, total_input_tokens: 0, total_output_tokens: 0, total_requests: 0, avg_latency_ms: 0 };
+  const today = summary?.today || { total_cost_usd: 0, total_input_tokens: 0, total_output_tokens: 0, total_requests: 0, avg_latency_ms: 0 };
+  const thisMonth = summary?.this_month || { total_cost_usd: 0, total_input_tokens: 0, total_output_tokens: 0, total_requests: 0, avg_latency_ms: 0 };
 
   const chartConfig = {
     cost: {
@@ -79,9 +87,9 @@ export function Usage({
             <DollarSignIcon className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{formatCost(allTime.total_cost)}</div>
+            <div className="text-2xl font-bold">{formatCost(allTime.total_cost_usd)}</div>
             <p className="text-xs text-muted-foreground">
-              Today: {formatCost(today.total_cost)}
+              Today: {formatCost(today.total_cost_usd)}
             </p>
           </CardContent>
         </Card>
@@ -92,9 +100,9 @@ export function Usage({
             <ActivityIcon className="size-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{formatNumber(allTime.request_count)}</div>
+            <div className="text-2xl font-bold">{formatNumber(allTime.total_requests)}</div>
             <p className="text-xs text-muted-foreground">
-              Today: {formatNumber(today.request_count)}
+              Today: {formatNumber(today.total_requests)}
             </p>
           </CardContent>
         </Card>
@@ -185,7 +193,7 @@ export function Usage({
                 }
               />
               <Line
-                dataKey="total_cost"
+                dataKey="cost_usd"
                 name="Cost ($)"
                 type="monotone"
                 stroke={`var(--color-cost)`}
@@ -216,11 +224,11 @@ export function Usage({
                   <div className="flex flex-col">
                     <span className="text-sm font-medium">{model.model}</span>
                     <span className="text-xs text-muted-foreground">
-                      {model.provider} &bull; {formatNumber(model.request_count)} requests
+                      {model.provider} &bull; {formatNumber(model.requests)} requests
                     </span>
                   </div>
                   <div className="flex flex-col items-end">
-                    <span className="text-sm font-bold">{formatCost(model.total_cost)}</span>
+                    <span className="text-sm font-bold">{formatCost(model.total_cost_usd)}</span>
                     <span className="text-xs text-muted-foreground">
                       {formatNumber(model.total_input_tokens + model.total_output_tokens)} tokens
                     </span>
