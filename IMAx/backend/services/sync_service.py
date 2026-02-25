@@ -27,6 +27,10 @@ SYNCABLE_TABLES = [
     "user_settings",
     "api_key_pool",
     "cost_logs",
+    "modes",
+    "traces",
+    "spans",
+    "feedback",
 ]
 
 # Columns to exclude from Supabase upsert (local-only metadata)
@@ -49,6 +53,8 @@ class SyncService:
         self._last_sync_at: Optional[str] = None
         self._supabase: Optional[Client] = None
         self._interval_sec: int = 30
+        self._user_id: Optional[str] = None
+        self._access_token: Optional[str] = None
 
     @property
     def last_sync_at(self) -> Optional[str]:
@@ -68,14 +74,15 @@ class SyncService:
     # PUSH — local → Supabase
     # ══════════════════════════════════════════════════════════════════════
 
-    async def push(self) -> dict:
+    async def push(self, client: Optional[Client] = None) -> dict:
         """
         Dequeue pending sync items and upsert/delete in Supabase.
         Returns: {"pushed": int, "errors": list[str]}
         """
         from services.database_service import get_db
 
-        if not self._supabase:
+        sb = client or self._supabase
+        if not sb:
             return {"pushed": 0, "errors": ["Supabase not configured"]}
 
         db = get_db()
@@ -99,12 +106,12 @@ class SyncService:
                         if row:
                             data = dict(row)
                             data.pop("sync_status", None)
-                            self._supabase.table(table).upsert(
+                            sb.table(table).upsert(
                                 data, on_conflict="id"
                             ).execute()
                     else:
                         # Hard-delete in Supabase for non-soft-delete tables
-                        self._supabase.table(table).delete().eq(
+                        sb.table(table).delete().eq(
                             "id", record_id
                         ).execute()
 
@@ -128,24 +135,23 @@ class SyncService:
                             "pinned", "archived", "is_default", "supports_streaming",
                             "supports_images", "is_active", "success", "auto_scroll",
                             "autostart", "always_on_top", "app_icon_visible",
-                            "supabase_sync_enabled",
                         ):
                             if col in data and isinstance(data[col], int):
                                 data[col] = bool(data[col])
 
-                        self._supabase.table(table).upsert(
+                        sb.table(table).upsert(
                             data, on_conflict="id"
                         ).execute()
 
                         # Mark as synced locally
-                        if table != "cost_logs":  # cost_logs have no updated_at
+                        if table not in ("cost_logs", "spans", "feedback"):
                             await db.db.execute(
                                 f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
                                 (record_id,),
                             )
                         else:
                             await db.db.execute(
-                                "UPDATE cost_logs SET sync_status = 'synced' WHERE id = ?",
+                                f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
                                 (record_id,),
                             )
 
@@ -168,7 +174,7 @@ class SyncService:
     # PULL — Supabase → local
     # ══════════════════════════════════════════════════════════════════════
 
-    async def pull(self) -> dict:
+    async def pull(self, client: Optional[Client] = None) -> dict:
         """
         Fetch records from Supabase updated since last sync.
         Upsert into SQLite with conflict resolution (last-write-wins).
@@ -176,7 +182,8 @@ class SyncService:
         """
         from services.database_service import get_db
 
-        if not self._supabase:
+        sb = client or self._supabase
+        if not sb:
             return {"pulled": 0, "conflicts": 0, "errors": ["Supabase not configured"]}
 
         db = get_db()
@@ -188,12 +195,14 @@ class SyncService:
         for table in SYNCABLE_TABLES:
             try:
                 # Fetch remote records updated since last sync
-                query = self._supabase.table(table).select("*")
+                query = sb.table(table).select("*")
 
                 # Use updated_at for tables that have it, created_at for others
-                if table in ("cost_logs",):
+                if table in ("cost_logs", "spans", "feedback"):
                     query = query.gte("created_at", since)
                 elif table in ("messages",):
+                    query = query.gte("created_at", since)
+                elif table in ("traces",):
                     query = query.gte("created_at", since)
                 else:
                     query = query.gte("updated_at", since)
@@ -245,7 +254,7 @@ class SyncService:
         Uses last-write-wins strategy.
         """
         # Determine timestamp field
-        if table in ("cost_logs", "messages"):
+        if table in ("cost_logs", "messages", "spans", "feedback"):
             ts_field = "created_at"
         else:
             ts_field = "updated_at"
@@ -289,7 +298,6 @@ class SyncService:
             "pinned", "archived", "is_default", "supports_streaming",
             "supports_images", "is_active", "success", "auto_scroll",
             "autostart", "always_on_top", "app_icon_visible",
-            "supabase_sync_enabled",
         ):
             if col in remote_row and isinstance(remote_row[col], bool):
                 remote_row[col] = 1 if remote_row[col] else 0
@@ -307,12 +315,28 @@ class SyncService:
     # SYNC CYCLE — push + pull
     # ══════════════════════════════════════════════════════════════════════
 
-    async def sync_cycle(self) -> dict:
-        """Run a full sync cycle: push then pull."""
+    async def sync_cycle(self, user_id: Optional[str] = None, access_token: Optional[str] = None) -> dict:
+        """Run a full sync cycle: push then pull. Uses user-scoped client when access_token provided."""
+        # Store user context for background polling
+        if user_id:
+            self._user_id = user_id
+        if access_token:
+            self._access_token = access_token
+
+        # Create user-scoped Supabase client if access_token is available
+        client = self._supabase
+        token = access_token or self._access_token
+        if token:
+            try:
+                from services.supabase_service import get_supabase_for_user
+                client = get_supabase_for_user(token)
+            except Exception as e:
+                logger.warning(f"Failed to create user-scoped Supabase client: {e}")
+
         start = time.monotonic()
 
-        push_result = await self.push()
-        pull_result = await self.pull()
+        push_result = await self.push(client=client)
+        pull_result = await self.pull(client=client)
 
         duration_ms = int((time.monotonic() - start) * 1000)
         self._last_sync_at = _now_iso()
@@ -368,7 +392,10 @@ class SyncService:
         """Background loop that runs sync_cycle on interval."""
         while self._running:
             try:
-                await self.sync_cycle()
+                await self.sync_cycle(
+                    user_id=self._user_id,
+                    access_token=self._access_token,
+                )
             except asyncio.CancelledError:
                 break
             except Exception as e:

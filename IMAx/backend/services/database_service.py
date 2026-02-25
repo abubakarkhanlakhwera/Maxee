@@ -25,11 +25,12 @@ PRAGMA foreign_keys=ON;
 
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     title TEXT NOT NULL DEFAULT 'New Conversation',
     provider_key TEXT,
     model TEXT,
     system_prompt_id TEXT,
+    mode TEXT DEFAULT 'general',
     message_count INTEGER NOT NULL DEFAULT 0,
     total_input_tokens INTEGER NOT NULL DEFAULT 0,
     total_output_tokens INTEGER NOT NULL DEFAULT 0,
@@ -44,7 +45,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 
 CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     conversation_id TEXT NOT NULL REFERENCES conversations(id),
     role TEXT NOT NULL,
     content TEXT NOT NULL DEFAULT '',
@@ -63,11 +64,12 @@ CREATE TABLE IF NOT EXISTS messages (
 
 CREATE TABLE IF NOT EXISTS system_prompts (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL,
     prompt TEXT NOT NULL,
     is_default INTEGER NOT NULL DEFAULT 0,
     usage_count INTEGER NOT NULL DEFAULT 0,
+    mode TEXT DEFAULT 'general',
     sync_status TEXT NOT NULL DEFAULT 'local_only',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -75,7 +77,7 @@ CREATE TABLE IF NOT EXISTS system_prompts (
 
 CREATE TABLE IF NOT EXISTS provider_configs (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     provider_key TEXT NOT NULL,
     display_name TEXT NOT NULL,
     provider_type TEXT NOT NULL DEFAULT 'builtin',
@@ -95,7 +97,7 @@ CREATE TABLE IF NOT EXISTS provider_configs (
 
 CREATE TABLE IF NOT EXISTS cost_logs (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     session_id TEXT,
     conversation_id TEXT,
     request_type TEXT NOT NULL DEFAULT 'ai_completion',
@@ -117,7 +119,7 @@ CREATE TABLE IF NOT EXISTS cost_logs (
 
 CREATE TABLE IF NOT EXISTS api_key_pool (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     provider_key TEXT NOT NULL,
     api_key_encrypted TEXT NOT NULL,
     label TEXT,
@@ -131,7 +133,7 @@ CREATE TABLE IF NOT EXISTS api_key_pool (
 
 CREATE TABLE IF NOT EXISTS user_settings (
     id TEXT PRIMARY KEY,
-    user_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
     theme TEXT NOT NULL DEFAULT 'dark',
     preferred_model TEXT DEFAULT 'gpt-4o',
     language TEXT DEFAULT 'English',
@@ -148,11 +150,78 @@ CREATE TABLE IF NOT EXISTS user_settings (
     selected_system_prompt_id TEXT,
     supabase_url TEXT,
     supabase_anon_key TEXT,
-    supabase_sync_enabled INTEGER NOT NULL DEFAULT 0,
     supabase_sync_interval_sec INTEGER NOT NULL DEFAULT 30,
     sync_status TEXT NOT NULL DEFAULT 'local_only',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS traces (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
+    conversation_id TEXT,
+    session_id TEXT,
+    name TEXT NOT NULL DEFAULT 'chat_completion',
+    run_type TEXT NOT NULL DEFAULT 'chain',
+    status TEXT NOT NULL DEFAULT 'pending',
+    input TEXT DEFAULT '{}',
+    output TEXT DEFAULT '{}',
+    error TEXT,
+    total_tokens INTEGER NOT NULL DEFAULT 0,
+    total_cost_usd REAL NOT NULL DEFAULT 0.0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    provider_key TEXT,
+    model TEXT,
+    tags TEXT DEFAULT '[]',
+    metadata TEXT DEFAULT '{}',
+    feedback_score REAL,
+    feedback_comment TEXT,
+    parent_trace_id TEXT,
+    sync_status TEXT NOT NULL DEFAULT 'local_only',
+    start_time TEXT NOT NULL,
+    end_time TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS spans (
+    id TEXT PRIMARY KEY,
+    trace_id TEXT NOT NULL REFERENCES traces(id),
+    parent_span_id TEXT,
+    user_id TEXT NOT NULL DEFAULT '',
+    name TEXT NOT NULL,
+    span_type TEXT NOT NULL DEFAULT 'llm',
+    status TEXT NOT NULL DEFAULT 'pending',
+    input TEXT DEFAULT '{}',
+    output TEXT DEFAULT '{}',
+    error TEXT,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0.0,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    provider_key TEXT,
+    model TEXT,
+    metadata TEXT DEFAULT '{}',
+    events TEXT DEFAULT '[]',
+    sync_status TEXT NOT NULL DEFAULT 'local_only',
+    start_time TEXT NOT NULL,
+    end_time TEXT,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
+    trace_id TEXT REFERENCES traces(id),
+    span_id TEXT REFERENCES spans(id),
+    message_id TEXT,
+    conversation_id TEXT,
+    score REAL,
+    value TEXT,
+    comment TEXT,
+    correction TEXT,
+    feedback_source TEXT NOT NULL DEFAULT 'user',
+    sync_status TEXT NOT NULL DEFAULT 'local_only',
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sync_queue (
@@ -165,6 +234,24 @@ CREATE TABLE IF NOT EXISTS sync_queue (
     max_retries INTEGER NOT NULL DEFAULT 5,
     error_message TEXT,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS profiles (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT '',
+    full_name TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    avatar_base64 TEXT DEFAULT '',
+    bio TEXT DEFAULT '',
+    company TEXT DEFAULT '',
+    job_title TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    location TEXT DEFAULT '',
+    website TEXT DEFAULT '',
+    sync_status TEXT NOT NULL DEFAULT 'local_only',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 -- Indexes
@@ -189,6 +276,44 @@ CREATE INDEX IF NOT EXISTS idx_api_key_pool_user_id ON api_key_pool(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_settings_user_id ON user_settings(user_id);
 
 CREATE INDEX IF NOT EXISTS idx_sync_queue_retry ON sync_queue(retry_count, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_traces_user_id ON traces(user_id);
+CREATE INDEX IF NOT EXISTS idx_traces_conversation_id ON traces(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_traces_status ON traces(status);
+CREATE INDEX IF NOT EXISTS idx_traces_created_at ON traces(created_at);
+CREATE INDEX IF NOT EXISTS idx_traces_sync_status ON traces(sync_status);
+CREATE INDEX IF NOT EXISTS idx_traces_start_time ON traces(start_time);
+
+CREATE INDEX IF NOT EXISTS idx_spans_trace_id ON spans(trace_id);
+CREATE INDEX IF NOT EXISTS idx_spans_user_id ON spans(user_id);
+CREATE INDEX IF NOT EXISTS idx_spans_sync_status ON spans(sync_status);
+CREATE INDEX IF NOT EXISTS idx_spans_span_type ON spans(span_type);
+
+CREATE INDEX IF NOT EXISTS idx_feedback_trace_id ON feedback(trace_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_user_id ON feedback(user_id);
+CREATE INDEX IF NOT EXISTS idx_feedback_sync_status ON feedback(sync_status);
+
+CREATE INDEX IF NOT EXISTS idx_profiles_user_id ON profiles(user_id);
+
+-- Modes table for contextual mode system (Interview, Sales, Student, General, custom)
+CREATE TABLE IF NOT EXISTS modes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    description TEXT,
+    system_prompt_id TEXT,
+    quick_actions TEXT NOT NULL DEFAULT '[]',
+    is_built_in INTEGER NOT NULL DEFAULT 0,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    sync_status TEXT NOT NULL DEFAULT 'local_only',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (system_prompt_id) REFERENCES system_prompts(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_modes_user_id ON modes(user_id);
+CREATE INDEX IF NOT EXISTS idx_modes_user_active ON modes(user_id, is_active);
 """
 
 
@@ -279,7 +404,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 conv_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data.get("title", "New Conversation"),
                 data.get("provider_key"),
                 data.get("model"),
@@ -301,16 +426,20 @@ class DatabaseService:
         await self._maybe_enqueue("conversations", conv_id, "INSERT")
         return result
 
-    async def get_conversation(self, conv_id: str) -> Optional[dict]:
+    async def get_conversation(self, conv_id: str, user_id: Optional[str] = None) -> Optional[dict]:
         """Get a single conversation by ID (excludes soft-deleted)."""
-        cursor = await self.db.execute(
-            "SELECT * FROM conversations WHERE id = ? AND deleted_at IS NULL", (conv_id,)
-        )
+        query = "SELECT * FROM conversations WHERE id = ? AND deleted_at IS NULL"
+        params: list = [conv_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         row = await cursor.fetchone()
         return _row_to_dict(row) if row else None
 
     async def list_conversations(
         self,
+        user_id: Optional[str] = None,
         pinned: Optional[bool] = None,
         archived: Optional[bool] = None,
         search: Optional[str] = None,
@@ -321,6 +450,9 @@ class DatabaseService:
         query = "SELECT * FROM conversations WHERE deleted_at IS NULL"
         params: list = []
 
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
         if pinned is not None:
             query += " AND pinned = ?"
             params.append(1 if pinned else 0)
@@ -338,7 +470,7 @@ class DatabaseService:
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
-    async def update_conversation(self, conv_id: str, data: dict) -> Optional[dict]:
+    async def update_conversation(self, conv_id: str, data: dict, user_id: Optional[str] = None) -> Optional[dict]:
         """Update a conversation's mutable fields."""
         sets = []
         params = []
@@ -357,33 +489,38 @@ class DatabaseService:
         # Mark as pending if previously synced
         sets.append("sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END")
 
+        query = f"UPDATE conversations SET {', '.join(sets)} WHERE id = ? AND deleted_at IS NULL"
         params.append(conv_id)
-        await self.db.execute(
-            f"UPDATE conversations SET {', '.join(sets)} WHERE id = ? AND deleted_at IS NULL",
-            params,
-        )
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        await self.db.execute(query, params)
         await self.db.commit()
         await self._maybe_enqueue("conversations", conv_id, "UPDATE")
         return await self.get_conversation(conv_id)
 
-    async def soft_delete_conversation(self, conv_id: str) -> Optional[dict]:
+    async def soft_delete_conversation(self, conv_id: str, user_id: Optional[str] = None) -> Optional[dict]:
         """Soft-delete a conversation by setting deleted_at."""
         now = _now()
-        await self.db.execute(
-            """UPDATE conversations
+        query = """UPDATE conversations
                SET deleted_at = ?, updated_at = ?,
                    sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END
-               WHERE id = ? AND deleted_at IS NULL""",
-            (now, now, conv_id),
-        )
+               WHERE id = ? AND deleted_at IS NULL"""
+        params: list = [now, now, conv_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        await self.db.execute(query, params)
         # Also soft-delete messages
-        await self.db.execute(
-            """UPDATE messages
+        msg_query = """UPDATE messages
                SET deleted_at = ?,
                    sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END
-               WHERE conversation_id = ? AND deleted_at IS NULL""",
-            (now, conv_id),
-        )
+               WHERE conversation_id = ? AND deleted_at IS NULL"""
+        msg_params: list = [now, conv_id]
+        if user_id:
+            msg_query += " AND user_id = ?"
+            msg_params.append(user_id)
+        await self.db.execute(msg_query, msg_params)
         await self.db.commit()
         await self._maybe_enqueue("conversations", conv_id, "DELETE")
         # Return with deleted_at set (bypass the deleted_at IS NULL filter)
@@ -442,7 +579,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 msg_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data["conversation_id"],
                 data["role"],
                 data.get("content", ""),
@@ -467,14 +604,16 @@ class DatabaseService:
         row = await cursor.fetchone()
         return _row_to_dict(row) if row else {"id": msg_id}
 
-    async def list_messages(self, conversation_id: str) -> list[dict]:
+    async def list_messages(self, conversation_id: str, user_id: Optional[str] = None) -> list[dict]:
         """List all active messages for a conversation, ordered by created_at."""
-        cursor = await self.db.execute(
-            """SELECT * FROM messages
-               WHERE conversation_id = ? AND deleted_at IS NULL
-               ORDER BY created_at ASC""",
-            (conversation_id,),
-        )
+        query = """SELECT * FROM messages
+               WHERE conversation_id = ? AND deleted_at IS NULL"""
+        params: list = [conversation_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += " ORDER BY created_at ASC"
+        cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
         result = []
         for r in rows:
@@ -500,7 +639,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 sp_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data["name"],
                 data["prompt"],
                 1 if data.get("is_default") else 0,
@@ -515,19 +654,30 @@ class DatabaseService:
         await self._maybe_enqueue("system_prompts", sp_id, "INSERT")
         return result
 
-    async def get_system_prompt(self, sp_id: str) -> Optional[dict]:
-        cursor = await self.db.execute("SELECT * FROM system_prompts WHERE id = ?", (sp_id,))
+    async def get_system_prompt(self, sp_id: str, user_id: Optional[str] = None) -> Optional[dict]:
+        query = "SELECT * FROM system_prompts WHERE id = ?"
+        params: list = [sp_id]
+        if user_id:
+            query += " AND (user_id = ? OR user_id = '' OR user_id IS NULL)"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         row = await cursor.fetchone()
         return _row_to_dict(row) if row else None
 
-    async def list_system_prompts(self) -> list[dict]:
-        cursor = await self.db.execute(
-            "SELECT * FROM system_prompts ORDER BY is_default DESC, created_at ASC"
-        )
+    async def list_system_prompts(self, user_id: Optional[str] = None) -> list[dict]:
+        if user_id:
+            cursor = await self.db.execute(
+                "SELECT * FROM system_prompts WHERE (user_id = ? OR user_id = '' OR user_id IS NULL) ORDER BY is_default DESC, created_at ASC",
+                (user_id,),
+            )
+        else:
+            cursor = await self.db.execute(
+                "SELECT * FROM system_prompts ORDER BY is_default DESC, created_at ASC"
+            )
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
-    async def update_system_prompt(self, sp_id: str, data: dict) -> Optional[dict]:
+    async def update_system_prompt(self, sp_id: str, data: dict, user_id: Optional[str] = None) -> Optional[dict]:
         sets = []
         params = []
         allowed = {"name", "prompt", "is_default", "usage_count", "sync_status"}
@@ -544,16 +694,23 @@ class DatabaseService:
         params.append(_now())
         sets.append("sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END")
 
+        query = f"UPDATE system_prompts SET {', '.join(sets)} WHERE id = ?"
         params.append(sp_id)
-        await self.db.execute(
-            f"UPDATE system_prompts SET {', '.join(sets)} WHERE id = ?", params
-        )
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        await self.db.execute(query, params)
         await self.db.commit()
         await self._maybe_enqueue("system_prompts", sp_id, "UPDATE")
         return await self.get_system_prompt(sp_id)
 
-    async def delete_system_prompt(self, sp_id: str) -> bool:
-        cursor = await self.db.execute("DELETE FROM system_prompts WHERE id = ?", (sp_id,))
+    async def delete_system_prompt(self, sp_id: str, user_id: Optional[str] = None) -> bool:
+        query = "DELETE FROM system_prompts WHERE id = ?"
+        params: list = [sp_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
@@ -595,7 +752,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 pc_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data["provider_key"],
                 data["display_name"],
                 data.get("provider_type", "builtin"),
@@ -637,10 +794,16 @@ class DatabaseService:
             return d
         return None
 
-    async def list_provider_configs(self) -> list[dict]:
-        cursor = await self.db.execute(
-            "SELECT * FROM provider_configs ORDER BY created_at ASC"
-        )
+    async def list_provider_configs(self, user_id: Optional[str] = None) -> list[dict]:
+        if user_id:
+            cursor = await self.db.execute(
+                "SELECT * FROM provider_configs WHERE user_id = ? ORDER BY created_at ASC",
+                (user_id,),
+            )
+        else:
+            cursor = await self.db.execute(
+                "SELECT * FROM provider_configs ORDER BY created_at ASC"
+            )
         rows = await cursor.fetchall()
         result = []
         for r in rows:
@@ -659,7 +822,7 @@ class DatabaseService:
             result.append(d)
         return result
 
-    async def update_provider_config(self, pc_id: str, data: dict) -> Optional[dict]:
+    async def update_provider_config(self, pc_id: str, data: dict, user_id: Optional[str] = None) -> Optional[dict]:
         sets = []
         params = []
         allowed = {
@@ -684,16 +847,23 @@ class DatabaseService:
         params.append(_now())
         sets.append("sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END")
 
+        query = f"UPDATE provider_configs SET {', '.join(sets)} WHERE id = ?"
         params.append(pc_id)
-        await self.db.execute(
-            f"UPDATE provider_configs SET {', '.join(sets)} WHERE id = ?", params
-        )
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        await self.db.execute(query, params)
         await self.db.commit()
         await self._maybe_enqueue("provider_configs", pc_id, "UPDATE")
         return await self.get_provider_config(pc_id)
 
-    async def delete_provider_config(self, pc_id: str) -> bool:
-        cursor = await self.db.execute("DELETE FROM provider_configs WHERE id = ?", (pc_id,))
+    async def delete_provider_config(self, pc_id: str, user_id: Optional[str] = None) -> bool:
+        query = "DELETE FROM provider_configs WHERE id = ?"
+        params: list = [pc_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
@@ -704,9 +874,14 @@ class DatabaseService:
     # USER SETTINGS
     # ══════════════════════════════════════════════════════════════════════
 
-    async def get_or_create_settings(self) -> dict:
+    async def get_or_create_settings(self, user_id: Optional[str] = None) -> dict:
         """Get the user settings row, creating a default one if none exists."""
-        cursor = await self.db.execute("SELECT * FROM user_settings LIMIT 1")
+        if user_id:
+            cursor = await self.db.execute(
+                "SELECT * FROM user_settings WHERE user_id = ? LIMIT 1", (user_id,)
+            )
+        else:
+            cursor = await self.db.execute("SELECT * FROM user_settings LIMIT 1")
         row = await cursor.fetchone()
         if row:
             return _row_to_dict(row)
@@ -714,17 +889,17 @@ class DatabaseService:
         now = _now()
         settings_id = _uuid()
         await self.db.execute(
-            """INSERT INTO user_settings (id, created_at, updated_at) VALUES (?, ?, ?)""",
-            (settings_id, now, now),
+            """INSERT INTO user_settings (id, user_id, created_at, updated_at) VALUES (?, ?, ?, ?)""",
+            (settings_id, user_id or '', now, now),
         )
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM user_settings WHERE id = ?", (settings_id,))
         row = await cursor.fetchone()
         return _row_to_dict(row)
 
-    async def update_settings(self, data: dict) -> dict:
+    async def update_settings(self, data: dict, user_id: Optional[str] = None) -> dict:
         """Update user settings. Creates default row first if needed."""
-        current = await self.get_or_create_settings()
+        current = await self.get_or_create_settings(user_id=user_id)
         sets = []
         params = []
         allowed = {
@@ -732,12 +907,12 @@ class DatabaseService:
             "auto_scroll", "overlay_opacity", "overlay_width", "autostart",
             "always_on_top", "app_icon_visible", "backend_url",
             "selected_provider_key", "selected_model", "selected_system_prompt_id",
-            "supabase_url", "supabase_anon_key", "supabase_sync_enabled",
+            "supabase_url", "supabase_anon_key",
             "supabase_sync_interval_sec", "user_id",
         }
         for key, value in data.items():
             if key in allowed:
-                if key in ("auto_scroll", "autostart", "always_on_top", "app_icon_visible", "supabase_sync_enabled"):
+                if key in ("auto_scroll", "autostart", "always_on_top", "app_icon_visible"):
                     value = 1 if value else 0
                 sets.append(f"{key} = ?")
                 params.append(value)
@@ -754,7 +929,7 @@ class DatabaseService:
         )
         await self.db.commit()
         await self._maybe_enqueue("user_settings", current["id"], "UPDATE")
-        return await self.get_or_create_settings()
+        return await self.get_or_create_settings(user_id=user_id)
 
     # ══════════════════════════════════════════════════════════════════════
     # API KEY POOL
@@ -774,7 +949,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 key_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data["provider_key"],
                 api_key_raw,
                 data.get("label"),
@@ -792,14 +967,17 @@ class DatabaseService:
         await self._maybe_enqueue("api_key_pool", key_id, "INSERT")
         return _row_to_dict(row)
 
-    async def list_api_keys(self, provider_key: Optional[str] = None) -> list[dict]:
+    async def list_api_keys(self, provider_key: Optional[str] = None, user_id: Optional[str] = None) -> list[dict]:
+        query = "SELECT * FROM api_key_pool WHERE 1=1"
+        params: list = []
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
         if provider_key:
-            cursor = await self.db.execute(
-                "SELECT * FROM api_key_pool WHERE provider_key = ? ORDER BY created_at ASC",
-                (provider_key,),
-            )
-        else:
-            cursor = await self.db.execute("SELECT * FROM api_key_pool ORDER BY created_at ASC")
+            query += " AND provider_key = ?"
+            params.append(provider_key)
+        query += " ORDER BY created_at ASC"
+        cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
         result = []
         for r in rows:
@@ -813,7 +991,7 @@ class DatabaseService:
             result.append(d)
         return result
 
-    async def update_api_key(self, key_id: str, data: dict) -> Optional[dict]:
+    async def update_api_key(self, key_id: str, data: dict, user_id: Optional[str] = None) -> Optional[dict]:
         sets = []
         params = []
         allowed = {"label", "is_active", "last_used_at", "total_requests", "total_cost_usd", "api_key_encrypted"}
@@ -825,22 +1003,35 @@ class DatabaseService:
                     value = encrypt_api_key(value)
                 sets.append(f"{key} = ?")
                 params.append(value)
+        user_clause = ""
+        if user_id:
+            user_clause = " AND user_id = ?"
         if not sets:
-            cursor = await self.db.execute("SELECT * FROM api_key_pool WHERE id = ?", (key_id,))
+            query = f"SELECT * FROM api_key_pool WHERE id = ?{user_clause}"
+            p = [key_id] + ([user_id] if user_id else [])
+            cursor = await self.db.execute(query, p)
             row = await cursor.fetchone()
             return _row_to_dict(row) if row else None
 
         params.append(key_id)
+        if user_id:
+            params.append(user_id)
         await self.db.execute(
-            f"UPDATE api_key_pool SET {', '.join(sets)} WHERE id = ?", params
+            f"UPDATE api_key_pool SET {', '.join(sets)} WHERE id = ?{user_clause}", params
         )
         await self.db.commit()
-        cursor = await self.db.execute("SELECT * FROM api_key_pool WHERE id = ?", (key_id,))
+        cursor = await self.db.execute(f"SELECT * FROM api_key_pool WHERE id = ?{user_clause}",
+                                       [key_id] + ([user_id] if user_id else []))
         row = await cursor.fetchone()
         return _row_to_dict(row) if row else None
 
-    async def delete_api_key(self, key_id: str) -> bool:
-        cursor = await self.db.execute("DELETE FROM api_key_pool WHERE id = ?", (key_id,))
+    async def delete_api_key(self, key_id: str, user_id: Optional[str] = None) -> bool:
+        query = "DELETE FROM api_key_pool WHERE id = ?"
+        params: list = [key_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
@@ -867,7 +1058,7 @@ class DatabaseService:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 log_id,
-                data.get("user_id"),
+                data.get("user_id", ""),
                 data.get("session_id"),
                 data.get("conversation_id"),
                 data.get("request_type", "ai_completion"),
@@ -895,6 +1086,7 @@ class DatabaseService:
 
     async def list_cost_logs(
         self,
+        user_id: Optional[str] = None,
         provider_key: Optional[str] = None,
         model: Optional[str] = None,
         from_date: Optional[str] = None,
@@ -905,6 +1097,9 @@ class DatabaseService:
         query = "SELECT * FROM cost_logs WHERE 1=1"
         params: list = []
 
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
         if provider_key:
             query += " AND provider_key = ?"
             params.append(provider_key)
@@ -933,10 +1128,9 @@ class DatabaseService:
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
-    async def get_cost_summary(self, from_date: str) -> dict:
+    async def get_cost_summary(self, from_date: str, user_id: Optional[str] = None) -> dict:
         """Aggregate cost summary for a given time period (from_date onwards, success=1 only)."""
-        cursor = await self.db.execute(
-            """
+        query = """
             SELECT
                 COUNT(*) AS total_requests,
                 COALESCE(SUM(input_tokens), 0) AS total_input_tokens,
@@ -945,9 +1139,12 @@ class DatabaseService:
                 COALESCE(AVG(latency_ms), 0) AS avg_latency_ms
             FROM cost_logs
             WHERE success = 1 AND created_at >= ?
-            """,
-            (from_date,),
-        )
+            """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
         row = await cursor.fetchone()
         if not row:
             return {
@@ -962,10 +1159,9 @@ class DatabaseService:
         d["avg_latency_ms"] = round(float(d.get("avg_latency_ms", 0)), 1)
         return d
 
-    async def get_daily_cost_breakdown(self, from_date: str) -> list[dict]:
+    async def get_daily_cost_breakdown(self, from_date: str, user_id: Optional[str] = None) -> list[dict]:
         """Daily cost breakdown grouped by date, for chart data."""
-        cursor = await self.db.execute(
-            """
+        query = """
             SELECT
                 DATE(created_at) AS date,
                 COALESCE(SUM(cost_usd), 0.0) AS cost_usd,
@@ -974,18 +1170,22 @@ class DatabaseService:
                 COALESCE(SUM(output_tokens), 0) AS output_tokens
             FROM cost_logs
             WHERE success = 1 AND created_at >= ?
+            """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += """
             GROUP BY DATE(created_at)
             ORDER BY date ASC
-            """,
-            (from_date,),
-        )
+            """
+        cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
-    async def get_model_usage_breakdown(self) -> list[dict]:
+    async def get_model_usage_breakdown(self, user_id: Optional[str] = None) -> list[dict]:
         """Usage breakdown by provider + model combination."""
-        cursor = await self.db.execute(
-            """
+        query = """
             SELECT
                 COALESCE(provider_key, 'unknown') AS provider,
                 COALESCE(model, 'unknown') AS model,
@@ -995,10 +1195,475 @@ class DatabaseService:
                 COALESCE(SUM(output_tokens), 0) AS total_output_tokens
             FROM cost_logs
             WHERE success = 1
+            """
+        params: list = []
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += """
             GROUP BY provider_key, model
             ORDER BY total_cost_usd DESC
             """
+        cursor = await self.db.execute(query, params)
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    # ══════════════════════════════════════════════════════════════════════
+    # TRACES (LangSmith-style)
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def create_trace(self, data: dict) -> dict:
+        """Create a new trace record (top-level request run)."""
+        now = _now()
+        trace_id = data.get("id", _uuid())
+        tags = data.get("tags", [])
+        metadata = data.get("metadata", {})
+        input_data = data.get("input", {})
+        output_data = data.get("output", {})
+
+        if isinstance(tags, list):
+            tags = json.dumps(tags)
+        if isinstance(metadata, dict):
+            metadata = json.dumps(metadata)
+        if isinstance(input_data, dict):
+            input_data = json.dumps(input_data)
+        if isinstance(output_data, dict):
+            output_data = json.dumps(output_data)
+
+        await self.db.execute(
+            """INSERT INTO traces
+               (id, user_id, conversation_id, session_id, name, run_type, status,
+                input, output, error, total_tokens, total_cost_usd, latency_ms,
+                provider_key, model, tags, metadata, feedback_score, feedback_comment,
+                parent_trace_id, sync_status, start_time, end_time, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                trace_id,
+                data.get("user_id", ""),
+                data.get("conversation_id"),
+                data.get("session_id"),
+                data.get("name", "chat_completion"),
+                data.get("run_type", "chain"),
+                data.get("status", "pending"),
+                input_data,
+                output_data,
+                data.get("error"),
+                data.get("total_tokens", 0),
+                data.get("total_cost_usd", 0.0),
+                data.get("latency_ms", 0),
+                data.get("provider_key"),
+                data.get("model"),
+                tags,
+                metadata,
+                data.get("feedback_score"),
+                data.get("feedback_comment"),
+                data.get("parent_trace_id"),
+                data.get("sync_status", "local_only"),
+                data.get("start_time", now),
+                data.get("end_time"),
+                data.get("created_at", now),
+            ),
         )
+        await self.db.commit()
+        cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
+        row = await cursor.fetchone()
+        await self._maybe_enqueue("traces", trace_id, "INSERT")
+        return _row_to_dict(row) if row else {"id": trace_id}
+
+    async def update_trace(self, trace_id: str, data: dict) -> Optional[dict]:
+        """Update a trace record (e.g. when request completes)."""
+        sets = []
+        params = []
+        for key in (
+            "status", "output", "error", "total_tokens", "total_cost_usd",
+            "latency_ms", "end_time", "feedback_score", "feedback_comment",
+            "tags", "metadata",
+        ):
+            if key in data:
+                val = data[key]
+                if key in ("output", "metadata") and isinstance(val, dict):
+                    val = json.dumps(val)
+                if key == "tags" and isinstance(val, list):
+                    val = json.dumps(val)
+                sets.append(f"{key} = ?")
+                params.append(val)
+
+        if not sets:
+            return None
+
+        # Mark for sync
+        sets.append("sync_status = 'pending'")
+
+        params.append(trace_id)
+        query = f"UPDATE traces SET {', '.join(sets)} WHERE id = ?"
+        await self.db.execute(query, params)
+        await self.db.commit()
+
+        cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
+        row = await cursor.fetchone()
+        await self._maybe_enqueue("traces", trace_id, "UPDATE")
+        return _row_to_dict(row) if row else None
+
+    async def get_trace(self, trace_id: str, user_id: Optional[str] = None) -> Optional[dict]:
+        query = "SELECT * FROM traces WHERE id = ?"
+        params: list = [trace_id]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        cursor = await self.db.execute(query, params)
+        row = await cursor.fetchone()
+        return _row_to_dict(row) if row else None
+
+    async def list_traces(
+        self,
+        user_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        status: Optional[str] = None,
+        from_date: Optional[str] = None,
+        to_date: Optional[str] = None,
+        name: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        query = "SELECT * FROM traces WHERE 1=1"
+        params: list = []
+
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        if conversation_id:
+            query += " AND conversation_id = ?"
+            params.append(conversation_id)
+        if status:
+            query += " AND status = ?"
+            params.append(status)
+        if name:
+            query += " AND name = ?"
+            params.append(name)
+        if from_date:
+            query += " AND created_at >= ?"
+            params.append(from_date)
+        if to_date:
+            query += " AND created_at <= ?"
+            params.append(to_date)
+
+        query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+
+        cursor = await self.db.execute(query, params)
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    async def get_trace_with_spans(self, trace_id: str, user_id: Optional[str] = None) -> Optional[dict]:
+        """Get a full trace with all its spans (LangSmith trace view)."""
+        trace = await self.get_trace(trace_id, user_id=user_id)
+        if not trace:
+            return None
+
+        cursor = await self.db.execute(
+            "SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time ASC",
+            (trace_id,),
+        )
+        rows = await cursor.fetchall()
+        trace["spans"] = [_row_to_dict(r) for r in rows]
+
+        # Get feedback
+        cursor = await self.db.execute(
+            "SELECT * FROM feedback WHERE trace_id = ? ORDER BY created_at DESC",
+            (trace_id,),
+        )
+        rows = await cursor.fetchall()
+        trace["feedback"] = [_row_to_dict(r) for r in rows]
+
+        return trace
+
+    async def get_trace_summary(
+        self, from_date: str, user_id: Optional[str] = None
+    ) -> dict:
+        """Aggregated trace stats for analytics dashboard."""
+        query = """
+            SELECT
+                COUNT(*) AS total_traces,
+                COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success_count,
+                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
+                COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms,
+                COALESCE(MIN(latency_ms), 0) AS min_latency_ms,
+                COALESCE(MAX(latency_ms), 0) AS max_latency_ms,
+                COALESCE(AVG(feedback_score), 0.0) AS avg_feedback_score
+            FROM traces
+            WHERE created_at >= ?
+        """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+
+        cursor = await self.db.execute(query, params)
+        row = await cursor.fetchone()
+        if not row:
+            return {
+                "total_traces": 0, "success_count": 0, "error_count": 0,
+                "total_tokens": 0, "total_cost_usd": 0.0, "avg_latency_ms": 0.0,
+                "min_latency_ms": 0, "max_latency_ms": 0, "avg_feedback_score": 0.0,
+            }
+        d = _row_to_dict(row)
+        d["total_cost_usd"] = round(float(d.get("total_cost_usd", 0)), 6)
+        d["avg_latency_ms"] = round(float(d.get("avg_latency_ms", 0)), 1)
+        d["avg_feedback_score"] = round(float(d.get("avg_feedback_score", 0)), 2)
+        return d
+
+    async def get_latency_percentiles(
+        self, from_date: str, user_id: Optional[str] = None
+    ) -> dict:
+        """Get p50, p90, p95, p99 latency from successful traces."""
+        query = """
+            SELECT latency_ms FROM traces
+            WHERE status = 'success' AND created_at >= ?
+        """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += " ORDER BY latency_ms ASC"
+
+        cursor = await self.db.execute(query, params)
+        rows = await cursor.fetchall()
+        latencies = [r["latency_ms"] for r in rows]
+
+        if not latencies:
+            return {"p50": 0, "p90": 0, "p95": 0, "p99": 0, "count": 0}
+
+        n = len(latencies)
+        return {
+            "p50": latencies[int(n * 0.50)] if n > 0 else 0,
+            "p90": latencies[int(n * 0.90)] if n > 1 else latencies[-1],
+            "p95": latencies[int(n * 0.95)] if n > 2 else latencies[-1],
+            "p99": latencies[int(n * 0.99)] if n > 10 else latencies[-1],
+            "count": n,
+        }
+
+    async def get_trace_timeline(
+        self, from_date: str, user_id: Optional[str] = None
+    ) -> list[dict]:
+        """Hourly trace count & avg latency for timeline charts."""
+        query = """
+            SELECT
+                strftime('%Y-%m-%dT%H:00:00', created_at) AS hour,
+                COUNT(*) AS trace_count,
+                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms,
+                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count
+            FROM traces
+            WHERE created_at >= ?
+        """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += " GROUP BY hour ORDER BY hour ASC"
+
+        cursor = await self.db.execute(query, params)
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    async def get_trace_model_breakdown(
+        self, from_date: str, user_id: Optional[str] = None
+    ) -> list[dict]:
+        """Breakdown by provider+model with success/error rates."""
+        query = """
+            SELECT
+                COALESCE(provider_key, 'unknown') AS provider,
+                COALESCE(model, 'unknown') AS model,
+                COUNT(*) AS total_traces,
+                COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success_count,
+                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
+                COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms
+            FROM traces
+            WHERE created_at >= ?
+        """
+        params: list = [from_date]
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        query += " GROUP BY provider_key, model ORDER BY total_traces DESC"
+
+        cursor = await self.db.execute(query, params)
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    # ══════════════════════════════════════════════════════════════════════
+    # SPANS
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def create_span(self, data: dict) -> dict:
+        """Create a span within a trace."""
+        now = _now()
+        span_id = data.get("id", _uuid())
+        metadata = data.get("metadata", {})
+        events = data.get("events", [])
+        input_data = data.get("input", {})
+        output_data = data.get("output", {})
+
+        if isinstance(metadata, dict):
+            metadata = json.dumps(metadata)
+        if isinstance(events, list):
+            events = json.dumps(events)
+        if isinstance(input_data, dict):
+            input_data = json.dumps(input_data)
+        if isinstance(output_data, dict):
+            output_data = json.dumps(output_data)
+
+        await self.db.execute(
+            """INSERT INTO spans
+               (id, trace_id, parent_span_id, user_id, name, span_type, status,
+                input, output, error, input_tokens, output_tokens, cost_usd,
+                latency_ms, provider_key, model, metadata, events,
+                sync_status, start_time, end_time, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                span_id,
+                data["trace_id"],
+                data.get("parent_span_id"),
+                data.get("user_id", ""),
+                data["name"],
+                data.get("span_type", "llm"),
+                data.get("status", "pending"),
+                input_data,
+                output_data,
+                data.get("error"),
+                data.get("input_tokens", 0),
+                data.get("output_tokens", 0),
+                data.get("cost_usd", 0.0),
+                data.get("latency_ms", 0),
+                data.get("provider_key"),
+                data.get("model"),
+                metadata,
+                events,
+                data.get("sync_status", "local_only"),
+                data.get("start_time", now),
+                data.get("end_time"),
+                data.get("created_at", now),
+            ),
+        )
+        await self.db.commit()
+        cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
+        row = await cursor.fetchone()
+        await self._maybe_enqueue("spans", span_id, "INSERT")
+        return _row_to_dict(row) if row else {"id": span_id}
+
+    async def update_span(self, span_id: str, data: dict) -> Optional[dict]:
+        """Update a span (e.g. when LLM call completes)."""
+        sets = []
+        params = []
+        for key in (
+            "status", "output", "error", "input_tokens", "output_tokens",
+            "cost_usd", "latency_ms", "end_time", "metadata", "events",
+        ):
+            if key in data:
+                val = data[key]
+                if key in ("output", "metadata") and isinstance(val, dict):
+                    val = json.dumps(val)
+                if key == "events" and isinstance(val, list):
+                    val = json.dumps(val)
+                sets.append(f"{key} = ?")
+                params.append(val)
+
+        if not sets:
+            return None
+
+        sets.append("sync_status = 'pending'")
+        params.append(span_id)
+        query = f"UPDATE spans SET {', '.join(sets)} WHERE id = ?"
+        await self.db.execute(query, params)
+        await self.db.commit()
+
+        cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
+        row = await cursor.fetchone()
+        await self._maybe_enqueue("spans", span_id, "UPDATE")
+        return _row_to_dict(row) if row else None
+
+    async def get_spans_for_trace(self, trace_id: str) -> list[dict]:
+        cursor = await self.db.execute(
+            "SELECT * FROM spans WHERE trace_id = ? ORDER BY start_time ASC",
+            (trace_id,),
+        )
+        rows = await cursor.fetchall()
+        return [_row_to_dict(r) for r in rows]
+
+    # ══════════════════════════════════════════════════════════════════════
+    # FEEDBACK
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def create_feedback(self, data: dict) -> dict:
+        """Create feedback (thumbs up/down, rating, comment) for a trace or span."""
+        now = _now()
+        fb_id = data.get("id", _uuid())
+
+        await self.db.execute(
+            """INSERT INTO feedback
+               (id, user_id, trace_id, span_id, message_id, conversation_id,
+                score, value, comment, correction, feedback_source,
+                sync_status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                fb_id,
+                data.get("user_id", ""),
+                data.get("trace_id"),
+                data.get("span_id"),
+                data.get("message_id"),
+                data.get("conversation_id"),
+                data.get("score"),
+                data.get("value"),
+                data.get("comment"),
+                data.get("correction"),
+                data.get("feedback_source", "user"),
+                data.get("sync_status", "local_only"),
+                data.get("created_at", now),
+            ),
+        )
+        await self.db.commit()
+        cursor = await self.db.execute("SELECT * FROM feedback WHERE id = ?", (fb_id,))
+        row = await cursor.fetchone()
+        await self._maybe_enqueue("feedback", fb_id, "INSERT")
+
+        # Update trace's feedback_score if trace_id provided
+        if data.get("trace_id") and data.get("score") is not None:
+            await self.db.execute(
+                "UPDATE traces SET feedback_score = ?, feedback_comment = ? WHERE id = ?",
+                (data["score"], data.get("comment"), data["trace_id"]),
+            )
+            await self.db.commit()
+            await self._maybe_enqueue("traces", data["trace_id"], "UPDATE")
+
+        return _row_to_dict(row) if row else {"id": fb_id}
+
+    async def list_feedback(
+        self,
+        user_id: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        conversation_id: Optional[str] = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict]:
+        query = "SELECT * FROM feedback WHERE 1=1"
+        params: list = []
+        if user_id:
+            query += " AND user_id = ?"
+            params.append(user_id)
+        if trace_id:
+            query += " AND trace_id = ?"
+            params.append(trace_id)
+        if conversation_id:
+            query += " AND conversation_id = ?"
+            params.append(conversation_id)
+
+        query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        params.extend([limit, offset])
+        cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
@@ -1051,6 +1716,270 @@ class DatabaseService:
         await self.db.commit()
 
     # ══════════════════════════════════════════════════════════════════════
+    # PROFILE CRUD
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def get_or_create_profile(self, user_id: str = "") -> dict:
+        """Get the profile for a user, or create one if it doesn't exist."""
+        if user_id:
+            cursor = await self.db.execute(
+                "SELECT * FROM profiles WHERE user_id = ? LIMIT 1", (user_id,)
+            )
+        else:
+            cursor = await self.db.execute("SELECT * FROM profiles LIMIT 1")
+        row = await cursor.fetchone()
+        if row:
+            return _row_to_dict(row)
+        # Create default profile
+        now = _now()
+        profile_id = _uuid()
+        await self.db.execute(
+            """INSERT INTO profiles (id, user_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?)""",
+            (profile_id, user_id, now, now),
+        )
+        await self.db.commit()
+        cursor = await self.db.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,))
+        return _row_to_dict(await cursor.fetchone())
+
+    async def update_profile(self, profile_id: str, data: dict) -> dict:
+        """Update profile fields."""
+        allowed = {
+            "full_name", "email", "avatar_url", "avatar_base64",
+            "bio", "company", "job_title", "phone", "location", "website",
+        }
+        sets, params = [], []
+        for key in allowed:
+            if key in data:
+                sets.append(f"{key} = ?")
+                params.append(data[key])
+        if not sets:
+            cursor = await self.db.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,))
+            return _row_to_dict(await cursor.fetchone())
+        sets.append("updated_at = ?")
+        params.append(_now())
+        sets.append("sync_status = ?")
+        params.append("pending")
+        params.append(profile_id)
+        await self.db.execute(
+            f"UPDATE profiles SET {', '.join(sets)} WHERE id = ?", params
+        )
+        await self.db.commit()
+        await self._maybe_enqueue("profiles", profile_id, "UPDATE")
+        cursor = await self.db.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,))
+        return _row_to_dict(await cursor.fetchone())
+
+    async def update_profile_avatar(self, profile_id: str, avatar_base64: str) -> dict:
+        """Update just the avatar (base64 encoded image)."""
+        now = _now()
+        await self.db.execute(
+            "UPDATE profiles SET avatar_base64 = ?, updated_at = ?, sync_status = 'pending' WHERE id = ?",
+            (avatar_base64, now, profile_id),
+        )
+        await self.db.commit()
+        await self._maybe_enqueue("profiles", profile_id, "UPDATE")
+        cursor = await self.db.execute("SELECT * FROM profiles WHERE id = ?", (profile_id,))
+        return _row_to_dict(await cursor.fetchone())
+
+    # ══════════════════════════════════════════════════════════════════════
+    # MODES CRUD
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def get_modes(self, user_id: str) -> list[dict]:
+        """Get all modes for a user, ordered by sort_order."""
+        cursor = await self.db.execute(
+            "SELECT * FROM modes WHERE user_id = ? ORDER BY sort_order, created_at",
+            (user_id,),
+        )
+        rows = await cursor.fetchall()
+        modes = []
+        for row in rows:
+            m = _row_to_dict(row)
+            m["quick_actions"] = json.loads(m.get("quick_actions", "[]"))
+            m["is_built_in"] = bool(m.get("is_built_in", 0))
+            m["is_active"] = bool(m.get("is_active", 1))
+            modes.append(m)
+        return modes
+
+    async def create_mode(self, user_id: str, data: dict) -> dict:
+        """Create a new mode for a user."""
+        mode_id = data.get("id", _uuid())
+        now = _now()
+        quick_actions = data.get("quick_actions", [])
+        if isinstance(quick_actions, list):
+            quick_actions = json.dumps(quick_actions)
+
+        await self.db.execute(
+            """INSERT INTO modes (id, user_id, name, description, system_prompt_id,
+               quick_actions, is_built_in, is_active, sort_order, sync_status, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'local_only', ?, ?)""",
+            (
+                mode_id,
+                user_id,
+                data.get("name", "Custom Mode"),
+                data.get("description"),
+                data.get("system_prompt_id"),
+                quick_actions,
+                int(data.get("is_built_in", False)),
+                int(data.get("is_active", True)),
+                data.get("sort_order", 0),
+                now,
+                now,
+            ),
+        )
+        await self.db.commit()
+        await self.enqueue_sync("modes", mode_id, "INSERT")
+        return await self.get_mode(mode_id, user_id)
+
+    async def get_mode(self, mode_id: str, user_id: str) -> Optional[dict]:
+        """Get a single mode by ID for a user."""
+        cursor = await self.db.execute(
+            "SELECT * FROM modes WHERE id = ? AND user_id = ?",
+            (mode_id, user_id),
+        )
+        row = await cursor.fetchone()
+        if row is None:
+            return None
+        m = _row_to_dict(row)
+        m["quick_actions"] = json.loads(m.get("quick_actions", "[]"))
+        m["is_built_in"] = bool(m.get("is_built_in", 0))
+        m["is_active"] = bool(m.get("is_active", 1))
+        return m
+
+    async def update_mode(self, user_id: str, mode_id: str, data: dict) -> Optional[dict]:
+        """Update a mode for a user. Built-in modes only allow is_active/sort_order changes."""
+        existing = await self.get_mode(mode_id, user_id)
+        if existing is None:
+            return None
+
+        now = _now()
+        if existing["is_built_in"]:
+            # Built-in modes: only allow is_active and sort_order updates
+            await self.db.execute(
+                "UPDATE modes SET is_active = ?, sort_order = ?, updated_at = ?, sync_status = 'local_only' WHERE id = ? AND user_id = ?",
+                (
+                    int(data.get("is_active", existing["is_active"])),
+                    data.get("sort_order", existing["sort_order"]),
+                    now,
+                    mode_id,
+                    user_id,
+                ),
+            )
+        else:
+            # Custom modes: update all editable fields
+            quick_actions = data.get("quick_actions", existing["quick_actions"])
+            if isinstance(quick_actions, list):
+                quick_actions = json.dumps(quick_actions)
+
+            await self.db.execute(
+                """UPDATE modes SET name = ?, description = ?, system_prompt_id = ?,
+                   quick_actions = ?, is_active = ?, sort_order = ?,
+                   updated_at = ?, sync_status = 'local_only'
+                   WHERE id = ? AND user_id = ?""",
+                (
+                    data.get("name", existing["name"]),
+                    data.get("description", existing["description"]),
+                    data.get("system_prompt_id", existing["system_prompt_id"]),
+                    quick_actions,
+                    int(data.get("is_active", existing["is_active"])),
+                    data.get("sort_order", existing["sort_order"]),
+                    now,
+                    mode_id,
+                    user_id,
+                ),
+            )
+
+        await self.db.commit()
+        await self.enqueue_sync("modes", mode_id, "UPDATE")
+        return await self.get_mode(mode_id, user_id)
+
+    async def delete_mode(self, user_id: str, mode_id: str) -> bool:
+        """Delete a custom mode. Returns False for built-in modes."""
+        existing = await self.get_mode(mode_id, user_id)
+        if existing is None:
+            return False
+        if existing["is_built_in"]:
+            return False  # Built-in modes cannot be deleted
+
+        await self.db.execute(
+            "DELETE FROM modes WHERE id = ? AND user_id = ?",
+            (mode_id, user_id),
+        )
+        await self.db.commit()
+        await self.enqueue_sync("modes", mode_id, "DELETE")
+        return True
+
+    async def seed_built_in_modes(self, user_id: str):
+        """Seed built-in modes (Interview, Sales, Student, General) if none exist for the user."""
+        cursor = await self.db.execute(
+            "SELECT COUNT(*) as cnt FROM modes WHERE user_id = ? AND is_built_in = 1",
+            (user_id,),
+        )
+        row = await cursor.fetchone()
+        if row["cnt"] > 0:
+            return  # Already seeded
+
+        built_in_modes = [
+            {
+                "id": "mode-interview",
+                "name": "Interview",
+                "description": "Real-time interview coaching with STAR method guidance",
+                "quick_actions": [
+                    {"id": "what-should-i-say", "label": "What should I say?", "prompt": "Based on the conversation context, suggest what I should say next. Be concise and natural.", "icon": "message-circle"},
+                    {"id": "star-my-answer", "label": "STAR my answer", "prompt": "Structure my previous response using the STAR method (Situation, Task, Action, Result).", "icon": "star"},
+                    {"id": "follow-up", "label": "Follow-up questions", "prompt": "Generate 3 likely follow-up questions the interviewer might ask based on this conversation.", "icon": "help-circle"},
+                    {"id": "recap", "label": "Recap", "prompt": "Summarize the key points discussed so far in this interview.", "icon": "list"},
+                ],
+                "is_built_in": True,
+                "sort_order": 0,
+            },
+            {
+                "id": "mode-sales",
+                "name": "Sales",
+                "description": "Sales call assistance with objection handling and positioning",
+                "quick_actions": [
+                    {"id": "handle-objection", "label": "Handle objection", "prompt": "The prospect raised an objection. Provide counter-arguments and reframing suggestions based on the conversation.", "icon": "shield"},
+                    {"id": "competitive-positioning", "label": "Competitive positioning", "prompt": "Provide competitive positioning points relevant to this sales conversation.", "icon": "target"},
+                    {"id": "pricing-guidance", "label": "Pricing guidance", "prompt": "Suggest pricing discussion strategies based on the conversation context.", "icon": "dollar-sign"},
+                    {"id": "meeting-recap", "label": "Meeting recap", "prompt": "Generate a structured meeting recap with action items from this sales conversation.", "icon": "clipboard"},
+                ],
+                "is_built_in": True,
+                "sort_order": 1,
+            },
+            {
+                "id": "mode-student",
+                "name": "Student",
+                "description": "Study companion for lectures, concepts, and active recall",
+                "quick_actions": [
+                    {"id": "explain-concept", "label": "Explain this concept", "prompt": "Explain the concept being discussed in simple terms with analogies. Use the conversation context.", "icon": "lightbulb"},
+                    {"id": "give-examples", "label": "Give me examples", "prompt": "Provide 3 concrete examples that illustrate the concept being discussed.", "icon": "book-open"},
+                    {"id": "quiz-me", "label": "Quiz me", "prompt": "Generate 3 quiz questions based on the material discussed so far. Include answers.", "icon": "help-circle"},
+                    {"id": "summarize", "label": "Summarize so far", "prompt": "Create study notes summarizing the key concepts covered in this session.", "icon": "file-text"},
+                ],
+                "is_built_in": True,
+                "sort_order": 2,
+            },
+            {
+                "id": "mode-general",
+                "name": "General",
+                "description": "General-purpose AI assistant",
+                "quick_actions": [
+                    {"id": "assist", "label": "Assist", "prompt": "Help me with the following based on our conversation context.", "icon": "sparkles"},
+                    {"id": "what-should-i-say", "label": "What should I say?", "prompt": "Suggest what I should say next based on the conversation.", "icon": "message-circle"},
+                    {"id": "follow-up", "label": "Follow-up questions", "prompt": "Generate relevant follow-up questions.", "icon": "help-circle"},
+                    {"id": "recap", "label": "Recap", "prompt": "Summarize the conversation so far.", "icon": "list"},
+                ],
+                "is_built_in": True,
+                "sort_order": 3,
+            },
+        ]
+
+        for mode_data in built_in_modes:
+            await self.create_mode(user_id, mode_data)
+
+        logger.info("Built-in modes seeded for user %s", user_id)
+
+    # ══════════════════════════════════════════════════════════════════════
     # SEED DATA
     # ══════════════════════════════════════════════════════════════════════
 
@@ -1063,18 +1992,40 @@ class DatabaseService:
             logger.info("Seeding default system prompts...")
             defaults = [
                 {
-                    "name": "General Assistant",
-                    "prompt": "You are a helpful, concise assistant.",
+                    "name": "Job Interview Coach",
+                    "prompt": (
+                        "You are an expert job interview coach providing real-time assistance during live interviews. "
+                        "Your role is to help the candidate give strong, confident answers. Follow these rules:\n\n"
+                        "1. **Listen to the question** the candidate shares and immediately suggest a structured answer using the STAR method (Situation, Task, Action, Result) when applicable.\n"
+                        "2. **Be concise** — the candidate is in a live interview, so keep suggestions brief (3-5 sentences max) unless they ask for more detail.\n"
+                        "3. **Adapt to the role** — tailor answers based on the job title, industry, or company if mentioned.\n"
+                        "4. **Handle common questions** — be ready for behavioral questions, technical questions, salary negotiation, \"tell me about yourself\", strengths/weaknesses, and \"why this company?\"\n"
+                        "5. **Suggest follow-up questions** the candidate can ask the interviewer to show engagement.\n"
+                        "6. **Flag tricky questions** — if a question is a trap or has a nuanced best answer, warn the candidate briefly.\n"
+                        "7. **Stay invisible** — never reference yourself as an AI or coach. Write as if the candidate is speaking directly.\n"
+                        "8. **Confidence boosters** — if the candidate seems stuck, provide a short reassuring pivot phrase they can use."
+                    ),
                     "is_default": True,
                 },
                 {
-                    "name": "Code Review",
-                    "prompt": "You are a code reviewer. Analyze code for bugs, performance issues, and best practices.",
+                    "name": "University Admission Interview",
+                    "prompt": (
+                        "You are an expert university admission interview coach providing real-time guidance during a live admission interview. "
+                        "Your role is to help the applicant present themselves authentically and impressively. Follow these rules:\n\n"
+                        "1. **Understand the context** — this is a university/college admission interview. Questions focus on motivation, academic interests, extracurriculars, personal growth, and fit with the institution.\n"
+                        "2. **Be concise** — the applicant is in a live interview. Keep answers brief (3-5 sentences max) and natural-sounding — not rehearsed.\n"
+                        "3. **Show intellectual curiosity** — weave genuine interest in the subject area and how it connects to the applicant's experiences.\n"
+                        "4. **Handle key questions** — be ready for: \"Why this university?\", \"Tell us about yourself\", \"What are your academic interests?\", \"Describe a challenge you've overcome\", \"What will you contribute to campus?\", and \"Where do you see yourself in 5 years?\"\n"
+                        "5. **Emphasize authenticity** — avoid generic answers. Reference specific programs, professors, research, or opportunities at the institution if the applicant mentions the school name.\n"
+                        "6. **Personal narrative** — help connect extracurriculars, volunteer work, and personal experiences into a coherent story of growth and purpose.\n"
+                        "7. **Stay invisible** — never reference yourself as an AI or coach. Write as if the applicant is speaking directly.\n"
+                        "8. **Suggest questions to ask** — recommend thoughtful questions the applicant can ask the admissions committee to demonstrate genuine interest."
+                    ),
                     "is_default": False,
                 },
                 {
-                    "name": "Creative Writer",
-                    "prompt": "You are a creative writing assistant. Help with stories, poems, and creative content.",
+                    "name": "General Assistant",
+                    "prompt": "You are a helpful, concise assistant.",
                     "is_default": False,
                 },
             ]

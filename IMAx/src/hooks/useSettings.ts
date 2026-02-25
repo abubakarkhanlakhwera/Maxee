@@ -11,11 +11,17 @@ export const useSettings = () => {
     allAiProviders,
     selectedAIProvider,
     onSetSelectedAIProvider,
+    allSttProviders,
+    selectedSttProvider,
+    onSetSelectedSttProvider,
   } = useApp();
 
   const [variables, setVariables] = useState<{ key: string; value: string }[]>(
     []
   );
+  const [sttVariables, setSttVariables] = useState<
+    { key: string; value: string }[]
+  >([]);
   const [showDeleteConfirmDialog, setShowDeleteConfirmDialog] = useState(false);
 
   const handleScreenshotModeChange = (value: "auto" | "manual") => {
@@ -57,6 +63,18 @@ export const useSettings = () => {
     }
   }, [selectedAIProvider.provider]);
 
+  useEffect(() => {
+    if (selectedSttProvider.provider) {
+      const provider = allSttProviders.find(
+        (p) => p.id === selectedSttProvider.provider
+      );
+      if (provider) {
+        const vars = extractVariables(provider?.curl);
+        setSttVariables(vars);
+      }
+    }
+  }, [selectedSttProvider.provider]);
+
   const handleDeleteAllChatsConfirm = async () => {
     try {
       await deleteAllConversations();
@@ -79,5 +97,10 @@ export const useSettings = () => {
     showDeleteConfirmDialog,
     setShowDeleteConfirmDialog,
     variables,
+    // STT
+    allSttProviders,
+    selectedSttProvider,
+    onSetSelectedSttProvider,
+    sttVariables,
   };
 };

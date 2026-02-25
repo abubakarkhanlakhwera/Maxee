@@ -3,6 +3,8 @@ import {
   testSyncConnection,
   triggerSync,
   getSyncStatus,
+  startSync,
+  stopSync,
 } from "@/lib/api";
 import type { SyncState, SyncTestResult, SyncTriggerResult } from "@/types/sync";
 
@@ -23,16 +25,42 @@ export const useSync = (pollInterval = DEFAULT_POLL_INTERVAL) => {
     useState<SyncTriggerResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autoStarted = useRef(false);
 
   // Fetch sync status
   const fetchStatus = useCallback(async () => {
     try {
       const status = await getSyncStatus();
       setSyncState(status);
+      return status;
     } catch {
       // Silently fail — backend may be unreachable
+      return null;
     }
   }, []);
+
+  // Auto-start sync (called once after mount when auth is available)
+  const autoStart = useCallback(async () => {
+    if (autoStarted.current) return;
+    autoStarted.current = true;
+    try {
+      await startSync();
+      await fetchStatus();
+    } catch {
+      // Sync may already be running or backend unreachable — OK
+    }
+  }, [fetchStatus]);
+
+  // Stop sync (called on logout)
+  const stop = useCallback(async () => {
+    try {
+      await stopSync();
+      autoStarted.current = false;
+      await fetchStatus();
+    } catch {
+      // Silently fail
+    }
+  }, [fetchStatus]);
 
   // Poll sync status when enabled
   useEffect(() => {
@@ -103,6 +131,8 @@ export const useSync = (pollInterval = DEFAULT_POLL_INTERVAL) => {
     // Actions
     testConnection,
     trigger,
+    autoStart,
+    stop,
     refreshStatus: fetchStatus,
     clearError: () => setError(null),
     clearTestResult: () => setTestResult(null),

@@ -1,50 +1,107 @@
-use tauri::{AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use std::sync::{Arc, Mutex};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tokio::task::JoinHandle;
 
-// ─── Session (floating) window ───────────────────────────────────────
+mod speaker;
+mod window;
+mod shortcuts;
+mod capture;
 
-/// Create the floating session window if it doesn't exist.
-fn create_session_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, tauri::Error> {
-    let builder = WebviewWindowBuilder::new(
+use speaker::VadConfig;
+use tauri_plugin_global_shortcut::ShortcutState;
+
+// ─── Audio State (managed by Tauri) ──────────────────────────────────
+
+pub struct AudioState {
+    pub stream_task: Arc<Mutex<Option<JoinHandle<()>>>>,
+    pub vad_config: Arc<Mutex<VadConfig>>,
+    pub is_capturing: Arc<Mutex<bool>>,
+}
+
+impl Default for AudioState {
+    fn default() -> Self {
+        Self {
+            stream_task: Arc::new(Mutex::new(None)),
+            vad_config: Arc::new(Mutex::new(VadConfig::default())),
+            is_capturing: Arc::new(Mutex::new(false)),
+        }
+    }
+}
+
+// ─── Overlay (session) window ────────────────────────────────────────
+
+/// Pre-create the overlay session window (hidden). Called once during setup
+/// so that WebView2 is fully initialized before the user ever clicks
+/// "Start IMAx". This eliminates the blank-window race on Windows.
+fn precreate_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, String> {
+    eprintln!("[IMAx] Pre-creating overlay session window (hidden)...");
+
+    let window = WebviewWindowBuilder::new(
         app,
-        "session",
-        tauri::WebviewUrl::App("/session".into()),
+        "overlay",
+        tauri::WebviewUrl::App("/".into()),
     )
     .title("IMAx - Session")
-    .inner_size(620.0, 520.0)
-    .min_inner_size(400.0, 300.0)
-    .center()
-    .decorations(false)
-    .transparent(true)
-    .always_on_top(true)
-    .skip_taskbar(true)
+    .inner_size(560.0, 620.0)
+    .min_inner_size(480.0, 500.0)
+    .decorations(true)
+    .resizable(true)
     .content_protected(true)
-    .shadow(false)
-    .visible(false);
+    .always_on_top(true)
+    .center()
+    .visible(false) // Hidden until "Start IMAx" pressed
+    .build()
+    .map_err(|e| {
+        eprintln!("[IMAx] Failed to pre-create overlay: {}", e);
+        e.to_string()
+    })?;
 
-    let window = builder.build()?;
-
-    // Hide on close instead of destroying
+    // Hide on close instead of destroying (preserves React state).
+    // Re-show the dashboard so the user isn't left with zero visible windows.
     let w = window.clone();
     window.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             let _ = w.hide();
+            // Re-show dashboard window
+            if let Some(dash) = w.app_handle().get_webview_window("dashboard") {
+                let _ = dash.show();
+                let _ = dash.set_focus();
+            }
         }
     });
 
+    eprintln!("[IMAx] Overlay window pre-created successfully (hidden)");
     Ok(window)
 }
 
-/// Show (or create & show) the floating session window.
-fn show_session_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("session") {
-        win.show().map_err(|e| e.to_string())?;
-        win.set_focus().map_err(|e| e.to_string())?;
+/// Show the overlay session window.
+/// On Windows the window was already pre-created at startup, so we just
+/// show + focus it. If it somehow doesn't exist yet, we create it on
+/// the fly and give WebView2 a moment.
+fn show_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("overlay") {
+        // Window already exists (pre-created or from a previous session).
+        eprintln!("[IMAx] Showing pre-existing overlay window...");
+        win.show().map_err(|e| format!("Failed to show overlay: {}", e))?;
+        win.set_focus().map_err(|e| format!("Failed to focus overlay: {}", e))?;
     } else {
-        let win = create_session_window(app).map_err(|e| e.to_string())?;
-        win.show().map_err(|e| e.to_string())?;
-        win.set_focus().map_err(|e| e.to_string())?;
+        // Fallback: create on the fly (shouldn't normally happen).
+        eprintln!("[IMAx] Overlay window missing, creating on the fly...");
+        let win = precreate_overlay_window(app)?;
+
+        // Brief pause for WebView2 init on first-time creation only.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+
+        win.show().map_err(|e| format!("Failed to show overlay: {}", e))?;
+        win.set_focus().map_err(|e| format!("Failed to focus overlay: {}", e))?;
     }
+
+    // Hide the dashboard now that overlay is visible
+    if let Some(dash_win) = app.get_webview_window("dashboard") {
+        let _ = dash_win.hide();
+    }
+
     Ok(())
 }
 
@@ -56,14 +113,22 @@ fn greet(name: &str) -> String {
 }
 
 #[tauri::command]
-fn open_session(app: AppHandle) -> Result<(), String> {
-    show_session_window(&app)
+fn open_overlay(app: AppHandle) -> Result<(), String> {
+    show_overlay_window(&app)
 }
 
 #[tauri::command]
-fn close_session(app: AppHandle) -> Result<(), String> {
-    if let Some(win) = app.get_webview_window("session") {
+fn close_overlay(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("overlay") {
         win.hide().map_err(|e| e.to_string())?;
+    }
+    // Restore the dashboard window
+    if let Some(dash_win) = app.get_webview_window("dashboard") {
+        dash_win.show().map_err(|e| format!("Failed to show dashboard: {}", e))?;
+        dash_win.set_focus().map_err(|e| format!("Failed to focus dashboard: {}", e))?;
+    } else {
+        // Dashboard was destroyed — recreate it
+        window::open_dashboard(app)?;
     }
     Ok(())
 }
@@ -73,18 +138,6 @@ fn set_always_on_top(window: WebviewWindow, enabled: bool) -> Result<(), String>
     window
         .set_always_on_top(enabled)
         .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn set_app_icon_visibility(_visible: bool) -> Result<(), String> {
-    // Stub — taskbar icon visibility is OS-specific; no-op on Windows for now
-    Ok(())
-}
-
-#[tauri::command]
-fn update_shortcuts(_config: serde_json::Value) -> Result<(), String> {
-    // Stub — shortcut registration can be added later
-    Ok(())
 }
 
 #[tauri::command]
@@ -99,14 +152,85 @@ fn exit_app(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        shortcuts::handle_shortcut_action(app, shortcut);
+                    }
+                })
+                .build(),
+        )
+        .setup(|app| {
+            // Dashboard is the initial window (label "dashboard", from tauri.conf.json).
+            // It opens centered and the user authenticates here first.
+
+            // Pre-create the overlay session window (hidden) so WebView2 is ready
+            // before the user ever clicks "Start IMAx". This avoids the blank-window
+            // race condition on Windows where WebView2 needs time to initialize.
+            let app_handle = app.handle().clone();
+            if let Err(e) = precreate_overlay_window(&app_handle) {
+                eprintln!("[IMAx] Warning: could not pre-create overlay: {}", e);
+                // Non-fatal — show_overlay_window will create on-the-fly as fallback
+            }
+
+            // Spawn backend health-check task (FR-034)
+            // Pings localhost:8000 every 5s via TCP connect, emits "backend-status" event
+            let health_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                use std::sync::atomic::{AtomicBool, Ordering};
+                use std::sync::Arc;
+                let was_online = Arc::new(AtomicBool::new(true));
+
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+                    let online = tokio::net::TcpStream::connect("127.0.0.1:8000")
+                        .await
+                        .is_ok();
+
+                    let prev = was_online.swap(online, Ordering::Relaxed);
+                    if online != prev {
+                        let _ = health_handle.emit("backend-status", serde_json::json!({ "online": online }));
+                    }
+                }
+            });
+
+            Ok(())
+        })
+        .manage(AudioState::default())
+        .manage(shortcuts::RegisteredShortcuts::default())
+        .manage(capture::CaptureState::default())
         .invoke_handler(tauri::generate_handler![
             greet,
-            open_session,
-            close_session,
+            open_overlay,
+            close_overlay,
             set_always_on_top,
-            set_app_icon_visibility,
-            update_shortcuts,
             exit_app,
+            // Window commands
+            window::set_window_height,
+            window::open_dashboard,
+            window::toggle_dashboard,
+            window::position_window_top_center,
+            window::move_window,
+            // Shortcut commands
+            shortcuts::update_shortcuts,
+            shortcuts::set_app_icon_visibility,
+            // Capture commands
+            capture::start_screen_capture,
+            capture::capture_selected_area,
+            capture::close_overlay_window,
+            // Speaker commands
+            speaker::start_system_audio_capture,
+            speaker::stop_system_audio_capture,
+            speaker::manual_stop_continuous,
+            speaker::check_system_audio_access,
+            speaker::request_system_audio_access,
+            speaker::get_vad_config,
+            speaker::update_vad_config,
+            speaker::get_capture_status,
+            speaker::get_audio_sample_rate,
+            speaker::get_output_devices,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -26,6 +26,7 @@ interface AuthContextType {
   refresh: (token?: string) => Promise<void>;
   logout: () => Promise<void>;
   clearError: () => void;
+  updateSession: (updates: Partial<AuthSession>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -52,15 +53,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         if (stored) {
           const parsed: AuthSession = JSON.parse(stored);
           if (parsed.expiresAt && new Date(parsed.expiresAt) > new Date()) {
+            // Token still valid
             setSession(parsed);
           } else if (parsed.refreshToken) {
-            // Attempt silent refresh
+            // Token expired — attempt silent refresh
             try {
               const result = await apiRefresh(parsed.refreshToken);
               persistSession(result);
             } catch {
-              localStorage.removeItem(AUTH_STORAGE_KEY);
+              // Refresh failed (likely offline) — use cached session for offline access.
+              // Backend auth middleware supports grace mode for expired tokens (R14).
+              setSession(parsed);
             }
+          } else if (parsed.userId) {
+            // No refresh token but has cached userId — allow offline access
+            setSession(parsed);
           } else {
             localStorage.removeItem(AUTH_STORAGE_KEY);
           }
@@ -73,6 +80,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     };
     restore();
   }, [persistSession]);
+
+  // Attempt silent token refresh when connectivity returns
+  useEffect(() => {
+    const handleOnline = async () => {
+      if (
+        session?.refreshToken &&
+        session?.expiresAt &&
+        new Date(session.expiresAt) <= new Date()
+      ) {
+        try {
+          const result = await apiRefresh(session.refreshToken);
+          persistSession(result);
+        } catch {
+          // Refresh still failing — keep cached session
+        }
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [session, persistSession]);
 
   const login = useCallback(
     async (email: string, password: string) => {
@@ -119,14 +146,20 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setLoading(true);
       try {
         const result = await apiRefresh(rt);
-        persistSession(result);
+        // Merge: preserve avatarUrl/fullName from existing session if not returned
+        const merged: AuthSession = {
+          ...result,
+          avatarUrl: result.avatarUrl || session?.avatarUrl || "",
+          fullName: result.fullName || session?.fullName || "",
+        };
+        persistSession(merged);
       } catch {
         persistSession(null);
       } finally {
         setLoading(false);
       }
     },
-    [session?.refreshToken, persistSession],
+    [session?.refreshToken, session?.avatarUrl, session?.fullName, persistSession],
   );
 
   const logout = useCallback(async () => {
@@ -141,6 +174,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [persistSession]);
 
+  const updateSession = useCallback(
+    (updates: Partial<AuthSession>) => {
+      if (!session) return;
+      persistSession({ ...session, ...updates });
+    },
+    [session, persistSession],
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -153,6 +194,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         refresh,
         logout,
         clearError: () => setError(null),
+        updateSession,
       }}
     >
       {children}

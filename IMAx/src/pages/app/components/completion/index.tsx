@@ -1,14 +1,2 @@
-import { useCompletion } from "@/hooks";
-import { Files } from "./Files";
-import { Input } from "./Input";
-
-export const Completion = ({ isHidden }: { isHidden: boolean }) => {
-  const completion = useCompletion();
-
-  return (
-    <>
-      <Input {...completion} isHidden={isHidden} />
-      <Files {...completion} />
-    </>
-  );
-};
+export { ChatArea } from "./ChatArea";
+export { CompletionInput } from "./CompletionInput";

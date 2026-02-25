@@ -1,6 +1,10 @@
+from pathlib import Path
 from pydantic_settings import BaseSettings
 from typing import Optional
 import os
+
+# Resolve the backend directory so env_file works regardless of CWD
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 class Settings(BaseSettings):
@@ -10,6 +14,7 @@ class Settings(BaseSettings):
     supabase_url: str = ""
     supabase_anon_key: str = ""
     supabase_service_role_key: str = ""
+    supabase_jwt_secret: str = ""
 
     # Server
     host: str = "127.0.0.1"
@@ -18,6 +23,7 @@ class Settings(BaseSettings):
         "http://localhost:1420",
         "http://localhost:5173",
         "tauri://localhost",
+        "http://tauri.localhost",
     ]
 
     # Encryption
@@ -27,7 +33,6 @@ class Settings(BaseSettings):
     sqlite_path: str = "imax.db"
 
     # Supabase Sync (optional cloud sync)
-    supabase_sync_enabled: bool = False
     supabase_sync_interval_sec: int = 30
 
     # Default provider keys (optional - users can set their own)
@@ -41,7 +46,7 @@ class Settings(BaseSettings):
     openrouter_api_key: Optional[str] = None
 
     class Config:
-        env_file = ".env"
+        env_file = str(_BACKEND_DIR / ".env")
         env_file_encoding = "utf-8"
 
 

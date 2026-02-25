@@ -26,7 +26,6 @@ class UserSettingsResponse(BaseModel):
     selected_system_prompt_id: Optional[str] = None
     supabase_url: Optional[str] = None
     supabase_anon_key: Optional[str] = None
-    supabase_sync_enabled: bool = False
     supabase_sync_interval_sec: int = 30
     sync_status: str = "local_only"
     created_at: str
@@ -50,7 +49,6 @@ class UserSettingsUpdate(BaseModel):
     selected_system_prompt_id: Optional[str] = None
     supabase_url: Optional[str] = None
     supabase_anon_key: Optional[str] = None
-    supabase_sync_enabled: Optional[bool] = None
     supabase_sync_interval_sec: Optional[int] = None
 
 

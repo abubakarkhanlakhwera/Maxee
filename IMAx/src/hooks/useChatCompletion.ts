@@ -5,9 +5,11 @@ import { generateId } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
+import { useApiKeys } from "./useApiKeys";
 
 export const useChatCompletion = (conversationId: string) => {
   const { systemPrompt, selectedAIProvider } = useApp();
+  const { getApiKey } = useApiKeys();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -101,8 +103,8 @@ export const useChatCompletion = (conversationId: string) => {
 
       const providerKey = selectedAIProvider.provider || "openai";
       const variables = selectedAIProvider.variables || {};
-      const model = variables.MODEL || "gpt-4o";
-      const apiKey = variables.API_KEY || "";
+      const model = variables.model || "gpt-4o";
+      const apiKey = getApiKey(providerKey) || variables.api_key || "";
       const responseSettings = getResponseSettings();
 
       let enhancedSystemPrompt = systemPrompt || "You are a helpful AI assistant.";

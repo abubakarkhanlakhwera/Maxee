@@ -13,3 +13,8 @@ export { useAppOverlay } from "./useApp";
 export { useCustomAiProviders } from "./useCustomProvider";
 export { useAuth } from "./useAuth";
 export { useSync } from "./useSync";
+export { useApiKeys } from "./useApiKeys";
+export { useModes } from "./useModes";
+export { useMeetingDetection } from "./useMeetingDetection";
+export { useSystemAudio } from "./useSystemAudio";
+export { useShortcuts, SHORTCUT_ACTION_LABELS } from "./useShortcuts";

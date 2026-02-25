@@ -3,7 +3,7 @@ import { STORAGE_KEYS } from "@/config/constants";
 import { safeLocalStorage } from "@/lib";
 
 export interface ResponseSettings {
-  responseLength: "short" | "medium" | "auto";
+  responseLength: "short" | "medium" | "long" | "auto";
   language: string;
   autoScroll: boolean;
 }

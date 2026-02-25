@@ -1,9 +1,29 @@
-import { Sidebar } from "@/components";
+import { useState, useCallback } from "react";
+import { Sidebar, SIDEBAR_KEY } from "@/components";
+import { SyncManager } from "@/components/SyncManager";
 import { Outlet } from "react-router-dom";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "./ErrorLayout";
 
 export const DashboardLayout = () => {
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleSidebar = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
   return (
     <ErrorBoundary
       fallbackRender={() => {
@@ -14,6 +34,7 @@ export const DashboardLayout = () => {
         console.log("Reset");
       }}
     >
+      <SyncManager />
       <div className="relative flex h-screen w-screen overflow-hidden bg-background">
         {/* Draggable region */}
         <div
@@ -22,7 +43,7 @@ export const DashboardLayout = () => {
         />
 
         {/* Sidebar */}
-        <Sidebar />
+        <Sidebar collapsed={collapsed} onToggle={toggleSidebar} />
         {/* Main Content */}
         <main className="flex flex-1 flex-col overflow-hidden px-8">
           <Outlet />

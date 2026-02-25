@@ -7,6 +7,14 @@
 
 Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQL** (cloud, optional sync target). Both share identical table structures with minor differences noted below. The `sync_queue` table exists only in SQLite.
 
+### Auth-Scoped Data Access (FR-023)
+
+All tables include a `user_id` column (NOT NULL) populated from the authenticated Supabase Auth session. Since authentication is mandatory before any functionality (FR-023), every record is always associated with a user. All backend queries MUST scope by `user_id` to enforce multi-tenant isolation. In Supabase, RLS policies enforce this at the database level via `auth.uid() = user_id`.
+
+### Overlay State (FR-021)
+
+The overlay window's active conversation is NOT persisted in the data model. It is maintained in React component state (in-memory) and survives hide/show cycles because the Tauri WebView is hidden rather than destroyed. On full app restart, the overlay starts with no active conversation.
+
 ## Entity Definitions
 
 ### conversations
@@ -14,7 +22,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | Populated from Supabase Auth session; NULL when offline-only |
+| user_id | UUID | NO | — | Populated from authenticated Supabase Auth session (FR-023). Never NULL — auth is mandatory. |
 | title | TEXT | NO | 'New Conversation' | |
 | provider_key | TEXT | YES | NULL | e.g., 'openai', 'anthropic' |
 | model | TEXT | YES | NULL | e.g., 'gpt-4o', 'claude-3.5-sonnet' |
@@ -51,7 +59,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | conversation_id | UUID | NO | — | FK → conversations.id |
 | role | TEXT | NO | — | 'user', 'assistant', 'system' |
 | content | TEXT | NO | '' | Message body (markdown) |
@@ -81,7 +89,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | name | TEXT | NO | — | Display name |
 | prompt | TEXT | NO | — | Prompt text content |
 | is_default | BOOLEAN | NO | false | One default prompt per user |
@@ -107,7 +115,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | provider_key | TEXT | NO | — | e.g., 'openai', 'custom_1' |
 | display_name | TEXT | NO | — | Human-readable name |
 | provider_type | TEXT | NO | 'builtin' | 'builtin' or 'custom' |
@@ -138,7 +146,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | session_id | UUID | YES | NULL | Backend session identifier |
 | conversation_id | UUID | YES | NULL | FK → conversations.id |
 | request_type | TEXT | NO | 'ai_completion' | |
@@ -169,7 +177,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | provider_key | TEXT | NO | — | |
 | api_key_encrypted | TEXT | NO | — | Fernet-encrypted |
 | label | TEXT | YES | NULL | User-assigned label |
@@ -187,7 +195,7 @@ Two parallel schemas exist: **SQLite** (local, primary) and **Supabase PostgreSQ
 | Column | Type | Nullable | Default | Notes |
 |--------|------|----------|---------|-------|
 | id | UUID | NO | gen_random_uuid() / uuid4() | PK |
-| user_id | UUID | YES | NULL | |
+| user_id | UUID | NO | — | From auth session (FR-023) |
 | theme | TEXT | NO | 'dark' | |
 | preferred_model | TEXT | YES | 'gpt-4o' | |
 | language | TEXT | YES | 'English' | |

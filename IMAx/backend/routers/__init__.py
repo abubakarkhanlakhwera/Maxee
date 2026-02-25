@@ -6,3 +6,6 @@ from .logs import router as logs_router
 from .settings import router as settings_router
 from .auth import router as auth_router
 from .sync import router as sync_router
+from .meetings import router as meetings_router
+from .traces import router as traces_router
+from .profile import router as profile_router

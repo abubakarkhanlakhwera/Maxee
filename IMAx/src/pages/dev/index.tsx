@@ -1,4 +1,4 @@
-import { AIProviders } from "./components";
+import { AIProviders, STTProviders } from "./components";
 import { useSettings } from "@/hooks";
 import { PageLayout } from "@/layouts";
 
@@ -8,6 +8,7 @@ const DevSpace = () => {
   return (
     <PageLayout title="Dev Space" description="Manage your dev space">
       <AIProviders {...settings} />
+      <STTProviders {...settings} />
     </PageLayout>
   );
 };

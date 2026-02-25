@@ -1,8 +1,12 @@
-import { Button, Header, Input, Selection, TextInput } from "@/components";
+import { Button, Header, Selection, TextInput } from "@/components";
 import { UseSettingsReturn } from "@/types";
 import curl2Json, { ResultJSON } from "@bany/curl-to-json";
-import { KeyIcon, TrashIcon } from "lucide-react";
+import { ShieldCheck, Loader2, XCircle, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
+import { verifyProvider } from "@/lib/api";
+import { getModelsForProvider, type ModelOption } from "@/config/model-options.constants";
+import { useApiKeys } from "@/hooks/useApiKeys";
+import { useNavigate } from "react-router-dom";
 
 export const Providers = ({
   allAiProviders,
@@ -12,6 +16,14 @@ export const Providers = ({
 }: UseSettingsReturn) => {
   const [localSelectedProvider, setLocalSelectedProvider] =
     useState<ResultJSON | null>(null);
+  const [verifying, setVerifying] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    valid: boolean;
+    latency_ms?: number;
+    error?: string;
+  } | null>(null);
+  const { getApiKey, hasApiKey } = useApiKeys();
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (selectedAIProvider?.provider) {
@@ -29,15 +41,36 @@ export const Providers = ({
     return variables?.find((v) => v?.key === key);
   };
 
-  const getApiKeyValue = () => {
-    const apiKeyVar = findKeyAndValue("api_key");
-    if (!apiKeyVar || !selectedAIProvider?.variables) return "";
-    return selectedAIProvider?.variables?.[apiKeyVar.key] || "";
+  // Clear verify result when provider changes
+  useEffect(() => {
+    setVerifyResult(null);
+  }, [selectedAIProvider?.provider]);
+
+  const handleVerify = async () => {
+    const providerKey = selectedAIProvider?.provider;
+    if (!providerKey) return;
+    const apiKey = getApiKey(providerKey);
+    const model = selectedAIProvider?.variables?.model || "";
+    if (!apiKey && providerKey !== "ollama") return;
+
+    setVerifying(true);
+    setVerifyResult(null);
+    try {
+      const result = await verifyProvider(providerKey, apiKey, model);
+      setVerifyResult(result);
+    } catch (e) {
+      setVerifyResult({
+        valid: false,
+        error: e instanceof Error ? e.message : "Verification failed",
+      });
+    } finally {
+      setVerifying(false);
+    }
   };
 
-  const isApiKeyEmpty = () => {
-    return !getApiKeyValue().trim();
-  };
+  const currentProviderHasKey = selectedAIProvider?.provider
+    ? hasApiKey(selectedAIProvider.provider) || selectedAIProvider.provider === "ollama"
+    : false;
 
   return (
     <div className="space-y-3">
@@ -62,7 +95,7 @@ export const Providers = ({
           onChange={(value) => {
             onSetSelectedAIProvider({
               provider: value,
-              variables: {},
+              variables: selectedAIProvider?.variables || {},
             });
           }}
         />
@@ -77,112 +110,119 @@ export const Providers = ({
         />
       ) : null}
 
-      {findKeyAndValue("api_key") ? (
-        <div className="space-y-2">
-          <Header
-            title="API Key"
-            description={`Enter your ${
-              allAiProviders?.find(
-                (p) => p?.id === selectedAIProvider?.provider
-              )?.isCustom
-                ? "Custom Provider"
-                : selectedAIProvider?.provider
-            } API key to authenticate and access AI models. Your key is stored locally and never shared.`}
-          />
-
-          <div className="space-y-2">
-            <div className="flex gap-2">
-              <Input
-                type="password"
-                placeholder="**********"
-                value={getApiKeyValue()}
-                onChange={(value) => {
-                  const apiKeyVar = findKeyAndValue("api_key");
-                  if (!apiKeyVar || !selectedAIProvider) return;
-
-                  onSetSelectedAIProvider({
-                    ...selectedAIProvider,
-                    variables: {
-                      ...selectedAIProvider.variables,
-                      [apiKeyVar.key]:
-                        typeof value === "string" ? value : value.target.value,
-                    },
-                  });
-                }}
-                onKeyDown={(e) => {
-                  const apiKeyVar = findKeyAndValue("api_key");
-                  if (!apiKeyVar || !selectedAIProvider) return;
-
-                  onSetSelectedAIProvider({
-                    ...selectedAIProvider,
-                    variables: {
-                      ...selectedAIProvider.variables,
-                      [apiKeyVar.key]: (e.target as HTMLInputElement).value,
-                    },
-                  });
-                }}
-                disabled={false}
-                className="flex-1 h-11 border-1 border-input/50 focus:border-primary/50 transition-colors"
-              />
-              {isApiKeyEmpty() ? (
-                <Button
-                  onClick={() => {
-                    const apiKeyVar = findKeyAndValue("api_key");
-                    if (!apiKeyVar || !selectedAIProvider || isApiKeyEmpty())
-                      return;
-
-                    onSetSelectedAIProvider({
-                      ...selectedAIProvider,
-                      variables: {
-                        ...selectedAIProvider.variables,
-                        [apiKeyVar.key]: getApiKeyValue(),
-                      },
-                    });
-                  }}
-                  disabled={isApiKeyEmpty()}
-                  size="icon"
-                  className="shrink-0 h-11 w-11"
-                  title="Submit API Key"
-                >
-                  <KeyIcon className="h-4 w-4" />
-                </Button>
-              ) : (
-                <Button
-                  onClick={() => {
-                    const apiKeyVar = findKeyAndValue("api_key");
-                    if (!apiKeyVar || !selectedAIProvider) return;
-
-                    onSetSelectedAIProvider({
-                      ...selectedAIProvider,
-                      variables: {
-                        ...selectedAIProvider.variables,
-                        [apiKeyVar.key]: "",
-                      },
-                    });
-                  }}
-                  size="icon"
-                  variant="destructive"
-                  className="shrink-0 h-11 w-11"
-                  title="Remove API Key"
-                >
-                  <TrashIcon className="h-4 w-4" />
-                </Button>
+      {/* API Key status indicator */}
+      {selectedAIProvider?.provider && selectedAIProvider.provider !== "ollama" && (
+        <div className="flex items-center gap-2">
+          {currentProviderHasKey ? (
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-green-500" />
+              <span className="text-xs text-green-500">API key configured</span>
+              <Button
+                onClick={handleVerify}
+                disabled={verifying}
+                variant="outline"
+                size="sm"
+                className="shrink-0 ml-2"
+              >
+                {verifying ? (
+                  <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                ) : (
+                  <ShieldCheck className="h-3 w-3 mr-1" />
+                )}
+                Verify
+              </Button>
+              {verifyResult && (
+                <span className="flex items-center gap-1 text-xs ml-1">
+                  {verifyResult.valid ? (
+                    <>
+                      <ShieldCheck className="h-3.5 w-3.5 text-green-500" />
+                      <span className="text-green-500">
+                        OK{verifyResult.latency_ms ? ` (${verifyResult.latency_ms}ms)` : ""}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <XCircle className="h-3.5 w-3.5 text-red-500" />
+                      <span className="text-red-500 max-w-xs truncate" title={verifyResult.error}>
+                        {verifyResult.error || "Failed"}
+                      </span>
+                    </>
+                  )}
+                </span>
               )}
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-500" />
+              <span className="text-xs text-amber-500">No API key set</span>
+              <Button
+                onClick={() => navigate("/api-keys")}
+                variant="outline"
+                size="sm"
+                className="shrink-0 ml-2"
+              >
+                <span className="text-xs">Set up API Keys</span>
+              </Button>
+            </div>
+          )}
         </div>
-      ) : null}
+      )}
 
       <div className="space-y-4 mt-2">
         {variables
           .filter(
-            (variable) => variable.key !== findKeyAndValue("api_key")?.key
+            (variable) =>
+              variable.key !== findKeyAndValue("api_key")?.key
           )
           .map((variable) => {
             const getVariableValue = () => {
               if (!variable?.key || !selectedAIProvider?.variables) return "";
               return selectedAIProvider.variables[variable.key] || "";
             };
+
+            const providerLabel = allAiProviders?.find(
+              (p) => p?.id === selectedAIProvider?.provider
+            )?.isCustom
+              ? "Custom Provider"
+              : selectedAIProvider?.provider;
+
+            // Render a dropdown for the "model" variable when models are available
+            if (variable.key === "model") {
+              const models = getModelsForProvider(selectedAIProvider?.provider || "");
+              const currentValue = getVariableValue();
+
+              if (models.length > 0) {
+                return (
+                  <div className="space-y-1" key={variable?.key}>
+                    <Header
+                      title={variable?.value || "Model"}
+                      description={`Select a model for ${providerLabel}. Pricing shown per 1M tokens (input / output).`}
+                    />
+                    <Selection
+                      selected={currentValue}
+                      options={models.map((m: ModelOption) => ({
+                        label:
+                          m.inputPrice === 0 && m.outputPrice === 0
+                            ? `${m.label} (local)`
+                            : `${m.label} — $${m.inputPrice} / $${m.outputPrice}`,
+                        value: m.id,
+                      }))}
+                      placeholder={`Choose a ${providerLabel} model`}
+                      onChange={(value: string) => {
+                        if (!variable?.key || !selectedAIProvider) return;
+                        onSetSelectedAIProvider({
+                          ...selectedAIProvider,
+                          variables: {
+                            ...selectedAIProvider.variables,
+                            [variable.key]: value,
+                          },
+                        });
+                      }}
+                    />
+                  </div>
+                );
+              }
+            }
 
             return (
               <div className="space-y-1" key={variable?.key}>
@@ -191,22 +231,10 @@ export const Providers = ({
                   description={`add your preferred ${variable?.key?.replace(
                     /_/g,
                     " "
-                  )} for ${
-                    allAiProviders?.find(
-                      (p) => p?.id === selectedAIProvider?.provider
-                    )?.isCustom
-                      ? "Custom Provider"
-                      : selectedAIProvider?.provider
-                  }`}
+                  )} for ${providerLabel}`}
                 />
                 <TextInput
-                  placeholder={`Enter ${
-                    allAiProviders?.find(
-                      (p) => p?.id === selectedAIProvider?.provider
-                    )?.isCustom
-                      ? "Custom Provider"
-                      : selectedAIProvider?.provider
-                  } ${variable?.key?.replace(/_/g, " ") || "value"}`}
+                  placeholder={`Enter ${providerLabel} ${variable?.key?.replace(/_/g, " ") || "value"}`}
                   value={getVariableValue()}
                   onChange={(value) => {
                     if (!variable?.key || !selectedAIProvider) return;

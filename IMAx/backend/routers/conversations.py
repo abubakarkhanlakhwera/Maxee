@@ -1,7 +1,7 @@
 """Conversation history router — SQLite-first with soft-delete."""
 
 import logging
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
 from models.chat import (
     ConversationCreate,
@@ -10,6 +10,7 @@ from models.chat import (
     MessageResponse,
 )
 from services.database_service import get_db
+from services.auth_middleware import get_current_user
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +24,12 @@ async def list_conversations(
     pinned: Optional[bool] = None,
     limit: int = Query(50, le=200),
     offset: int = 0,
+    user: dict = Depends(get_current_user),
 ):
     """List all conversations, optionally filtered (excludes soft-deleted)."""
     db = get_db()
     conversations = await db.list_conversations(
+        user_id=user["user_id"],
         pinned=pinned,
         archived=archived,
         search=search,
@@ -37,43 +40,44 @@ async def list_conversations(
 
 
 @router.post("")
-async def create_conversation(body: ConversationCreate):
+async def create_conversation(body: ConversationCreate, user: dict = Depends(get_current_user)):
     """Create a new conversation."""
     db = get_db()
     data = body.model_dump(exclude_none=True)
+    data["user_id"] = user["user_id"]
     conv = await db.create_conversation(data)
     return conv
 
 
 @router.get("/{conversation_id}")
-async def get_conversation(conversation_id: str):
+async def get_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
     """Get a specific conversation with its messages."""
     db = get_db()
-    conv = await db.get_conversation(conversation_id)
+    conv = await db.get_conversation(conversation_id, user_id=user["user_id"])
     if not conv:
         raise HTTPException(404, "Conversation not found")
-    messages = await db.list_messages(conversation_id)
+    messages = await db.list_messages(conversation_id, user_id=user["user_id"])
     return {"conversation": conv, "messages": messages}
 
 
 @router.patch("/{conversation_id}")
-async def update_conversation(conversation_id: str, body: ConversationUpdate):
+async def update_conversation(conversation_id: str, body: ConversationUpdate, user: dict = Depends(get_current_user)):
     """Update conversation title, pin/archive status."""
     db = get_db()
     data = body.model_dump(exclude_none=True)
     if not data:
         raise HTTPException(400, "No fields to update")
-    conv = await db.update_conversation(conversation_id, data)
+    conv = await db.update_conversation(conversation_id, data, user_id=user["user_id"])
     if not conv:
         raise HTTPException(404, "Conversation not found")
     return conv
 
 
 @router.delete("/{conversation_id}")
-async def delete_conversation(conversation_id: str):
+async def delete_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
     """Soft-delete a conversation and its messages (sets deleted_at)."""
     db = get_db()
-    result = await db.soft_delete_conversation(conversation_id)
+    result = await db.soft_delete_conversation(conversation_id, user_id=user["user_id"])
     if not result:
         raise HTTPException(404, "Conversation not found")
     return {"deleted": True}
@@ -84,24 +88,25 @@ async def get_messages(
     conversation_id: str,
     limit: int = Query(100, le=500),
     offset: int = 0,
+    user: dict = Depends(get_current_user),
 ):
     """Get messages for a conversation."""
     db = get_db()
-    messages = await db.list_messages(conversation_id)
+    messages = await db.list_messages(conversation_id, user_id=user["user_id"])
     # Apply pagination in-memory since list_messages returns all
     paginated = messages[offset : offset + limit]
     return {"messages": paginated}
 
 
 @router.post("/{conversation_id}/export")
-async def export_conversation(conversation_id: str):
+async def export_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
     """Export conversation as markdown."""
     db = get_db()
-    conv = await db.get_conversation(conversation_id)
+    conv = await db.get_conversation(conversation_id, user_id=user["user_id"])
     if not conv:
         raise HTTPException(404, "Conversation not found")
 
-    messages = await db.list_messages(conversation_id)
+    messages = await db.list_messages(conversation_id, user_id=user["user_id"])
 
     md = f"# {conv['title']}\n\n"
     md += f"*Created: {conv['created_at']}*\n\n"

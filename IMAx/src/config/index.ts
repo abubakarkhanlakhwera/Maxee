@@ -8,5 +8,9 @@ export {
   getBackendUrl,
 } from "./constants";
 export { AI_PROVIDERS } from "./ai-providers.constants";
+export { PROVIDER_MODELS, getModelsForProvider } from "./model-options.constants";
+export type { ModelOption } from "./model-options.constants";
 export { SPEECH_TO_TEXT_PROVIDERS } from "./stt.constants";
 export { DEFAULT_SHORTCUT_ACTIONS } from "./shortcuts";
+export { MODE_TEMPLATES, DEFAULT_MODE } from "./mode-templates";
+export type { ModeTemplate } from "./mode-templates";

@@ -4,6 +4,7 @@ import {
   AppIconToggle,
   AutostartToggle,
   SyncSettings,
+  StealthSettings,
 } from "./components";
 import { PageLayout } from "@/layouts";
 import { useSettings } from "@/hooks";
@@ -19,6 +20,11 @@ const Settings = () => {
       <AutostartToggle />
       <AppIconToggle />
       <AlwaysOnTopToggle />
+
+      {/* Stealth Mode */}
+      <div className="pt-4 border-t border-border">
+        <StealthSettings />
+      </div>
 
       {/* Cloud Sync */}
       <div className="pt-4 border-t border-border">

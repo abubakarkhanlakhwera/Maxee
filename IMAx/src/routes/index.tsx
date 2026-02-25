@@ -2,16 +2,18 @@ import { Routes, Route, Navigate } from "react-router-dom";
 import {
   Dashboard,
   App,
-  SystemPrompts,
   ViewChat,
   Settings,
   DevSpace,
   Shortcuts,
   Chats,
   Responses,
-  CostAnalytics,
   AuthPage,
   AuthCallback,
+  ApiKeys,
+  Modes,
+  Traces,
+  Profile,
 } from "@/pages";
 import { DashboardLayout } from "@/layouts";
 import { useAuthContext } from "@/contexts/auth.context";
@@ -23,7 +25,7 @@ const RequireAuth = ({ children }: { children: React.ReactNode }) => {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background">
+      <div className="flex h-screen w-screen items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -42,7 +44,7 @@ const GuestOnly = ({ children }: { children: React.ReactNode }) => {
 
   if (loading) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-background">
+      <div className="flex h-screen w-screen items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
       </div>
     );
@@ -69,8 +71,15 @@ export default function AppRoutes() {
       />
       <Route path="/auth/callback" element={<AuthCallback />} />
 
-      {/* Session floating window (rendered in its own Tauri window) */}
-      <Route path="/session" element={<App />} />
+      {/* Overlay floating window (rendered in its own Tauri window) */}
+      <Route
+        path="/overlay"
+        element={
+          <RequireAuth>
+            <App />
+          </RequireAuth>
+        }
+      />
 
       {/* Protected dashboard routes */}
       <Route
@@ -82,12 +91,14 @@ export default function AppRoutes() {
       >
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/chats" element={<Chats />} />
-        <Route path="/system-prompts" element={<SystemPrompts />} />
         <Route path="/chats/view/:conversationId" element={<ViewChat />} />
         <Route path="/shortcuts" element={<Shortcuts />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="/responses" element={<Responses />} />
-        <Route path="/cost-analytics" element={<CostAnalytics />} />
+        <Route path="/api-keys" element={<ApiKeys />} />
+        <Route path="/modes" element={<Modes />} />
+        <Route path="/traces" element={<Traces />} />
+        <Route path="/profile" element={<Profile />} />
         <Route path="/dev-space" element={<DevSpace />} />
       </Route>
 

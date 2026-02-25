@@ -10,3 +10,10 @@ tiktoken==0.8.0
 python-multipart==0.0.19
 cryptography==44.0.0
 aiosqlite==0.20.0
+PyJWT[cryptography]==2.10.1
+langchain-core>=0.3.0
+langchain-openai>=0.3.0
+langchain-anthropic>=0.3.0
+langchain-google-genai>=2.0.0
+langchain-groq>=0.2.0
+langchain-mistralai>=0.2.0

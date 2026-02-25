@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card, Button, Input, Label } from "@/components";
 import { useAuthContext } from "@/contexts";
-import { getGoogleOAuthUrl } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
+import { getBackendUrl } from "@/config/constants";
 import { Loader2, Mail, Lock, Chrome } from "lucide-react";
 
 const AuthPage = () => {
@@ -11,6 +12,15 @@ const AuthPage = () => {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Clean up polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,19 +54,80 @@ const AuthPage = () => {
     }
   };
 
+  /** Detect if we're inside a Tauri webview */
+  const isTauri = () => "__TAURI_INTERNALS__" in window;
+
   const handleGoogleAuth = async () => {
+    setLocalError(null);
+    setGoogleLoading(true);
+
     try {
-      const result = await getGoogleOAuthUrl();
-      if (result.url) {
-        // Open the URL in a browser for OAuth flow
-        try {
-          const { openUrl } = await import("@tauri-apps/plugin-opener");
-          await openUrl(result.url);
-        } catch {
-          window.open(result.url, "_blank");
+      if (isTauri()) {
+        // ── Tauri desktop: open OAuth in system browser, poll for result ──
+        const backendUrl = getBackendUrl();
+        const res = await fetch(`${backendUrl}/api/auth/google/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
+          setLocalError(err.detail || "Failed to start Google sign-in");
+          setGoogleLoading(false);
+          return;
         }
+        const { url, state } = await res.json();
+
+        // Open OAuth URL in the system's default browser
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(url);
+
+        // Poll the backend every 2 seconds for auth completion
+        pollRef.current = setInterval(async () => {
+          try {
+            const pollRes = await fetch(
+              `${backendUrl}/api/auth/google/poll?state=${encodeURIComponent(state)}`
+            );
+            if (!pollRes.ok) return;
+            const data = await pollRes.json();
+            if (data.status === "complete" && data.session) {
+              // Auth completed — store session and reload
+              if (pollRef.current) clearInterval(pollRef.current);
+              pollRef.current = null;
+              localStorage.setItem("imax_auth_session", JSON.stringify(data.session));
+              setGoogleLoading(false);
+              window.location.replace("/dashboard");
+            }
+          } catch {
+            // Polling error — just keep trying
+          }
+        }, 2000);
+
+        // Stop polling after 5 minutes (timeout)
+        setTimeout(() => {
+          if (pollRef.current) {
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+            setGoogleLoading(false);
+            setLocalError("Google sign-in timed out. Please try again.");
+          }
+        }, 5 * 60 * 1000);
+      } else {
+        // ── Browser: use Supabase JS with in-page redirect ──
+        const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: window.location.origin + "/auth/callback",
+            skipBrowserRedirect: false,
+          },
+        });
+        if (oauthErr) {
+          setLocalError(oauthErr.message);
+          setGoogleLoading(false);
+        }
+        // Page will redirect to Google
       }
     } catch (err) {
+      setGoogleLoading(false);
       setLocalError("Failed to start Google sign-in. Check backend connection.");
     }
   };
@@ -85,10 +156,19 @@ const AuthPage = () => {
             variant="outline"
             className="w-full mb-4 cursor-pointer"
             onClick={handleGoogleAuth}
-            disabled={loading}
+            disabled={loading || googleLoading}
           >
-            <Chrome className="mr-2 h-4 w-4" />
-            Continue with Google
+            {googleLoading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Waiting for Google sign-in…
+              </>
+            ) : (
+              <>
+                <Chrome className="mr-2 h-4 w-4" />
+                Continue with Google
+              </>
+            )}
           </Button>
 
           {/* Divider */}

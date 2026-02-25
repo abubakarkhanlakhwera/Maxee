@@ -19,4 +19,12 @@ export interface UseSettingsReturn {
   showDeleteConfirmDialog: boolean;
   setShowDeleteConfirmDialog: React.Dispatch<React.SetStateAction<boolean>>;
   variables: { key: string; value: string }[];
+  // STT
+  allSttProviders: TYPE_PROVIDER[];
+  selectedSttProvider: { provider: string; variables: Record<string, string> };
+  onSetSelectedSttProvider: (provider: {
+    provider: string;
+    variables: Record<string, string>;
+  }) => void;
+  sttVariables: { key: string; value: string }[];
 }

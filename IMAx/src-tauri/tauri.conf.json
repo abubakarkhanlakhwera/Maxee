@@ -12,17 +12,19 @@
   "app": {
     "windows": [
       {
-        "label": "main",
-        "title": "IMAx - Dashboard",
-        "width": 1000,
-        "height": 700,
-        "minWidth": 800,
-        "minHeight": 600,
-        "center": true,
+        "label": "dashboard",
+        "title": "IMAx",
+        "width": 1200,
+        "height": 800,
         "decorations": true,
+        "transparent": false,
+        "alwaysOnTop": false,
+        "skipTaskbar": false,
+        "resizable": true,
         "contentProtected": true,
         "visible": true,
-        "focus": true
+        "focus": true,
+        "center": true
       }
     ],
     "security": {

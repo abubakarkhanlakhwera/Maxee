@@ -11,11 +11,7 @@ const isAnyPopoverOpen = (): boolean => {
 export const useWindowResize = () => {
   const resizeWindow = useCallback(async (expanded: boolean) => {
     try {
-      const { getCurrentWebviewWindow } = await import(
-        "@tauri-apps/api/webviewWindow"
-      );
       const { invoke } = await import("@tauri-apps/api/core");
-      const window = getCurrentWebviewWindow();
 
       if (!expanded && isAnyPopoverOpen()) {
         return;
@@ -24,7 +20,6 @@ export const useWindowResize = () => {
       const newHeight = expanded ? 600 : 54;
 
       await invoke("set_window_height", {
-        window,
         height: newHeight,
       });
     } catch (error) {

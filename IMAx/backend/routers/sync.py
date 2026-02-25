@@ -1,16 +1,42 @@
-"""Sync router — test connection, trigger sync, get status."""
+"""Sync router — test connection, trigger sync, get status, start/stop."""
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
-from services.sync_service import get_sync_service
+from services.sync_service import get_sync_service, SYNCABLE_TABLES
 from services.database_service import get_db
-from services.supabase_service import create_supabase_client
+from services.supabase_service import create_supabase_client, get_supabase_from_settings
+from services.auth_middleware import get_current_user
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
+
+
+async def _backfill_unsynced(db, user_id: str | None) -> int:
+    """Enqueue any 'local_only' records so they get pushed on the first sync cycle."""
+    if not user_id:
+        return 0
+
+    count = 0
+    for table in SYNCABLE_TABLES:
+        try:
+            cursor = await db.db.execute(
+                f"SELECT id FROM {table} WHERE sync_status = 'local_only' AND user_id = ?",
+                (user_id,),
+            )
+            rows = await cursor.fetchall()
+            for row in rows:
+                await db.enqueue_sync(table, row["id"], "INSERT")
+                count += 1
+        except Exception as e:
+            # Some tables may not have user_id column — skip gracefully
+            logger.debug("Backfill skip %s: %s", table, e)
+    if count:
+        await db.db.commit()
+    return count
 
 
 class TestConnectionRequest(BaseModel):
@@ -19,7 +45,7 @@ class TestConnectionRequest(BaseModel):
 
 
 @router.post("/test-connection")
-async def test_connection(body: TestConnectionRequest):
+async def test_connection(body: TestConnectionRequest, user: dict = Depends(get_current_user)):
     """Test Supabase connection with provided credentials."""
     try:
         client = create_supabase_client(body.supabase_url, body.supabase_anon_key)
@@ -55,7 +81,7 @@ async def test_connection(body: TestConnectionRequest):
 
 
 @router.post("/trigger")
-async def trigger_sync():
+async def trigger_sync(user: dict = Depends(get_current_user)):
     """Manually trigger a sync cycle (push + pull)."""
     sync = get_sync_service()
 
@@ -63,7 +89,7 @@ async def trigger_sync():
         raise HTTPException(400, "Sync not configured — set Supabase URL and key in settings first")
 
     try:
-        result = await sync.sync_cycle()
+        result = await sync.sync_cycle(user_id=user["user_id"], access_token=user["access_token"])
         return result
     except Exception as e:
         logger.error(f"Manual sync trigger failed: {e}")
@@ -71,7 +97,7 @@ async def trigger_sync():
 
 
 @router.get("/status")
-async def get_sync_status():
+async def get_sync_status(user: dict = Depends(get_current_user)):
     """Get current sync status."""
     sync = get_sync_service()
     db = get_db()
@@ -103,3 +129,55 @@ async def get_sync_status():
         "pending_tables": pending_tables,
         "next_sync_at": next_sync_at,
     }
+
+
+@router.post("/start")
+async def start_sync(user: dict = Depends(get_current_user)):
+    """Start the background sync service. Called automatically after authentication."""
+    sync = get_sync_service()
+    db = get_db()
+
+    if sync.is_running:
+        return {"status": "already_running", "message": "Sync is already running"}
+
+    # Use env-configured Supabase credentials
+    url = settings.supabase_url
+    key = settings.supabase_anon_key
+    if not url or not key:
+        raise HTTPException(400, "Supabase not configured — set SUPABASE_URL and SUPABASE_ANON_KEY")
+
+    try:
+        client = get_supabase_from_settings(url, key)
+        sync.configure(client, settings.supabase_sync_interval_sec)
+        sync._user_id = user.get("user_id")
+        sync._access_token = user.get("access_token")
+        db._sync_enabled = True
+
+        # Backfill: enqueue any local_only records created before sync was
+        # enabled so they get pushed on the first cycle.
+        backfilled = await _backfill_unsynced(db, user.get("user_id"))
+
+        await sync.start()
+        logger.info(
+            "Sync service started via API (user=%s, backfilled=%d)",
+            user.get("user_id"), backfilled,
+        )
+        return {"status": "started", "message": "Sync service started", "backfilled": backfilled}
+    except Exception as e:
+        logger.error("Failed to start sync service: %s", e)
+        raise HTTPException(500, f"Failed to start sync: {str(e)}")
+
+
+@router.post("/stop")
+async def stop_sync(user: dict = Depends(get_current_user)):
+    """Stop the background sync service."""
+    sync = get_sync_service()
+    db = get_db()
+
+    if not sync.is_running:
+        return {"status": "already_stopped", "message": "Sync is not running"}
+
+    await sync.stop()
+    db._sync_enabled = False
+    logger.info("Sync service stopped via API (user=%s)", user.get("user_id"))
+    return {"status": "stopped", "message": "Sync service stopped"}

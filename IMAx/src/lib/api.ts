@@ -13,12 +13,53 @@ class ApiClient {
     return getBackendUrl();
   }
 
+  /**
+   * Get the Authorization header from the cached auth session.
+   * Returns empty object for /api/auth/* endpoints (no auth needed).
+   */
+  private getAuthHeaders(path: string): Record<string, string> {
+    // Skip auth for authentication endpoints
+    if (path.startsWith("/api/auth")) {
+      return {};
+    }
+
+    try {
+      const raw = localStorage.getItem("imax_auth_session");
+      if (raw) {
+        const session = JSON.parse(raw);
+        const token = session?.accessToken || session?.access_token;
+        if (token) {
+          return { Authorization: `Bearer ${token}` };
+        }
+      }
+    } catch {
+      // Invalid session data — silently ignore
+    }
+
+    // No token available — request will get 401 from backend
+    return {};
+  }
+
+  /**
+   * Handle 401 responses by redirecting to auth page.
+   */
+  private handleUnauthorized(path: string): void {
+    if (!path.startsWith("/api/auth") && typeof window !== "undefined") {
+      // Clear stale session and redirect to login
+      localStorage.removeItem("imax_auth_session");
+      window.location.href = "/auth";
+    }
+  }
+
   async get<T>(path: string, params?: Record<string, string>): Promise<T> {
     const url = new URL(path, this.getBaseUrl());
     if (params) {
       Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     }
-    const res = await fetch(url.toString());
+    const res = await fetch(url.toString(), {
+      headers: { ...this.getAuthHeaders(path) },
+    });
+    if (res.status === 401) this.handleUnauthorized(path);
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
@@ -26,9 +67,10 @@ class ApiClient {
   async post<T>(path: string, body?: unknown): Promise<T> {
     const res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
       body: body ? JSON.stringify(body) : undefined,
     });
+    if (res.status === 401) this.handleUnauthorized(path);
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
@@ -36,15 +78,31 @@ class ApiClient {
   async patch<T>(path: string, body: unknown): Promise<T> {
     const res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
       body: JSON.stringify(body),
     });
+    if (res.status === 401) this.handleUnauthorized(path);
+    if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
+    return res.json();
+  }
+
+  async put<T>(path: string, body: unknown): Promise<T> {
+    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
+      body: JSON.stringify(body),
+    });
+    if (res.status === 401) this.handleUnauthorized(path);
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
 
   async delete(path: string): Promise<void> {
-    const res = await fetch(`${this.getBaseUrl()}${path}`, { method: "DELETE" });
+    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+      method: "DELETE",
+      headers: { ...this.getAuthHeaders(path) },
+    });
+    if (res.status === 401) this.handleUnauthorized(path);
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   }
 
@@ -57,9 +115,10 @@ class ApiClient {
     onDone: (data: Record<string, unknown>) => void,
     signal?: AbortSignal,
   ): Promise<void> {
-    const res = await fetch(`${this.getBaseUrl()}/api/chat/completions`, {
+    const chatPath = "/api/chat/completions";
+    const res = await fetch(`${this.getBaseUrl()}${chatPath}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...this.getAuthHeaders(chatPath) },
       body: JSON.stringify(body),
       signal,
     });
@@ -255,3 +314,73 @@ export const triggerSync = () =>
 
 export const getSyncStatus = () =>
   api.get<SyncState>("/api/sync/status");
+
+export const startSync = () =>
+  api.post<{ status: string; message: string }>("/api/sync/start");
+
+export const stopSync = () =>
+  api.post<{ status: string; message: string }>("/api/sync/stop");
+
+// Traces — LangSmith-style observability
+export const fetchTraces = (params?: {
+  conversation_id?: string;
+  status?: string;
+  name?: string;
+  from_date?: string;
+  to_date?: string;
+  limit?: number;
+  offset?: number;
+}) =>
+  api.get<{ traces: any[]; count: number }>("/api/traces", {
+    ...(params?.conversation_id && { conversation_id: params.conversation_id }),
+    ...(params?.status && { status: params.status }),
+    ...(params?.name && { name: params.name }),
+    ...(params?.from_date && { from_date: params.from_date }),
+    ...(params?.to_date && { to_date: params.to_date }),
+    ...(params?.limit && { limit: String(params.limit) }),
+    ...(params?.offset && { offset: String(params.offset) }),
+  });
+
+export const fetchTraceDetail = (traceId: string) =>
+  api.get<any>(`/api/traces/${traceId}`);
+
+export const fetchTraceSummary = (period?: string) =>
+  api.get<any>("/api/traces/summary", period ? { period } : undefined);
+
+export const fetchLatencyPercentiles = (period?: string) =>
+  api.get<any>("/api/traces/latency", period ? { period } : undefined);
+
+export const fetchTraceTimeline = (period?: string) =>
+  api.get<{ timeline: any[] }>("/api/traces/timeline", period ? { period } : undefined);
+
+export const fetchModelBreakdown = (period?: string) =>
+  api.get<{ models: any[] }>("/api/traces/models", period ? { period } : undefined);
+
+export const submitTraceFeedback = (
+  traceId: string,
+  data: { score?: number; value?: string; comment?: string; correction?: string },
+) => api.post<any>(`/api/traces/${traceId}/feedback`, data);
+
+export const fetchTraceFeedback = (traceId: string) =>
+  api.get<{ feedback: any[]; count: number }>(`/api/traces/${traceId}/feedback`);
+
+// Profile
+export const fetchProfile = () =>
+  api.get<Record<string, any>>("/api/profile");
+
+export const updateProfile = (data: {
+  full_name?: string;
+  email?: string;
+  bio?: string;
+  company?: string;
+  job_title?: string;
+  phone?: string;
+  location?: string;
+  website?: string;
+  avatar_url?: string;
+}) => api.patch<Record<string, any>>("/api/profile", data);
+
+export const uploadAvatar = (avatarBase64: string) =>
+  api.post<{ status: string; avatar_base64: string }>("/api/profile/avatar", {
+    avatar_base64: avatarBase64,
+  });

@@ -1,235 +1,229 @@
 # Tasks: Hybrid Offline-First Storage with Supabase Cloud Sync
 
-**Input**: Design documents from `/specs/001-offline-db-sync/`  
-**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/api.md
+**Feature**: 001-offline-db-sync  
+**Generated**: 2026-02-23  
+**Total Tasks**: 38  
+**User Stories**: 4 (US1: P1, US2: P2, US3: P3, US4: P4)
 
-**Tests**: Not included — spec specifies "Manual verification for v1; pytest planned for v2."
+**Context**: The initial 55-task build (T001–T055) is complete and committed. This task list addresses the **8 implementation gaps** identified in plan.md and ensures end-to-end auth integration, terminology rename, structured logging, and inline provider verification.
 
-**Organization**: Tasks grouped by user story to enable independent implementation and testing.
+**Tests**: Not included — manual verification for v1.
 
 ## Format: `[ID] [P?] [Story?] Description`
 
 - **[P]**: Can run in parallel (different files, no dependencies on incomplete tasks)
-- **[Story]**: Which user story this task belongs to (e.g., US1, US2, US3, US4)
+- **[Story]**: Which user story (e.g., [US1], [US2], [US3], [US4])
 - Exact file paths included in descriptions
 
 ---
 
-## Phase 1: Setup (Shared Infrastructure)
+## Phase 1: Setup
 
-**Purpose**: Add new dependencies and configuration needed by all user stories
+Project initialization — add missing dependencies and configuration for JWT auth middleware.
 
-- [x] T001 Add aiosqlite dependency to backend/requirements.txt
-- [x] T002 [P] Add sync and database settings (supabase_sync_enabled, supabase_sync_interval_sec, sqlite_path) to backend/config/settings.py
-- [x] T003 [P] Create sync and auth TypeScript types in IMAx/src/types/sync.ts (SyncStatus, SyncState, AuthSession, SyncSettings)
+- [x] T001 Add `PyJWT` (with cryptography extra: `PyJWT[cryptography]`) to backend/requirements.txt
+- [x] T002 [P] Add `supabase_jwt_secret: str` field to Settings class in backend/config/settings.py — loaded from `SUPABASE_JWT_SECRET` env var, used for local JWT verification (R9)
 
----
-
-## Phase 2: Foundational (Blocking Prerequisites)
-
-**Purpose**: Core infrastructure that MUST be complete before ANY user story can be implemented
-
-**⚠️ CRITICAL**: No user story work can begin until this phase is complete
-
-- [x] T004 [P] Update Pydantic models in backend/models/chat.py — add user_id (UUID|None), deleted_at (datetime|None), sync_status (str) fields to Conversation and Message models
-- [x] T005 [P] Update Pydantic models in backend/models/logs.py — add user_id (UUID|None), sync_status (str) fields to CostLog model
-- [x] T006 [P] Update Pydantic models in backend/models/provider.py — add user_id (UUID|None), sync_status (str) fields to ProviderConfig model
-- [x] T007 [P] Create Pydantic models for SystemPrompt, UserSettings, ApiKeyPool, SyncQueueItem in backend/models/settings.py (new file)
-- [x] T008 Create DatabaseService with SQLite connection management, WAL mode, schema creation (all 8 tables from data-model.md) in backend/services/database_service.py
-- [x] T009 Wire DatabaseService startup (init_db) and shutdown (close) into FastAPI lifespan in backend/main.py
-
-**Checkpoint**: Foundation ready — SQLite database file created on startup with all tables. User story implementation can begin.
+> **Checkpoint**: `pip install -r backend/requirements.txt` succeeds. `import jwt` works in Python. `settings.supabase_jwt_secret` reads from `.env`.
 
 ---
 
-## Phase 3: User Story 1 — Offline-First Chat Experience (Priority: P1) 🎯 MVP
+## Phase 2: Foundational (Blocking)
 
-**Goal**: All CRUD operations work fully offline against local SQLite. No Supabase dependency required.
+Tasks in this phase address the 8 identified implementation gaps and MUST complete before any user story phase.
 
-**Independent Test**: Start IMAx with no Supabase credentials. Send messages to Ollama. Close and reopen. Verify all conversations, messages, system prompts, provider configs, settings, and cost logs are intact.
+**⚠️ CRITICAL**: No user story work can begin until this phase is complete.
 
-### DatabaseService CRUD Methods
+### Bug Fix (Gap 8)
 
-- [X] T010 [US1] Implement conversation CRUD methods (create, get_by_id, list_all, update, soft_delete) in backend/services/database_service.py
-- [X] T011 [US1] Implement message CRUD methods (create, list_by_conversation, with conversation aggregate updates) in backend/services/database_service.py
-- [X] T012 [P] [US1] Implement system_prompts CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
-- [X] T013 [P] [US1] Implement provider_configs CRUD methods (create, get_by_id, list_all, update, delete) in backend/services/database_service.py
-- [X] T014 [P] [US1] Implement user_settings CRUD methods (get_or_create, update) in backend/services/database_service.py
-- [X] T015 [P] [US1] Implement api_key_pool CRUD methods (create, list_by_provider, update, delete) in backend/services/database_service.py
-- [X] T016 [US1] Implement cost_logs insert and basic query methods (list, get_by_conversation) in backend/services/database_service.py
+- [x] T003 [P] Fix `MessageResponse` model duplicate `created_at` field in backend/models/chat.py — remove the redundant declaration that shadows the inherited field
 
-### Router Refactors
+### Auth Middleware (Gap 1 — FR-018, FR-023, R9)
 
-- [X] T017 [US1] Refactor backend/routers/conversations.py — replace all get_supabase() calls with DatabaseService methods, add soft-delete (set deleted_at instead of hard delete), add markdown export endpoint
-- [X] T018 [US1] Refactor backend/routers/chat.py — replace get_supabase() calls with DatabaseService methods for conversation creation, message saving, and cost logging; fix silent except:pass error handling
-- [X] T019 [P] [US1] Refactor backend/routers/system_prompts.py — replace get_supabase() calls with DatabaseService methods
-- [X] T020 [P] [US1] Refactor backend/routers/providers.py — replace get_supabase() calls with DatabaseService methods
-- [X] T021 [P] [US1] Refactor backend/routers/settings.py — replace get_supabase() calls with DatabaseService methods
-- [X] T022 [US1] Refactor backend/routers/logs.py — replace get_supabase() calls with DatabaseService methods
-- [X] T023 [US1] Update GET /health endpoint in backend/main.py to report SQLite connection status, db file path, and size_bytes
-- [X] T024 [US1] Implement seed data logic in DatabaseService — insert default system prompts and user settings on first run (check if tables are empty)
+Create the `get_current_user` FastAPI dependency, then add it to all 7 data router files. After T004 is complete, T005–T011 can run in parallel (different files).
 
-**Checkpoint**: At this point, IMAx runs fully offline. All CRUD works against SQLite. No Supabase needed.
+- [x] T004 Create `get_current_user` FastAPI dependency in backend/services/auth_middleware.py — use `OAuth2PasswordBearer(tokenUrl="/api/auth/login")`, decode JWT with `jwt.decode(token, settings.supabase_jwt_secret, algorithms=["HS256"], audience="authenticated")`, extract `user_id` from `sub` claim, return `{"user_id": str, "email": str}`. On `ExpiredSignatureError` in offline mode: accept token if signature valid (grace mode per R14). Raise `HTTPException(401)` for invalid tokens.
+- [x] T005 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/conversations.py — pass `user["user_id"]` to every DatabaseService method call
+- [x] T006 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/chat.py — pass `user["user_id"]` to conversation creation, message saving, and cost logging
+- [x] T007 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/system_prompts.py — pass `user["user_id"]` to every DatabaseService method call
+- [x] T008 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/providers.py — pass `user["user_id"]` to every DatabaseService method call
+- [x] T009 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/logs.py — pass `user["user_id"]` to every DatabaseService method call
+- [x] T010 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/settings.py — pass `user["user_id"]` to every DatabaseService method call
+- [x] T011 [P] Add `user: dict = Depends(get_current_user)` to all endpoints in backend/routers/sync.py — pass `user["user_id"]` to sync operations and `user["access_token"]` (add to auth return) for Supabase RLS
 
----
+### Frontend Auth Header (Gap 2 — FR-023, R14)
 
-## Phase 4: User Story 2 — Supabase Cloud Sync (Priority: P2)
+- [x] T012 [P] Add `Authorization: Bearer <token>` header to all API requests in src/lib/api.ts — read `imax_auth_session` from localStorage, extract `accessToken`, set on all fetch/SSE requests. Skip header for `/api/auth/*` endpoints. Handle missing/expired token by redirecting to `/auth`.
 
-**Goal**: Local SQLite data syncs bidirectionally with a user-configured Supabase instance. Multi-device access works with auth-based isolation.
+### Session → Overlay Rename (Gap 3 + Gap 4 — R10)
 
-**Independent Test**: Configure Supabase on Device A. Create conversations. Configure same Supabase on Device B. Verify data appears. Disconnect Device A, create data, reconnect. Verify sync.
+Rename all "session" references (meaning the floating chat window) to "overlay". "Session" is reserved exclusively for auth state. Tasks T013–T017 touch different files and can all run in parallel.
 
-### Sync Engine (Backend)
+- [x] T013 [P] Rename session commands to overlay in src-tauri/src/lib.rs — `open_session` → `open_overlay`, `close_session` → `close_overlay`, `create_session_window` → `create_overlay_window`, `show_session_window` → `show_overlay_window`, window label `"session"` → `"overlay"`, URL path `"/session"` → `"/overlay"`
+- [x] T014 [P] Rename `"session"` window label to `"overlay"` in src-tauri/capabilities/default.json
+- [x] T015 [P] Rename `/session` route to `/overlay` and add `RequireAuth` guard in src/routes/index.tsx (fixes Gap 3 — unguarded route)
+- [x] T016 [P] Rename "Start Session" button text to "Start Overlay" in src/components/Sidebar.tsx and src/pages/dashboard/index.tsx
+- [x] T017 [P] Update `invoke("open_session")`/`invoke("close_session")` calls to `invoke("open_overlay")`/`invoke("close_overlay")` in src/hooks/useWindow.ts (and any other hooks referencing session invoke commands)
 
-- [x] T025 [US2] Add sync_queue table creation to SQLite schema in backend/services/database_service.py
-- [x] T026 [US2] Add sync enqueue helper method to DatabaseService — automatically creates sync_queue entries on insert/update/delete operations when Supabase is configured
-- [x] T027 [US2] Create SyncService with push logic (dequeue sync_queue items, upsert to Supabase, mark synced) in backend/services/sync_service.py
-- [x] T028 [US2] Add pull logic to SyncService — fetch records from Supabase where updated_at > last_sync_at, upsert into SQLite
-- [x] T029 [US2] Add conflict resolution to SyncService — compare updated_at timestamps, keep newer version (last-write-wins)
-- [x] T030 [US2] Add background polling task (asyncio.create_task with configurable interval) to SyncService in backend/services/sync_service.py
+### Structured Logging (Gap 5 — FR-024, R11)
 
-### Auth & Supabase Integration (Backend)
+- [x] T018 [P] Create `JSONFormatter` class and `setup_logging()` function in backend/services/logging_service.py — `RotatingFileHandler` with 10 MB max, 5 file retention. JSON entries: `{"level": "INFO", "timestamp": "ISO-8601", "module": "conversations", "message": "..."}`. Log file at `imax.log` in SQLite database parent directory.
+- [x] T019 Integrate `setup_logging()` in FastAPI lifespan startup in backend/main.py — replace existing `logging.basicConfig(level=logging.INFO)` with call to `setup_logging()`. Ensure all modules inherit the root logger configuration.
 
-- [x] T031 [US2] Create auth router with login, signup, refresh, logout endpoints proxying to Supabase Auth in backend/routers/auth.py
-- [x] T032 [US2] Create sync router with test-connection, trigger, status endpoints in backend/routers/sync.py
-- [x] T033 [US2] Refactor backend/services/supabase_service.py — make get_supabase_for_user() use access_token from auth session, add connection test method
-- [x] T034 [US2] Register sync and auth routers in backend/main.py, start/stop SyncService background task in lifespan
-
-### Supabase Schema Migration
-
-- [x] T035 [P] [US2] Create Supabase migration to add user_id, deleted_at, sync_status columns to all IMAx tables (conversations, messages, cost_logs, system_prompts, provider_configs, api_key_pool, user_settings)
-- [x] T036 [P] [US2] Create Supabase migration to enable RLS on all IMAx tables and create policies (auth.uid() = user_id for SELECT, INSERT, UPDATE, DELETE)
-
-### Frontend Integration
-
-- [x] T037 [US2] Add sync and auth API methods (testConnection, triggerSync, getSyncStatus, login, signup, refresh, logout) to IMAx/src/lib/api.ts
-- [x] T038 [P] [US2] Create useAuth hook with login/signup/logout state management in IMAx/src/hooks/useAuth.ts
-- [x] T039 [P] [US2] Create useSync hook with sync status polling, manual trigger, connection test in IMAx/src/hooks/useSync.ts
-- [x] T040 [US2] Add sync settings section to settings page — Supabase URL, anon key, enable/disable toggle, test connection button, sync status indicator
-
-**Checkpoint**: At this point, offline + cloud sync works. Data syncs bidirectionally with Supabase. Multi-device access via auth.
+> **Checkpoint**: Verify foundational changes:
+> 1. `uvicorn backend.main:app` starts without errors
+> 2. `curl http://localhost:8000/api/conversations` returns `401 Unauthorized` (auth required)
+> 3. Login via `POST /api/auth/login` returns access token
+> 4. `curl -H "Authorization: Bearer <token>" http://localhost:8000/api/conversations` returns `200 OK`
+> 5. `imax.log` created with structured JSON entries
+> 6. `grep -r "open_session\|close_session\|\"session\"" src-tauri/ src/` returns no matches (overlay rename complete)
 
 ---
 
-## Phase 5: User Story 3 — Comprehensive Cost and Usage Tracking (Priority: P3)
+## Phase 3: User Story 1 — Offline-First Chat Experience (P1)
 
-**Goal**: Dashboard shows daily cost trends, per-model breakdowns, and summary statistics. Individual cost logs are searchable and filterable.
+**Story Goal**: All data operations are scoped by authenticated `user_id`. SQLite schema enforces `user_id NOT NULL`. App works fully offline after initial sign-in using cached auth session. Overlay window preserves conversation state across hide/show cycles.
 
-**Independent Test**: Send 10 messages across 3 providers/models. Open Dashboard — verify totals match. Open Cost Analytics — verify each request logged with correct metadata. Filter by model — verify counts.
+**Independent Test**: Log in → disable network → send messages to local Ollama → close app → reopen → verify cached session grants access → all data intact. Hide overlay → show overlay → conversation persists.
 
-### Backend Queries
+- [x] T020 [US1] Ensure all DatabaseService CRUD methods accept and use `user_id` parameter for query scoping in backend/services/database_service.py — add `WHERE user_id = ?` to all SELECT/UPDATE/DELETE queries, include `user_id` in all INSERT columns. Applies to all 7 entity types: conversations, messages, system_prompts, provider_configs, cost_logs, api_key_pool, user_settings.
+- [x] T021 [US1] Ensure all SQLite `CREATE TABLE IF NOT EXISTS` statements enforce `user_id TEXT NOT NULL` in backend/services/database_service.py — verify constraint exists on all 7 syncable tables (conversations, messages, system_prompts, provider_configs, cost_logs, api_key_pool, user_settings)
+- [x] T022 [P] [US1] Verify overlay window uses `.hide()` instead of `.close()`/`.destroy()` on `close_overlay` command in src-tauri/src/lib.rs — React component tree and scroll position must survive hide/show cycles (FR-021, R13). Fix if needed.
+- [x] T023 [P] [US1] Ensure cached auth session enables offline app startup in src/contexts/auth.context.tsx — on mount: read `imax_auth_session` from localStorage → if token expired and Supabase unreachable, use cached `userId`/`email` to grant access (FR-025, R14) → attempt silent refresh when connectivity returns
+- [x] T024 [P] [US1] Update health endpoint to include SQLite connection status in backend/main.py — return `sqlite: { connected: bool, path: str, size_bytes: int }` per contracts/api.md health contract
 
-- [x] T041 [P] [US3] Implement cost summary query (today/week/month/all aggregation: total_cost, total_requests, total_input_tokens, total_output_tokens, avg_latency) in backend/services/database_service.py
-- [x] T042 [P] [US3] Implement daily cost breakdown query (group by date, sum cost + requests for chart data) in backend/services/database_service.py
-- [x] T043 [P] [US3] Implement per-model usage breakdown query (group by model+provider, sum cost + tokens + requests) in backend/services/database_service.py
-- [x] T044 [US3] Update backend/routers/logs.py — wire GET /api/logs/summary, GET /api/logs/daily, GET /api/logs/models to DatabaseService queries; add search/filter params (provider_key, model, from, to) to GET /api/logs/costs
-
-### Frontend Display
-
-- [x] T045 [P] [US3] Update Dashboard page with cost summary cards (today/week/month/all totals) and daily trend chart data from API
-- [x] T046 [P] [US3] Update Cost Analytics page with filterable cost log table, search by model/provider, date range picker
-
-**Checkpoint**: Full cost visibility — Dashboard and Analytics pages show accurate, filterable data sourced from SQLite.
+> **Checkpoint**: Verify offline-first operation:
+> 1. Log in (requires network for first auth)
+> 2. Create conversation → send message → verify SQLite `conversations` and `messages` rows have correct `user_id`
+> 3. Restart app offline → cached session restores → all data intact
+> 4. Open overlay → chat → hide overlay → show overlay → same conversation with scroll position preserved
 
 ---
 
-## Phase 6: User Story 4 — Pluely Flaw Fixes (Priority: P4)
+## Phase 4: User Story 2 — Supabase Cloud Sync (P2)
 
-**Goal**: Remove all license gates, telemetry, fix known issues. All features free, no tracking.
+**Story Goal**: When Supabase is configured, sync operations use the authenticated user's access token so RLS policies scope data per-user. Offline changes sync on reconnection.
 
-**Independent Test**: Navigate all pages — no license prompts appear. Monitor network — no requests to PostHog or pluely.com. All features work without premium unlock.
+**Independent Test**: Configure Supabase → create conversations → verify records in Supabase dashboard have correct `user_id`. Different user login → verify no data visible. Disconnect → create data → reconnect → verify sync catches up within 30s.
 
-- [x] T047 [P] [US4] Audit and remove any remaining license validation, activation dialogs, or premium gate code in IMAx/src/ (components, hooks, contexts)
-- [x] T048 [P] [US4] Audit and remove any analytics/telemetry code (PostHog, Mixpanel, etc.) in IMAx/src/
-- [x] T049 [P] [US4] Verify all AI API calls in backend/services/ai_service.py go directly to provider endpoints — no proxy or middleware servers
-- [x] T050 [US4] Replace silent except:pass error handling in backend/routers/chat.py with proper error logging and graceful degradation (return partial response, log error detail)
-- [x] T051 [P] [US4] Review and improve window visibility handling for Windows in IMAx/src/hooks/useWindow.ts (fix hide/show toggle artifacts during screen share)
+- [x] T025 [US2] Pass authenticated user's access token to Supabase client in SyncService and scope all sync push/pull by user_id in backend/services/sync_service.py — use `get_supabase_for_user(access_token)` so RLS policies filter by `auth.uid()`. Ensure sync_queue processing retrieves and uses the current user's token.
+- [x] T026 [P] [US2] Ensure `get_supabase_for_user()` properly sets the user auth session on the Supabase client in backend/services/supabase_service.py — verify token is applied via `client.auth.set_session()` or `postgrest.auth()` so RLS policies activate
+- [x] T027 [P] [US2] Verify sync settings UI sends authenticated API requests (Authorization header) for test-connection, trigger-sync, and sync-status endpoints in src/pages/settings/index.tsx
+- [x] T028 [P] [US2] Verify sync router endpoints receive `user_id` from auth middleware and pass user context to SyncService calls in backend/routers/sync.py
 
-**Checkpoint**: IMAx is fully free, no telemetry, improved error handling and window behavior.
+> **Checkpoint**: Verify cloud sync with auth:
+> 1. Configure Supabase → test connection → success
+> 2. Enable sync → create conversation → verify Supabase record has correct `user_id`
+> 3. Log in as different user → verify no data visible (RLS enforced)
+> 4. Disable network → create data → re-enable → verify sync catches up within 30s
+
+---
+
+## Phase 5: User Story 3 — Comprehensive Cost and Usage Tracking (P3)
+
+**Story Goal**: Cost tracking is scoped by authenticated `user_id`. Dashboard and analytics show only the current user's data.
+
+**Independent Test**: Send 10 messages across 3 providers. Open Dashboard — verify totals match for current user only. Log in as different user — verify zero cost data. Filter by model — verify counts.
+
+- [x] T029 [US3] Ensure `log_cost()` in backend/services/cost_tracker.py accepts and stores `user_id` from auth context — verify all cost log insertions include the authenticated user's ID
+- [x] T030 [P] [US3] Verify dashboard summary cards call auth-scoped API endpoints (`/api/logs/summary`, `/api/logs/daily`, `/api/logs/models`) with Authorization header and display user-specific data in src/pages/dashboard/
+- [x] T031 [P] [US3] Verify cost analytics page calls auth-scoped `/api/logs/costs` endpoint with Authorization header and displays only current user's filterable entries in src/pages/cost-analytics/
+
+> **Checkpoint**: Verify user-scoped cost tracking:
+> 1. Send chat completion → verify `cost_logs` entry has correct `user_id`
+> 2. Open Dashboard → summary cards show data for current user only
+> 3. Log in as different user → Dashboard shows zero/different data
+
+---
+
+## Phase 6: User Story 4 — Pluely Flaw Fixes (P4)
+
+**Story Goal**: Provider verification shows inline status indicator (green checkmark/red error). No remaining pluely license gates, analytics, or telemetry.
+
+**Independent Test**: Enter valid API key → Verify → green checkmark with latency. Enter invalid key → Verify → red error. Navigate all pages — no license prompts. Network monitor — no analytics requests.
+
+- [x] T032 [US4] Create inline provider verification status indicator component — after clicking "Verify", display green checkmark icon + "Verified ({latency}ms)" on success, or red error icon + error message on failure, positioned inline next to the API key field in provider settings (FR-022, R12). Use existing `verifyProvider()` function from src/lib/api.ts. Component location: src/components/ or inline in settings page.
+- [x] T033 [P] [US4] Audit codebase for any remaining pluely license gates, PostHog analytics, premium API paths, or telemetry — grep for `pluely.com`, `posthog`, `license.*check`, `premium`, `activation` in IMAx/src/ and IMAx/backend/ and remove any found references
+
+> **Checkpoint**: Verify provider UI and pluely cleanup:
+> 1. Enter valid API key → click Verify → green checkmark with latency shown inline next to key field
+> 2. Enter invalid API key → click Verify → red error message shown inline
+> 3. `grep -ri "posthog\|pluely\.com\|license.*check\|premium.*gate" IMAx/src/ IMAx/backend/` returns no matches
 
 ---
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-**Purpose**: Improvements that affect multiple user stories
+Final verification — ensure all build tools pass and the app works end-to-end with auth.
 
-- [X] T052 [P] Integrate backend/services/encryption.py for API key encrypt/decrypt in DatabaseService — encrypt on save, decrypt on read for provider_configs and api_key_pool
-- [X] T053 [P] Add structured error logging (Python logging module) across all routers — replace print statements with logger.error/warning/info
-- [X] T054 Update .specify/memory/constitution.md with Amendment 1 (Principle III: SQLite primary storage) and Amendment 2 (Principle VII: aiosqlite alongside Supabase SDK), bump version
-- [X] T055 Run quickstart.md validation — follow setup guide end-to-end, verify backend starts, SQLite created, health endpoint responds, frontend builds and connects
+- [x] T034 [P] Run `npx tsc --noEmit` in IMAx/ and fix any TypeScript errors
+- [x] T035 [P] Run `npm run build` (Vite) in IMAx/ and fix any build errors
+- [x] T036 [P] Run `cargo check` in IMAx/src-tauri/ and fix any Rust compilation errors
+- [x] T037 Start `uvicorn backend.main:app` and verify backend/main.py `/health` returns `{"status": "ok"}` with `sqlite.connected: true` and structured log file created
+- [x] T038 Execute end-to-end smoke test per quickstart.md: login → configure provider → verify provider (inline status) → send chat in overlay → verify cost log → enable sync → verify sync status → logout → verify redirect to /auth
 
----
-
-## Dependencies & Execution Order
-
-### Phase Dependencies
-
-- **Setup (Phase 1)**: No dependencies — can start immediately
-- **Foundational (Phase 2)**: Depends on Setup completion — **BLOCKS all user stories**
-- **US1 (Phase 3)**: Depends on Foundational (Phase 2) — **BLOCKS US2 and US3** (routers must work offline first)
-- **US2 (Phase 4)**: Depends on US1 (Phase 3) — sync engine builds on top of working DatabaseService CRUD
-- **US3 (Phase 5)**: Depends on US1 (Phase 3) — cost queries depend on DatabaseService and cost_logs being populated
-- **US4 (Phase 6)**: Depends on Foundational (Phase 2) — can run in parallel with US2 or US3
-- **Polish (Phase 7)**: Depends on US1 and US2 being complete
-
-### User Story Dependencies
-
-- **US1 (P1)**: Foundation → US1. No dependencies on other stories. **This is the MVP.**
-- **US2 (P2)**: Foundation → US1 → US2. Sync builds on working offline CRUD.
-- **US3 (P3)**: Foundation → US1 → US3. Analytics queries build on working cost_logs. Can run parallel with US2.
-- **US4 (P4)**: Foundation → US4. Independent — audit tasks touch different files. Can run parallel with US1/US2/US3.
-
-### Within Each User Story
-
-- DatabaseService CRUD methods before router refactors
-- Backend endpoints before frontend integration
-- Core implementation before edge cases (soft-delete, export, conflict resolution)
-
-### Parallel Opportunities
-
-**Phase 1**: T002 and T003 can run in parallel (different files)
-
-**Phase 2**: T004, T005, T006, T007 can all run in parallel (different model files)
-
-**Phase 3 (US1)**: T012–T015 can run in parallel (independent entity CRUD). T019–T021 can run in parallel (different router files)
-
-**Phase 4 (US2)**: T035 and T036 can run in parallel (different migrations). T038 and T039 can run in parallel (different hooks)
-
-**Phase 5 (US3)**: T041, T042, T043 can all run in parallel (independent queries). T045 and T046 can run in parallel (different pages)
-
-**Phase 6 (US4)**: T047, T048, T049, T051 can all run in parallel (independent audit tasks on different files)
-
-**Phase 7**: T052 and T053 can run in parallel (different concerns)
+> **Checkpoint**: All builds pass, app starts, full user journey works end-to-end with authentication.
 
 ---
 
-## Parallel Example: User Story 1 (Phase 3)
+## Dependencies
 
-```text
-# Step 1: Parallel CRUD methods (independent entities, same file but different methods)
-T010: Conversation CRUD in database_service.py
-T011: Message CRUD in database_service.py (depends on T010 for conversation reference)
+### Story Completion Order
 
-# Step 2: Parallel independent entity CRUD
-T012: System prompts CRUD  ──┐
-T013: Provider configs CRUD ──┼── All parallel (different methods, no cross-dependencies)
-T014: User settings CRUD   ──┤
-T015: API key pool CRUD    ──┘
+```
+Phase 1 (Setup) ──► Phase 2 (Foundational) ──► Phase 3 (US1: P1) ──► Phase 4 (US2: P2) ──┐
+                                               ├──► Phase 5 (US3: P3) ──────────────────────┤──► Phase 7 (Polish)
+                                               └──► Phase 6 (US4: P4) ──────────────────────┘
+```
 
-# Step 3: Cost logs (depends on conversation CRUD from T010)
-T016: Cost logs insert + basic queries
+- **Phase 2 blocks ALL user stories** — auth middleware, rename, logging must be done first
+- **US1 (Phase 3) blocks US2 (Phase 4)** — user_id scoping in DatabaseService must work before sync can use it
+- **US3 (Phase 5) depends on US1** (Phase 3) — cost log user_id scoping relies on DatabaseService flow
+- **US4 (Phase 6) is independent** — can run after Phase 2, parallel with US1/US2/US3
+- **Phase 7 runs last** after all stories complete
 
-# Step 4: Parallel router refactors (different files)
-T017: conversations.py  ──┐
-T018: chat.py            ──┤
-T019: system_prompts.py  ──┼── Different files, each depends on its CRUD methods
-T020: providers.py       ──┤
-T021: settings.py        ──┤
-T022: logs.py            ──┘
+### Task-Level Dependencies
 
-# Step 5: Finishing touches
-T023: Health endpoint update
-T024: Seed default data
+| Task | Depends On | Reason |
+|------|-----------|--------|
+| T005–T011 | T004 | Routers import `get_current_user` from auth_middleware.py |
+| T019 | T018 | main.py imports `setup_logging` from logging_service.py |
+| T020, T021 | T004 | DatabaseService user_id scoping assumes auth middleware extracts user_id |
+| T025 | T020 | SyncService relies on user-scoped DatabaseService methods |
+| T029 | T020 | Cost tracker user_id flow established by DatabaseService scoping |
+
+---
+
+## Parallel Opportunities
+
+### Phase 2 — Three independent workstreams (after T004)
+
+```
+Stream A (Auth):     T004 → T005, T006, T007, T008, T009, T010, T011 (all [P] after T004)
+Stream B (Frontend): T012, T015, T016, T017 (all [P], independent of T004)
+Stream C (Backend):  T003, T013, T014, T018 → T019 (T003/T013/T014/T018 are [P]; T019 depends on T018)
+```
+
+### Phase 3 — After T020/T021
+
+```
+T020 → T021 (same file, sequential)
+T022, T023, T024 (all [P], different files — can run parallel with each other AND with T020/T021)
+```
+
+### Phase 5 + Phase 6 — Independent of each other
+
+```
+US3: T029 → T030, T031 (T030/T031 parallel, both depend on T029)
+US4: T032, T033 (parallel, different concerns)
+Both phases can run concurrently after Phase 2.
+```
+
+### Phase 7 — Build checks parallelizable
+
+```
+T034, T035, T036 (all [P], different build tools)
+T037 → T038 (sequential — start server before smoke test)
 ```
 
 ---
@@ -238,32 +232,35 @@ T024: Seed default data
 
 ### MVP First (User Story 1 Only)
 
-1. Complete Phase 1: Setup (3 tasks)
-2. Complete Phase 2: Foundational (6 tasks)
-3. Complete Phase 3: User Story 1 (15 tasks)
-4. **STOP and VALIDATE**: Start backend, verify SQLite created, test all CRUD endpoints, verify offline operation
-5. This is the deployable MVP — IMAx works fully offline
+1. Complete Phase 1: Setup (T001–T002)
+2. Complete Phase 2: Foundational (T003–T019) — CRITICAL, blocks all stories
+3. Complete Phase 3: User Story 1 (T020–T024)
+4. **STOP and VALIDATE**: Verify auth-scoped offline operation independently
+5. Deploy/demo if ready — app is fully functional with auth + offline
 
 ### Incremental Delivery
 
-1. Setup + Foundational → Foundation ready (9 tasks)
-2. Add US1 → Test offline CRUD → **MVP!** (24 tasks cumulative)
-3. Add US3 → Test cost analytics → Cost tracking works (30 tasks cumulative)
-4. Add US2 → Test sync + auth → Multi-device works (46 tasks cumulative)
-5. Add US4 → Test pluely fixes → All flaws addressed (51 tasks cumulative)
-6. Polish → Final validation (55 tasks total)
+1. Setup + Foundational → Auth works, overlay renamed, logging active (19 tasks)
+2. Add User Story 1 → Test independently → **MVP!** (24 tasks cumulative)
+3. Add User Story 2 → Test sync with auth → Multi-device support (28 tasks)
+4. Add User Story 3 → Test cost tracking with auth → Full analytics (31 tasks)
+5. Add User Story 4 → Test pluely fixes → All flaws resolved (33 tasks)
+6. Polish → All builds pass, smoke test passes (38 tasks total)
 
-### Note on US3 before US2
+### Key Constraint
 
-US3 (Cost Analytics) can be implemented before US2 (Sync) since cost queries only need the local SQLite database from US1. This provides faster visible value — users see their spending immediately without needing cloud sync configured.
+Phase 2 (Foundational) is the largest phase (17 tasks) and blocks everything. Within Phase 2, three independent workstreams (Auth, Frontend, Backend) can execute in parallel after T004 is complete. Prioritize T004 first, then fan out.
 
 ---
 
 ## Notes
 
-- [P] tasks = different files, no dependencies on incomplete tasks
+- [P] tasks = different files, no dependencies on incomplete tasks — can run in parallel
 - [Story] label maps task to specific user story for traceability
-- No test tasks — spec uses manual verification for v1
+- Each user story phase is independently testable after Phase 2 is complete
+- No test tasks generated — manual verification per plan.md
 - Commit after each task or logical group
-- Stop at any checkpoint to validate the story independently
-- Total: 55 tasks (3 setup + 6 foundational + 15 US1 + 16 US2 + 6 US3 + 5 US4 + 4 polish)
+- Stop at any checkpoint to validate the current story independently
+- Tasks per phase: Setup (2), Foundational (17), US1 (5), US2 (4), US3 (3), US4 (2), Polish (5)
+- The DatabaseService is 1116 lines — T020 is a large task; break into sub-steps if needed during execution
+- Previous build (T001–T055) is fully committed; this task list builds on that foundation

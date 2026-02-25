@@ -91,7 +91,7 @@ IMAx corrects the known issues and limitations found in pluely: license gates bl
 
 - **FR-001**: The backend MUST store all data (conversations, messages, system prompts, provider configs, cost logs, user settings) in a local SQLite database as the primary storage.
 - **FR-002**: The backend MUST optionally sync all data to a user-configured Supabase instance when credentials are provided.
-- **FR-003**: The backend MUST operate fully without Supabase configured—SQLite alone MUST be sufficient for all features.
+- **FR-003**: After initial authentication, the backend MUST operate fully offline using the cached auth session and local SQLite database. All features except initial sign-in and cloud sync MUST work without internet connectivity.
 - **FR-004**: The sync mechanism MUST handle offline periods by queuing local changes and syncing them when connectivity is restored.
 - **FR-005**: Every AI completion request MUST record a cost log entry containing: provider, model, input_tokens, output_tokens, cost_usd, latency_ms, conversation_id, and created_at.
 - **FR-006**: Cost calculations MUST use the per-model pricing table in the backend, with graceful handling of unknown models (log tokens, record $0.00 cost).
@@ -106,13 +106,18 @@ IMAx corrects the known issues and limitations found in pluely: license gates bl
 - **FR-015**: The backend MUST provide a health endpoint that reports local DB status, Supabase connectivity status, and sync queue depth.
 - **FR-016**: Conversations MUST support export as markdown files.
 - **FR-017**: The backend MUST provide conversation-level aggregates (message_count, total_tokens, total_cost_usd) that auto-update as messages are added.
-- **FR-018**: When Supabase is configured, users MUST authenticate via Supabase Auth (email/password or magic link). The authenticated user's ID MUST be attached to all synced records.
+- **FR-018**: Users MUST authenticate via Supabase Auth (email/password or Google OAuth) before accessing any part of the application. The authenticated user's ID MUST be attached to all local and synced records. Initial sign-in requires Supabase connectivity; subsequent app launches MUST use the locally cached auth session when Supabase is unreachable.
 - **FR-019**: All Supabase tables MUST enforce Row-Level Security (RLS) policies so that each user can only read and write their own data.
-- **FR-020**: The local SQLite database operates without authentication (single-user per device). The `user_id` field is populated from the Supabase Auth session when sync is active.
+- **FR-020**: The local SQLite database uses the authenticated user’s ID from Supabase Auth to scope all records. The `user_id` field is always populated from the active auth session.
+- **FR-021**: The overlay window MUST preserve the active conversation when hidden or closed. Reopening the overlay MUST restore the same conversation in its prior state, including message history and scroll position.
+- **FR-022**: After provider API key verification, the UI MUST display a persistent inline status indicator next to the key field: a green checkmark with response latency (ms) on success, or a red error icon with the error message on failure. No separate page or modal is required.
+- **FR-023**: Users MUST authenticate via Supabase Auth before accessing any application functionality. The auth gate applies to all routes (dashboard, overlay, settings). Local data is tied to the authenticated user's identity even when operating offline.
+- **FR-024**: The backend MUST write structured logs (JSON format) to a rotating log file in the application data directory. Each log entry MUST include: level (DEBUG/INFO/WARN/ERROR), ISO-8601 timestamp, module name, and message. Log files MUST rotate at 10 MB with 5 file retention.
+- **FR-025**: The frontend MUST cache the authenticated user's session (access token, refresh token, user ID, email, expiry) in local storage after successful sign-in. When Supabase is unreachable on app launch, the app MUST use the cached session to identify the user and grant access. Token refresh MUST be attempted silently when connectivity returns. The cached session is invalidated only on explicit logout.
 
 ### Key Entities
 
-- **Conversation**: A chat session containing multiple messages. Key attributes: id (UUID v4), user_id (UUID, owner), title, provider, model, message_count, total_tokens, total_cost_usd, is_pinned, is_archived, created_at, updated_at, deleted_at (nullable, soft-delete), sync_status (`local_only` → `synced` → `pending` → `synced`).
+- **Conversation**: A chat thread containing multiple messages. Key attributes: id (UUID v4), user_id (UUID, owner), title, provider, model, message_count, total_tokens, total_cost_usd, is_pinned, is_archived, created_at, updated_at, deleted_at (nullable, soft-delete), sync_status (`local_only` → `synced` → `pending` → `synced`).
 - **Message**: A single message within a conversation. Key attributes: id (UUID v4), user_id (UUID, owner), role (user/assistant/system), content, input_tokens, output_tokens, cost_usd, latency_ms, attachments, timestamp, deleted_at (nullable, soft-delete), sync_status (`local_only` → `synced` → `pending` → `synced`).
 - **System Prompt**: A reusable instruction template for AI behavior. Key attributes: id (UUID v4), user_id (UUID, owner), name, prompt text, is_default, created_at, updated_at, sync_status.
 - **Provider Config**: Configuration for an AI provider. Key attributes: id (UUID v4), user_id (UUID, owner), provider name, encrypted API key, model name, is_active, custom curl template (for custom providers), sync_status.
@@ -141,12 +146,26 @@ IMAx corrects the known issues and limitations found in pluely: license gates bl
 - Q: What states should `sync_status` track and what triggers transitions? → A: Three states — `local_only` (created locally, never synced), `synced` (matches cloud), `pending` (local changes await upload). Transitions: create → `local_only`; successful sync → `synced`; local edit after sync → `pending`; successful re-sync → `synced`.
 - Q: How should deletes propagate across devices during sync? → A: Soft-delete with propagation — mark `deleted_at` timestamp locally, sync the deletion flag to cloud, other devices hide the record on next sync. No hard deletes in the sync flow.
 - Q: Is IMAx single-user or multi-user when sharing a Supabase instance? → A: Multi-user with isolation — multiple users can share a Supabase instance but each sees only their own data. Requires Supabase Auth for identity and Row-Level Security (RLS) policies for data isolation.
+- Q: Should the floating session window preserve or reset chat state across open/close cycles? → A: Persist — the session window preserves the active conversation when hidden; reopening shows the same conversation.
+- Q: How should the UI show provider API key verification results? → A: Inline status — show a persistent green checkmark (with latency) or red error message inline next to each provider’s API key field after verification.
+- Q: Should auth gate the entire app or only cloud sync features? → A: Full gate — users MUST sign in (even for offline-only use); local data is tied to their Supabase Auth identity.
+- Q: What observability strategy should the backend use for error surfacing and debugging? → A: File logging — write structured logs to a rotating log file in the app data directory; include level, timestamp, module, and message.
+- Q: "Session" is used for both auth login state and the floating chat window — how to disambiguate? → A: Rename the floating window to **Overlay** — "Start Overlay" button, `open_overlay` command, `/overlay` route. "Session" is reserved exclusively for auth.
+- Q: FR-003 (offline-first, SQLite sufficient) conflicts with FR-018/FR-023 (mandatory Supabase Auth) — how does auth work when Supabase is unreachable? → A: Multi-tenant app with local auth fallback. Initial sign-in requires Supabase connectivity. After first successful auth, the session (access token, refresh token, user ID, email) is cached locally. When Supabase is unreachable, the app uses the cached session to identify the user and allows full offline operation. The cached session is valid until the user explicitly logs out. Token refresh is attempted when connectivity returns.
+
+## Terminology
+
+- **Session**: Exclusively refers to the **auth session** (Supabase Auth login state, tokens, user identity). Never used for the floating chat window.
+- **Overlay**: The floating, borderless, always-on-top chat window opened via "Start Overlay" from the dashboard. Formerly referred to as "session window".
+- **Dashboard**: The main application window with sidebar navigation, settings, analytics, and conversation history.
+- **Multi-tenant**: Multiple users share the same Supabase instance but each user's data is isolated via `user_id` scoping (local SQLite) and Row-Level Security (Supabase). The app identifies users via Supabase Auth.
+- **Local auth fallback**: After initial sign-in, the auth session is cached locally. The app uses this cached identity when Supabase is unreachable, enabling full offline operation without re-authentication.
 
 ## Assumptions
 
 - Users will bring their own API keys for cloud AI providers; no default keys are shipped.
 - Ollama or another local provider is available for fully offline AI interactions; without any provider, chat functionality requires internet.
-- Supabase configuration is optional; many users will run IMAx in offline-only mode indefinitely.
+- Supabase Auth is required for initial sign-in (multi-tenant identity). After first auth, the app operates offline using the cached session. Users cannot bypass auth entirely, but they do not need persistent internet after initial login.
 - When Supabase is configured, users authenticate via Supabase Auth; the Supabase project may be shared by multiple users, each seeing only their own data via RLS policies.
 - The sync mechanism uses polling (not real-time subscriptions) for simplicity, with a configurable interval defaulting to 30 seconds.
 - Conflict resolution uses last-write-wins based on `updated_at` timestamps; no merge conflict UI is needed for v1.

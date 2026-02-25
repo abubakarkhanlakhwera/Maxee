@@ -34,6 +34,7 @@ class ChatCompletionRequest(BaseModel):
     api_key: Optional[str] = Field(None, description="API key (overrides server default)")
     base_url: Optional[str] = Field(None, description="Custom base URL")
     conversation_id: Optional[str] = Field(None, description="Existing conversation to append to")
+    mode_id: Optional[str] = Field(None, description="Active mode ID — resolves mode system prompt on backend")
     temperature: float = Field(0.7, ge=0, le=2)
     max_tokens: Optional[int] = Field(None, ge=1)
     stream: bool = Field(True, description="Whether to stream the response")
@@ -121,5 +122,4 @@ class MessageResponse(BaseModel):
     user_id: Optional[str] = None
     deleted_at: Optional[str] = None
     sync_status: str = "local_only"
-    created_at: Optional[str] = None
     created_at: str

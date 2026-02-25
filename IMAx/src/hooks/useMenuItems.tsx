@@ -2,14 +2,15 @@ import {
   Settings,
   Code,
   MessagesSquare,
-  WandSparkles,
   SquareSlashIcon,
   HomeIcon,
   PowerIcon,
   GlobeIcon,
   BugIcon,
   MessageSquareTextIcon,
-  BarChart3Icon,
+  KeyRoundIcon,
+  LayoutGridIcon,
+  ActivityIcon,
 } from "lucide-react";
 import { GithubIcon } from "@/components";
 
@@ -31,9 +32,9 @@ export const useMenuItems = () => {
       href: "/chats",
     },
     {
-      icon: WandSparkles,
-      label: "System prompts",
-      href: "/system-prompts",
+      icon: LayoutGridIcon,
+      label: "Modes",
+      href: "/modes",
     },
     {
       icon: Settings,
@@ -46,9 +47,14 @@ export const useMenuItems = () => {
       href: "/responses",
     },
     {
-      icon: BarChart3Icon,
-      label: "Cost Analytics",
-      href: "/cost-analytics",
+      icon: ActivityIcon,
+      label: "Traces",
+      href: "/traces",
+    },
+    {
+      icon: KeyRoundIcon,
+      label: "API Keys",
+      href: "/api-keys",
     },
     {
       icon: SquareSlashIcon,

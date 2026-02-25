@@ -1,7 +1,11 @@
 """Auth router — Supabase Auth (email/password + Google OAuth)."""
 
 import logging
-from fastapi import APIRouter, HTTPException
+import json
+import secrets
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from config.settings import settings
 from services.supabase_service import create_supabase_client
@@ -9,6 +13,10 @@ from services.supabase_service import create_supabase_client
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+# Temporary in-memory store for pending OAuth sessions
+# Key: state token, Value: {"session": dict|None, "code_verifier": str}
+_pending_oauth: dict[str, dict] = {}
 
 
 def _get_client():
@@ -53,12 +61,15 @@ async def login(body: LoginRequest):
         user = result.user
         if not session or not user:
             raise HTTPException(401, "Authentication failed")
+        meta = getattr(user, "user_metadata", {}) or {}
         return {
             "userId": user.id,
             "email": user.email,
             "accessToken": session.access_token,
             "refreshToken": session.refresh_token,
             "expiresAt": session.expires_at,
+            "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+            "fullName": meta.get("full_name") or meta.get("name") or "",
         }
     except HTTPException:
         raise
@@ -80,7 +91,13 @@ async def signup(body: SignupRequest):
         session = result.session
         if not user:
             raise HTTPException(400, "Signup failed")
-        resp: dict = {"userId": user.id, "email": user.email}
+        meta = getattr(user, "user_metadata", {}) or {}
+        resp: dict = {
+            "userId": user.id,
+            "email": user.email,
+            "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+            "fullName": meta.get("full_name") or meta.get("name") or "",
+        }
         if session:
             resp.update({
                 "accessToken": session.access_token,
@@ -110,6 +127,184 @@ async def google_oauth(body: GoogleOAuthRequest):
         raise HTTPException(500, f"Google OAuth failed: {e}")
 
 
+@router.post("/google/start")
+async def google_oauth_start():
+    """Start Google OAuth for desktop (Tauri) apps.
+
+    Returns an OAuth URL that redirects to the backend callback,
+    plus a state token the frontend uses to poll for completion.
+    """
+    state = secrets.token_urlsafe(32)
+
+    callback_url = f"http://localhost:{settings.port}/api/auth/google/callback?state={state}"
+    try:
+        client = _get_client()
+        result = client.auth.sign_in_with_oauth({
+            "provider": "google",
+            "options": {"redirect_to": callback_url},
+        })
+
+        # Capture the PKCE code_verifier the SDK stored during sign_in_with_oauth
+        storage_key = client.auth._storage_key
+        code_verifier = client.auth._storage.get_item(f"{storage_key}-code-verifier") or ""
+
+        _pending_oauth[state] = {"session": None, "code_verifier": code_verifier}
+        return {"url": result.url, "state": state}
+    except Exception as e:
+        _pending_oauth.pop(state, None)
+        logger.warning("Google OAuth desktop start failed: %s", e)
+        raise HTTPException(500, f"Google OAuth failed: {e}")
+
+
+@router.get("/google/callback", response_class=HTMLResponse)
+async def google_oauth_callback(request: Request):
+    """Handle the Google OAuth callback from Supabase.
+
+    Supabase redirects here after Google auth with an access_token
+    in the URL fragment (implicit) or code in query params (PKCE).
+    """
+    state = request.query_params.get("state", "")
+    code = request.query_params.get("code", "")
+    error = request.query_params.get("error_description") or request.query_params.get("error", "")
+
+    if error:
+        html = f"""<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:60px">
+            <h2 style="color:#c00">Authentication Failed</h2>
+            <p>{error}</p>
+            <p>You can close this tab and try again in the app.</p>
+        </body></html>"""
+        return HTMLResponse(html)
+
+    if code:
+        # Exchange the auth code for a session using Supabase's REST API directly.
+        # We use the code_verifier captured during /google/start.
+        code_verifier = ""
+        if state and state in _pending_oauth:
+            code_verifier = _pending_oauth[state].get("code_verifier", "")
+
+        try:
+            token_url = f"{settings.supabase_url}/auth/v1/token?grant_type=pkce"
+            async with httpx.AsyncClient() as http:
+                resp = await http.post(
+                    token_url,
+                    json={
+                        "auth_code": code,
+                        "code_verifier": code_verifier,
+                    },
+                    headers={
+                        "apikey": settings.supabase_anon_key,
+                        "Content-Type": "application/json",
+                    },
+                )
+
+            if resp.status_code == 200:
+                token_data = resp.json()
+                access_token = token_data.get("access_token", "")
+                refresh_token = token_data.get("refresh_token", "")
+                user_data = token_data.get("user", {})
+                meta = user_data.get("user_metadata", {}) or {}
+
+                session_data = {
+                    "userId": user_data.get("id", ""),
+                    "email": user_data.get("email", ""),
+                    "accessToken": access_token,
+                    "refreshToken": refresh_token,
+                    "expiresAt": token_data.get("expires_at", 0),
+                    "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+                    "fullName": meta.get("full_name") or meta.get("name") or "",
+                }
+                # Store for polling
+                if state and state in _pending_oauth:
+                    _pending_oauth[state]["session"] = session_data
+
+                html = f"""<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:60px">
+                    <h2 style="color:#16a34a">\u2713 Signed in successfully!</h2>
+                    <p>You can close this tab and return to IMAx.</p>
+                    <script>setTimeout(function(){{ window.close(); }}, 2000);</script>
+                </body></html>"""
+                return HTMLResponse(html)
+            else:
+                logger.warning("Token exchange failed: %s %s", resp.status_code, resp.text)
+        except Exception as e:
+            logger.warning("OAuth code exchange failed: %s", e)
+
+    # Fallback: return HTML that extracts tokens from hash fragment (implicit flow)
+    html = f"""<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:60px">
+        <h2>Completing sign-in...</h2>
+        <p id="msg">Processing authentication...</p>
+        <script>
+        (function() {{
+            var hash = window.location.hash.substring(1);
+            var params = new URLSearchParams(hash);
+            var accessToken = params.get('access_token');
+            var refreshToken = params.get('refresh_token');
+            if (accessToken && refreshToken) {{
+                fetch('/api/auth/google/complete', {{
+                    method: 'POST',
+                    headers: {{ 'Content-Type': 'application/json' }},
+                    body: JSON.stringify({{ state: '{state}', access_token: accessToken, refresh_token: refreshToken }})
+                }}).then(function() {{
+                    document.getElementById('msg').innerHTML = '<span style="color:#16a34a">\u2713 Signed in! You can close this tab.</span>';
+                    setTimeout(function() {{ window.close(); }}, 2000);
+                }});
+            }} else {{
+                document.getElementById('msg').innerHTML = '<span style="color:#c00">Authentication failed. Please try again.</span>';
+            }}
+        }})();
+        </script>
+    </body></html>"""
+    return HTMLResponse(html)
+
+
+class OAuthCompleteRequest(BaseModel):
+    state: str
+    access_token: str
+    refresh_token: str
+
+
+@router.post("/google/complete")
+async def google_oauth_complete(body: OAuthCompleteRequest):
+    """Store implicit flow tokens for polling (called from callback HTML)."""
+    if body.state not in _pending_oauth:
+        raise HTTPException(400, "Invalid state token")
+
+    try:
+        # Decode the JWT to get user info
+        import base64
+        payload_b64 = body.access_token.split(".")[1]
+        # Add padding
+        payload_b64 += "=" * (4 - len(payload_b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(payload_b64))
+
+        _pending_oauth[body.state]["session"] = {
+            "userId": payload.get("sub", ""),
+            "email": payload.get("email", ""),
+            "accessToken": body.access_token,
+            "refreshToken": body.refresh_token,
+            "expiresAt": payload.get("exp", 0),
+        }
+        return {"status": "ok"}
+    except Exception as e:
+        logger.warning("OAuth complete failed: %s", e)
+        raise HTTPException(400, f"Failed to process tokens: {e}")
+
+
+@router.get("/google/poll")
+async def google_oauth_poll(state: str):
+    """Poll for OAuth completion. Returns session data when ready."""
+    if state not in _pending_oauth:
+        raise HTTPException(404, "Unknown state token")
+
+    entry = _pending_oauth.get(state, {})
+    session = entry.get("session") if entry else None
+    if session is None:
+        return {"status": "pending"}
+
+    # Clean up and return the session
+    _pending_oauth.pop(state, None)
+    return {"status": "complete", "session": session}
+
+
 @router.post("/refresh")
 async def refresh_token(body: RefreshRequest):
     """Refresh an expired access token."""
@@ -117,12 +312,18 @@ async def refresh_token(body: RefreshRequest):
         client = _get_client()
         result = client.auth.refresh_session(body.refresh_token)
         session = result.session
+        user = result.user
         if not session:
             raise HTTPException(401, "Token refresh failed")
+        meta = (getattr(user, "user_metadata", {}) or {}) if user else {}
         return {
+            "userId": user.id if user else "",
+            "email": getattr(user, "email", "") if user else "",
             "accessToken": session.access_token,
             "refreshToken": session.refresh_token,
             "expiresAt": session.expires_at,
+            "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+            "fullName": meta.get("full_name") or meta.get("name") or "",
         }
     except HTTPException:
         raise

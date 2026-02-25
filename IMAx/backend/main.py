@@ -21,6 +21,7 @@ from config.settings import settings
 from services.database_service import init_db, close_db, get_db
 from services.sync_service import get_sync_service
 from services.supabase_service import get_supabase_from_settings
+from services.logging_service import setup_logging
 from routers import (
     chat_router,
     conversations_router,
@@ -32,10 +33,8 @@ from routers import (
 from routers.auth import router as auth_router
 from routers.sync import router as sync_router
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+# Initialize structured logging (replaces basicConfig)
+setup_logging()
 logger = logging.getLogger(__name__)
 
 
@@ -46,21 +45,19 @@ async def lifespan(app: FastAPI):
     await init_db(settings.sqlite_path)
     logger.info("SQLite database ready.")
 
-    # Check if Supabase sync is configured and enabled
+    # Pre-configure sync service if Supabase credentials are available.
+    # Actual polling starts when a user authenticates (POST /api/sync/start).
     sync_service = get_sync_service()
     db = get_db()
-    if settings.supabase_sync_enabled and settings.supabase_url and settings.supabase_anon_key:
+    if settings.supabase_url and settings.supabase_anon_key:
         try:
             client = get_supabase_from_settings(settings.supabase_url, settings.supabase_anon_key)
             sync_service.configure(client, settings.supabase_sync_interval_sec)
-            db._sync_enabled = True
-            await sync_service.start()
-            logger.info("Supabase sync service started (interval=%ds).", settings.supabase_sync_interval_sec)
+            logger.info("Supabase sync pre-configured — will start when user authenticates.")
         except Exception as e:
-            logger.warning("Failed to start sync service: %s. Running in offline-only mode.", e)
-            db._sync_enabled = False
+            logger.warning("Failed to pre-configure sync service: %s. Running in offline-only mode.", e)
     else:
-        logger.info("Supabase sync not configured — running in offline-only mode.")
+        logger.info("Supabase credentials not set — running in offline-only mode.")
 
     yield
 
@@ -85,6 +82,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=r"^https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -99,6 +97,21 @@ app.include_router(logs_router)
 app.include_router(settings_router)
 app.include_router(auth_router)
 app.include_router(sync_router)
+
+from routers.meetings import router as meetings_router
+app.include_router(meetings_router)
+
+from routers.transcribe import router as transcribe_router
+app.include_router(transcribe_router)
+
+from routers.traces import router as traces_router
+app.include_router(traces_router)
+
+from routers.profile import router as profile_router
+app.include_router(profile_router)
+
+from routers.modes import router as modes_router
+app.include_router(modes_router)
 
 
 @app.get("/")
@@ -130,8 +143,8 @@ async def health():
         },
         "sync": {
             "queue_depth": queue_depth,
-            "last_sync_at": sync.last_sync_at.isoformat() if sync.last_sync_at else None,
-            "enabled": settings.supabase_sync_enabled,
+            "last_sync_at": sync.last_sync_at if sync.last_sync_at else None,
+            "enabled": sync.is_running,
         },
     }
 

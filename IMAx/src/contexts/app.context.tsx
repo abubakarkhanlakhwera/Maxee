@@ -165,6 +165,16 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [selectedAIProvider]);
 
+  // Sync selected STT to localStorage
+  useEffect(() => {
+    if (selectedSttProvider.provider) {
+      safeLocalStorage.setItem(
+        "imax_selected_stt_provider",
+        JSON.stringify(selectedSttProvider)
+      );
+    }
+  }, [selectedSttProvider]);
+
   // Check image support when provider changes
   useEffect(() => {
     const provider = allAiProviders.find(

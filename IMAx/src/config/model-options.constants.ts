@@ -1,0 +1,156 @@
+/**
+ * Model options per AI provider for the Dev Space dropdown.
+ * Pricing data sourced from cloudprice.net (per 1M tokens, USD).
+ */
+
+export interface ModelOption {
+  /** Model ID sent to the API */
+  id: string;
+  /** Display label in the dropdown */
+  label: string;
+  /** Cost per 1M input tokens (USD) */
+  inputPrice: number;
+  /** Cost per 1M output tokens (USD) */
+  outputPrice: number;
+}
+
+export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
+  /* ───────────────────────── OpenAI ───────────────────────── */
+  openai: [
+    // Flagship (GPT-5 family)
+    { id: "gpt-5.2",       label: "openai/gpt-5.2",       inputPrice: 1.75,  outputPrice: 14.00 },
+    { id: "gpt-5.1",       label: "openai/gpt-5.1",       inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "gpt-5",         label: "openai/gpt-5",         inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "gpt-5-mini",    label: "openai/gpt-5-mini",    inputPrice: 0.25,  outputPrice: 2.00  },
+    { id: "gpt-5-nano",    label: "openai/gpt-5-nano",    inputPrice: 0.05,  outputPrice: 0.40  },
+    // GPT-4.1 family
+    { id: "gpt-4.1",       label: "openai/gpt-4.1",       inputPrice: 2.00,  outputPrice: 8.00  },
+    { id: "gpt-4.1-mini",  label: "openai/gpt-4.1-mini",  inputPrice: 0.40,  outputPrice: 1.60  },
+    { id: "gpt-4.1-nano",  label: "openai/gpt-4.1-nano",  inputPrice: 0.10,  outputPrice: 0.40  },
+    // GPT-4o family
+    { id: "gpt-4o",        label: "openai/gpt-4o",        inputPrice: 2.50,  outputPrice: 10.00 },
+    { id: "gpt-4o-mini",   label: "openai/gpt-4o-mini",   inputPrice: 0.15,  outputPrice: 0.60  },
+    // Reasoning models
+    { id: "o3",            label: "openai/o3",            inputPrice: 2.00,  outputPrice: 8.00  },
+    { id: "o3-mini",       label: "openai/o3-mini",       inputPrice: 1.10,  outputPrice: 4.40  },
+    { id: "o4-mini",       label: "openai/o4-mini",       inputPrice: 1.10,  outputPrice: 4.40  },
+    { id: "o1",            label: "openai/o1",            inputPrice: 15.00, outputPrice: 60.00 },
+  ],
+
+  /* ───────────────────── Anthropic ────────────────────── */
+  claude: [
+    { id: "claude-opus-4-6",   label: "anthropic/claude-opus-4-6",   inputPrice: 5.00,  outputPrice: 25.00 },
+    { id: "claude-sonnet-4-6", label: "anthropic/claude-sonnet-4-6", inputPrice: 3.00,  outputPrice: 15.00 },
+    { id: "claude-haiku-4-5",  label: "anthropic/claude-haiku-4-5",  inputPrice: 1.00,  outputPrice: 5.00  },
+  ],
+
+  /* ──────────────────── xAI / Grok ───────────────────── */
+  grok: [
+    { id: "grok-4",           label: "xai/grok-4",           inputPrice: 3.00,  outputPrice: 15.00 },
+    { id: "grok-3",           label: "xai/grok-3",           inputPrice: 3.00,  outputPrice: 15.00 },
+    { id: "grok-3-mini",      label: "xai/grok-3-mini",      inputPrice: 0.30,  outputPrice: 0.50  },
+    { id: "grok-3-fast",      label: "xai/grok-3-fast",      inputPrice: 5.00,  outputPrice: 25.00 },
+    { id: "grok-3-mini-fast", label: "xai/grok-3-mini-fast", inputPrice: 0.60,  outputPrice: 4.00  },
+  ],
+
+  /* ──────────────────── Google Gemini ─────────────────── */
+  gemini: [
+    // Gemini 3 (preview)
+    { id: "gemini-3.1-pro-preview", label: "google/gemini-3.1-pro-preview", inputPrice: 2.00,  outputPrice: 12.00 },
+    { id: "gemini-3-pro-preview",   label: "google/gemini-3-pro-preview",   inputPrice: 2.00,  outputPrice: 12.00 },
+    { id: "gemini-3-flash-preview", label: "google/gemini-3-flash-preview", inputPrice: 0.50,  outputPrice: 3.00  },
+    // Gemini 2.5 (stable)
+    { id: "gemini-2.5-pro",        label: "google/gemini-2.5-pro",         inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "gemini-2.5-flash",      label: "google/gemini-2.5-flash",       inputPrice: 0.30,  outputPrice: 2.50  },
+    { id: "gemini-2.5-flash-lite", label: "google/gemini-2.5-flash-lite",  inputPrice: 0.15,  outputPrice: 0.60  },
+  ],
+
+  /* ──────────────────── Mistral AI ───────────────────── */
+  mistral: [
+    // Frontier generalist
+    { id: "mistral-large-latest",     label: "mistral/mistral-large-latest",     inputPrice: 0.50,  outputPrice: 1.50  },
+    { id: "mistral-medium-latest",    label: "mistral/mistral-medium-latest",    inputPrice: 0.40,  outputPrice: 2.00  },
+    { id: "mistral-small-latest",     label: "mistral/mistral-small-latest",     inputPrice: 0.10,  outputPrice: 0.30  },
+    // Reasoning
+    { id: "magistral-medium-latest",  label: "mistral/magistral-medium-latest",  inputPrice: 2.00,  outputPrice: 5.00  },
+    { id: "magistral-small-latest",   label: "mistral/magistral-small-latest",   inputPrice: 0.50,  outputPrice: 1.50  },
+    // Code
+    { id: "codestral-latest",        label: "mistral/codestral-latest",          inputPrice: 0.30,  outputPrice: 0.90  },
+  ],
+
+  /* ───────────────────── Cohere ──────────────────────── */
+  cohere: [
+    { id: "command-a-03-2025",         label: "cohere/command-a",              inputPrice: 2.50,  outputPrice: 10.00 },
+    { id: "command-a-reasoning-08-2025", label: "cohere/command-a-reasoning", inputPrice: 2.50,  outputPrice: 10.00 },
+    { id: "command-a-vision-07-2025",  label: "cohere/command-a-vision",       inputPrice: 2.50,  outputPrice: 10.00 },
+    { id: "command-r7b-12-2024",       label: "cohere/command-r7b",            inputPrice: 0.0375, outputPrice: 0.15 },
+    { id: "command-r-08-2024",         label: "cohere/command-r",              inputPrice: 0.15,  outputPrice: 0.60  },
+    { id: "command-r-plus-08-2024",    label: "cohere/command-r-plus",         inputPrice: 2.50,  outputPrice: 10.00 },
+  ],
+
+  /* ───────────────────── Groq ────────────────────────── */
+  groq: [
+    // Production
+    { id: "llama-3.3-70b-versatile",   label: "groq/llama-3.3-70b-versatile",   inputPrice: 0.59,   outputPrice: 0.79  },
+    { id: "llama-3.1-8b-instant",      label: "groq/llama-3.1-8b-instant",      inputPrice: 0.05,   outputPrice: 0.08  },
+    { id: "openai/gpt-oss-120b",       label: "groq/gpt-oss-120b",              inputPrice: 0.15,   outputPrice: 0.60  },
+    { id: "openai/gpt-oss-20b",        label: "groq/gpt-oss-20b",               inputPrice: 0.075,  outputPrice: 0.30  },
+    // Preview
+    { id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "groq/llama-4-scout", inputPrice: 0.11, outputPrice: 0.34 },
+    { id: "qwen/qwen3-32b",           label: "groq/qwen3-32b",                  inputPrice: 0.29,   outputPrice: 0.59  },
+    { id: "moonshotai/kimi-k2-instruct-0905", label: "groq/kimi-k2",            inputPrice: 1.00,   outputPrice: 3.00  },
+  ],
+
+  /* ──────────────────── Perplexity ───────────────────── */
+  perplexity: [
+    { id: "sonar",               label: "perplexity/sonar",               inputPrice: 1.00,  outputPrice: 1.00  },
+    { id: "sonar-pro",           label: "perplexity/sonar-pro",           inputPrice: 3.00,  outputPrice: 15.00 },
+    { id: "sonar-reasoning-pro", label: "perplexity/sonar-reasoning-pro", inputPrice: 2.00,  outputPrice: 8.00  },
+    { id: "sonar-deep-research", label: "perplexity/sonar-deep-research", inputPrice: 2.00,  outputPrice: 8.00  },
+  ],
+
+  /* ──────────────────── OpenRouter ───────────────────── */
+  openrouter: [
+    // OpenAI
+    { id: "openai/gpt-5.2",            label: "openai/gpt-5.2",              inputPrice: 1.75,  outputPrice: 14.00 },
+    { id: "openai/gpt-5.1",            label: "openai/gpt-5.1",              inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "openai/gpt-5",              label: "openai/gpt-5",                inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "openai/gpt-5-mini",         label: "openai/gpt-5-mini",           inputPrice: 0.25,  outputPrice: 2.00  },
+    { id: "openai/gpt-5-nano",         label: "openai/gpt-5-nano",           inputPrice: 0.05,  outputPrice: 0.40  },
+    { id: "openai/gpt-4o",             label: "openai/gpt-4o",               inputPrice: 2.50,  outputPrice: 10.00 },
+    { id: "openai/gpt-4.1",            label: "openai/gpt-4.1",              inputPrice: 2.00,  outputPrice: 8.00  },
+    { id: "openai/gpt-4.1-mini",       label: "openai/gpt-4.1-mini",         inputPrice: 0.40,  outputPrice: 1.60  },
+    { id: "openai/o3",                 label: "openai/o3",                    inputPrice: 2.00,  outputPrice: 8.00  },
+    { id: "openai/o4-mini",            label: "openai/o4-mini",               inputPrice: 1.10,  outputPrice: 4.40  },
+    // Anthropic
+    { id: "anthropic/claude-opus-4-6",   label: "anthropic/claude-opus-4-6",   inputPrice: 5.00,  outputPrice: 25.00 },
+    { id: "anthropic/claude-sonnet-4-6", label: "anthropic/claude-sonnet-4-6", inputPrice: 3.00,  outputPrice: 15.00 },
+    { id: "anthropic/claude-haiku-4-5",  label: "anthropic/claude-haiku-4-5",  inputPrice: 1.00,  outputPrice: 5.00  },
+    // Google
+    { id: "google/gemini-2.5-pro",       label: "google/gemini-2.5-pro",      inputPrice: 1.25,  outputPrice: 10.00 },
+    { id: "google/gemini-2.5-flash",     label: "google/gemini-2.5-flash",    inputPrice: 0.30,  outputPrice: 2.50  },
+    // Mistral
+    { id: "mistralai/mistral-large-latest", label: "mistral/mistral-large-latest", inputPrice: 0.50, outputPrice: 1.50 },
+    // DeepSeek
+    { id: "deepseek/deepseek-r1",       label: "deepseek/deepseek-r1",        inputPrice: 0.55,  outputPrice: 2.19  },
+    { id: "deepseek/deepseek-chat",     label: "deepseek/deepseek-chat",      inputPrice: 0.14,  outputPrice: 0.28  },
+  ],
+
+  /* ───────────────────── Ollama (local) ─────────────── */
+  ollama: [
+    { id: "llama3.3",     label: "llama3.3 (70B)",     inputPrice: 0, outputPrice: 0 },
+    { id: "llama3.1",     label: "llama3.1 (8B)",      inputPrice: 0, outputPrice: 0 },
+    { id: "mistral",      label: "mistral (7B)",       inputPrice: 0, outputPrice: 0 },
+    { id: "mixtral",      label: "mixtral (8x7B)",     inputPrice: 0, outputPrice: 0 },
+    { id: "codellama",    label: "codellama",          inputPrice: 0, outputPrice: 0 },
+    { id: "qwen3",        label: "qwen3",              inputPrice: 0, outputPrice: 0 },
+    { id: "gemma3",       label: "gemma3",             inputPrice: 0, outputPrice: 0 },
+    { id: "deepseek-r1",  label: "deepseek-r1",        inputPrice: 0, outputPrice: 0 },
+    { id: "phi4",         label: "phi4",               inputPrice: 0, outputPrice: 0 },
+  ],
+};
+
+/** Get model options for a given provider ID */
+export function getModelsForProvider(providerId: string): ModelOption[] {
+  return PROVIDER_MODELS[providerId] ?? [];
+}

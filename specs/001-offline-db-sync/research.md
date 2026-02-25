@@ -178,3 +178,202 @@ class DatabaseService:
         # 3. Return result
         ...
 ```
+
+## R9: FastAPI JWT Auth Middleware for Backend Routes
+
+**Decision**: Add a `get_current_user` dependency using FastAPI's `OAuth2PasswordBearer` + Supabase JWT verification. All data routes (conversations, messages, system prompts, providers, logs, settings, sync) inject this dependency via `Depends(get_current_user)`. Auth routes (`/api/auth/*`) remain unprotected.
+
+**Rationale**:
+- FR-018/FR-023 mandate auth gating — currently no backend route validates JWT tokens.
+- FastAPI's `Depends()` pattern is the canonical approach (from FastAPI docs: `OAuth2PasswordBearer` extracts token from `Authorization: Bearer <token>` header).
+- Supabase JWT verification uses the project's JWT secret (available in Supabase dashboard) or the Supabase Python SDK's `client.auth.get_user(token)` method.
+- The dependency returns a `dict` with `user_id`, `email` — routers pass `user_id` to `DatabaseService` for scoped queries.
+- Offline fallback: When Supabase is unreachable, the backend accepts tokens that were previously validated (cached user context). The token's `sub` claim contains the Supabase UID.
+
+**Alternatives considered**:
+- Manual header extraction in each router — too repetitive, violates DRY.
+- Middleware (Starlette `BaseHTTPMiddleware`) — less granular, can't exclude auth routes easily.
+- `Security()` with scopes — over-engineered for IMAx's flat permission model (Constitution VII).
+
+**Implementation pattern** (from Context7 + FastAPI docs):
+```python
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+import jwt
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
+
+async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
+    try:
+        # Option A: Verify JWT locally using Supabase JWT secret
+        payload = jwt.decode(token, settings.supabase_jwt_secret, algorithms=["HS256"],
+                             audience="authenticated")
+        return {"user_id": payload["sub"], "email": payload.get("email", "")}
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+# Usage in router:
+@router.get("/api/conversations")
+async def list_conversations(user: dict = Depends(get_current_user)):
+    return await db.get_conversations(user_id=user["user_id"])
+```
+
+**New env var needed**: `SUPABASE_JWT_SECRET` — obtained from Supabase Dashboard → Settings → API → JWT Secret. This avoids network calls to Supabase for every request (offline-compatible).
+
+## R10: "Session" → "Overlay" Terminology Rename
+
+**Decision**: Rename all references to "session" (when meaning the floating chat window) to "overlay" across the entire codebase. "Session" is reserved exclusively for auth state.
+
+**Rationale**:
+- Spec Clarification Q9 explicitly mandates this rename.
+- Ambiguity between auth sessions and the floating window caused confusion in FR-023.
+- 22+ occurrences identified across Rust, JSON, TypeScript, and React files.
+
+**Rename audit** (from codebase scan):
+
+| File | Current | New |
+|------|---------|-----|
+| `lib.rs` | `open_session`, `close_session`, `create_session_window`, `show_session_window` | `open_overlay`, `close_overlay`, `create_overlay_window`, `show_overlay_window` |
+| `lib.rs` | window label `"session"` | `"overlay"` |
+| `lib.rs` | URL path `"/session"` | `"/overlay"` |
+| `tauri.conf.json` | (no session window — created dynamically) | N/A |
+| `capabilities/default.json` | `"session"` in window labels | `"overlay"` |
+| `routes/index.tsx` | `path: "/session"` | `path: "/overlay"` |
+| `App.tsx` or overlay component | Any "session" references | "overlay" |
+| `Sidebar.tsx` | "Start Session" button text | "Start Overlay" |
+| `pages/dashboard/index.tsx` | "Start Session" button | "Start Overlay" |
+| Frontend hooks | `useWindow` — `open_session`/`close_session` invoke calls | `open_overlay`/`close_overlay` |
+
+**Risk**: Breaking change for any external references to the `/session` URL or `open_session` command. Since IMAx has no external consumers (desktop app, no public API), risk is zero.
+
+## R11: Structured JSON File Logging
+
+**Decision**: Use Python's stdlib `logging` module with `logging.handlers.RotatingFileHandler` and a custom JSON formatter. Log files are written to the application data directory (same directory as `imax.db`). Configuration: 10 MB max per file, 5 file retention.
+
+**Rationale**:
+- FR-024 requires structured JSON logs with level, ISO-8601 timestamp, module, and message.
+- Python's `logging` module is battle-tested and has built-in `RotatingFileHandler`.
+- JSON format enables structured querying (e.g., `jq`) for debugging.
+- No external dependency needed — just a custom `Formatter` subclass.
+
+**Alternatives considered**:
+- `structlog` — adds a dependency for minimal gain (Constitution VII).
+- `loguru` — popular but adds a dependency; stdlib is sufficient.
+- Console-only logging — doesn't persist for post-mortem debugging.
+- ELK/Loki stack — massively over-engineered for a desktop app.
+
+**Implementation pattern**:
+```python
+import logging
+import logging.handlers
+import json
+from datetime import datetime, timezone
+
+class JSONFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        log_entry = {
+            "level": record.levelname,
+            "timestamp": datetime.fromtimestamp(record.created, tz=timezone.utc).isoformat(),
+            "module": record.module,
+            "message": record.getMessage(),
+        }
+        if record.exc_info and record.exc_info[0]:
+            log_entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(log_entry)
+
+def setup_logging(log_dir: str, level: int = logging.INFO):
+    log_path = os.path.join(log_dir, "imax.log")
+    handler = logging.handlers.RotatingFileHandler(
+        log_path, maxBytes=10 * 1024 * 1024, backupCount=5
+    )
+    handler.setFormatter(JSONFormatter())
+    
+    root = logging.getLogger()
+    root.setLevel(level)
+    root.addHandler(handler)
+```
+
+**Log file location**: Same directory as `settings.sqlite_path` parent, or a dedicated `logs/` subdirectory.
+
+## R12: Provider Verification Inline UI
+
+**Decision**: After the user clicks "Verify" on a provider's API key, display a persistent inline status indicator next to the key field. Green checkmark + latency (ms) on success, red error icon + message on failure. No modal or separate page.
+
+**Rationale**:
+- FR-022 specifies inline status, not modal/toast.
+- The `verifyProvider` API endpoint already exists in `api.ts` — it calls `POST /api/providers/verify` and returns `{ success, latency_ms, error }`.
+- Pluely has no provider verification UI — this is an IMAx addition.
+- The inline pattern keeps the settings page clean and provides immediate feedback.
+
+**Alternatives considered**:
+- Toast notification — disappears, user can't see persistent status.
+- Separate verification page — over-engineered, breaks flow.
+- Modal dialog — interrupts workflow unnecessarily.
+
+**UI component design**:
+```tsx
+// Inline status indicator next to API key field
+{verificationStatus === 'success' && (
+  <span className="flex items-center gap-1 text-green-500 text-sm">
+    <CheckCircle2 className="h-4 w-4" />
+    Verified ({latencyMs}ms)
+  </span>
+)}
+{verificationStatus === 'error' && (
+  <span className="flex items-center gap-1 text-red-500 text-sm">
+    <XCircle className="h-4 w-4" />
+    {errorMessage}
+  </span>
+)}
+```
+
+**Backend endpoint** (already exists): `POST /api/providers/verify` — sends a minimal test request to the provider and returns success/failure with latency.
+
+## R13: Overlay State Persistence
+
+**Decision**: The overlay window preserves its active conversation when hidden via `close_overlay`. When the user reopens the overlay, the same conversation is restored with full message history and scroll position. State is maintained in React context (in-memory), not persisted to localStorage or SQLite.
+
+**Rationale**:
+- FR-021 requires overlay state persistence across hide/show cycles.
+- Pluely uses the same pattern: `on_window_event` intercepts close → calls `.hide()` instead of destroying. The React component tree is preserved in memory.
+- Since the Tauri window is hidden (not destroyed), React state survives naturally — no explicit persistence needed.
+- If the app is fully quit and restarted, the overlay starts fresh (no conversation). This is acceptable per FR-021 ("across open/close cycles" ≠ "across app restarts").
+
+**Alternatives considered**:
+- Persist overlay conversation ID to localStorage + restore on mount — adds complexity for minimal benefit. The hide/show pattern naturally preserves state.
+- Persist to SQLite — over-engineered, the overlay is ephemeral UI state.
+
+**Implementation**:
+1. The Tauri `CloseRequested` event handler already calls `.hide()` instead of destroying (implemented in `lib.rs`).
+2. The React component tree in the overlay window survives hide/show because the WebView is not destroyed.
+3. Scroll position is preserved by the browser's scroll state (WebView retains DOM).
+4. **Only fix needed**: Ensure the `/overlay` route (currently `/session`) has the same `RequireAuth` guard as dashboard routes, so the auth context is available.
+
+## R14: Local Auth Fallback / Cached Session
+
+**Decision**: After successful Supabase Auth login, the frontend caches the full session (access token, refresh token, user ID, email, expiry) in `localStorage` under key `imax_auth_session`. When Supabase is unreachable on app launch, the cached session is used to identify the user and grant access. The backend validates tokens locally using the Supabase JWT secret (no network call needed).
+
+**Rationale**:
+- FR-025 mandates local auth fallback for offline operation after initial sign-in.
+- The `auth.context.tsx` already persists sessions to `localStorage` and restores on mount — this pattern is 90% implemented.
+- The backend needs to validate JWTs locally (using `SUPABASE_JWT_SECRET`) rather than calling Supabase's `auth.get_user()` (which requires network).
+- Token expiry: Supabase JWTs default to 1 hour. When expired + offline, the app should still grant access using the cached user identity (token `sub` claim). The backend can accept expired tokens in offline mode with a grace period, or the frontend can pass user context as a header.
+
+**Alternatives considered**:
+- Refresh token rotation on interval — adds complexity; the current "refresh on page load" approach in `auth.context.tsx` is sufficient.
+- Store session in SQLite via backend — adds a round-trip; localStorage is simpler and faster.
+- Encrypted session storage (Tauri keychain plugin) — more secure but adds Tauri dependency for auth; localStorage suffices for v1.
+
+**Implementation flow**:
+1. **Login success** → `auth.context.tsx` persists `{ userId, email, accessToken, refreshToken, expiresAt }` to `localStorage`
+2. **App launch** → Read from `localStorage`. If `expiresAt < now`, attempt silent refresh via `/api/auth/refresh`. If refresh fails (offline), use cached identity anyway.
+3. **API calls** → `api.ts` reads `accessToken` from `localStorage` and sets `Authorization: Bearer <token>` header on all requests.
+4. **Backend validation** → `get_current_user()` validates JWT locally (R9). If token is expired but `SUPABASE_JWT_SECRET` verification passes, accept with warning log. If Supabase is reachable, attempt silent refresh server-side.
+5. **Logout** → Clear `localStorage`, redirect to `/auth`.
+
+**Frontend changes needed**:
+- `api.ts`: Add `Authorization` header to `ApiClient` (read from `localStorage`)
+- `auth.context.tsx`: Already implemented — just needs the "accept expired token offline" logic
+- `routes/index.tsx`: Add `RequireAuth` to `/overlay` route

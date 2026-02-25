@@ -31,13 +31,20 @@ def get_supabase() -> Client:
 
 
 def get_supabase_for_user(access_token: str) -> Client:
-    """Get Supabase client authenticated as a specific user via access token."""
+    """Get Supabase client authenticated as a specific user via access token.
+    Sets both the gotrue session and the PostgREST auth header so RLS policies activate."""
     url = settings.supabase_url
     key = settings.supabase_anon_key
     if not url or not key:
         raise RuntimeError("Supabase not configured")
     client = create_client(url, key)
-    client.auth.set_session(access_token, "")
+    # Set gotrue session for auth state
+    try:
+        client.auth.set_session(access_token, "")
+    except Exception as e:
+        logger.debug("set_session fallback: %s", e)
+    # Explicitly set auth token on PostgREST client for RLS enforcement
+    client.postgrest.auth(access_token)
     return client
 
 

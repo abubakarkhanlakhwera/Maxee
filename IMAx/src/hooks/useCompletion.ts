@@ -5,9 +5,11 @@ import { generateId } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
+import { useApiKeys } from "./useApiKeys";
 
 export const useCompletion = () => {
   const { systemPrompt, selectedAIProvider } = useApp();
+  const { getApiKey } = useApiKeys();
 
   const [input, setInput] = useState("");
   const [response, setResponse] = useState("");
@@ -86,8 +88,8 @@ export const useCompletion = () => {
       // Get provider config
       const providerKey = selectedAIProvider.provider || "openai";
       const variables = selectedAIProvider.variables || {};
-      const model = variables.MODEL || "gpt-4o";
-      const apiKey = variables.API_KEY || "";
+      const model = variables.model || "gpt-4o";
+      const apiKey = getApiKey(providerKey) || variables.api_key || "";
 
       // Get response settings
       const responseSettings = getResponseSettings();

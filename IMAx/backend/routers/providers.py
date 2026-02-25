@@ -1,7 +1,7 @@
 """Provider configuration and API key management router — SQLite-first."""
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from models.provider import (
     ProviderConfigCreate,
@@ -13,6 +13,8 @@ from models.provider import (
 from services.database_service import get_db
 from services.encryption import encrypt_api_key, decrypt_api_key
 from services.cost_tracker import get_supported_providers
+from services.auth_middleware import get_current_user
+from services.ai_service import normalize_provider
 
 logger = logging.getLogger(__name__)
 
@@ -26,10 +28,10 @@ async def list_supported_providers():
 
 
 @router.get("/configs")
-async def list_provider_configs():
+async def list_provider_configs(user: dict = Depends(get_current_user)):
     """List user's provider configurations."""
     db = get_db()
-    configs = await db.list_provider_configs()
+    configs = await db.list_provider_configs(user_id=user["user_id"])
 
     # Don't expose encrypted keys, just indicate if one is set
     sanitized = []
@@ -42,10 +44,11 @@ async def list_provider_configs():
 
 
 @router.post("/configs")
-async def create_provider_config(body: ProviderConfigCreate):
+async def create_provider_config(body: ProviderConfigCreate, user: dict = Depends(get_current_user)):
     """Create a provider configuration."""
     db = get_db()
     data = body.model_dump(exclude={"api_key"})
+    data["user_id"] = user["user_id"]
 
     if body.api_key:
         data["api_key_encrypted"] = encrypt_api_key(body.api_key)
@@ -57,7 +60,7 @@ async def create_provider_config(body: ProviderConfigCreate):
 
 
 @router.patch("/configs/{config_id}")
-async def update_provider_config(config_id: str, body: ProviderConfigUpdate):
+async def update_provider_config(config_id: str, body: ProviderConfigUpdate, user: dict = Depends(get_current_user)):
     """Update a provider configuration."""
     db = get_db()
     data = body.model_dump(exclude_none=True, exclude={"api_key"})
@@ -68,7 +71,7 @@ async def update_provider_config(config_id: str, body: ProviderConfigUpdate):
     if not data:
         raise HTTPException(400, "No fields to update")
 
-    cfg = await db.update_provider_config(config_id, data)
+    cfg = await db.update_provider_config(config_id, data, user_id=user["user_id"])
     if not cfg:
         raise HTTPException(404, "Provider config not found")
     cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
@@ -77,10 +80,10 @@ async def update_provider_config(config_id: str, body: ProviderConfigUpdate):
 
 
 @router.delete("/configs/{config_id}")
-async def delete_provider_config(config_id: str):
+async def delete_provider_config(config_id: str, user: dict = Depends(get_current_user)):
     """Delete a provider configuration."""
     db = get_db()
-    deleted = await db.delete_provider_config(config_id)
+    deleted = await db.delete_provider_config(config_id, user_id=user["user_id"])
     if not deleted:
         raise HTTPException(404, "Provider config not found")
     return {"deleted": True}
@@ -90,10 +93,10 @@ async def delete_provider_config(config_id: str):
 
 
 @router.get("/keys")
-async def list_api_keys():
+async def list_api_keys(user: dict = Depends(get_current_user)):
     """List API keys in the key pool (masked)."""
     db = get_db()
-    raw_keys = await db.list_api_keys()
+    raw_keys = await db.list_api_keys(user_id=user["user_id"])
 
     keys = []
     for key in raw_keys:
@@ -113,13 +116,14 @@ async def list_api_keys():
 
 
 @router.post("/keys")
-async def add_api_key(body: ApiKeyPoolCreate):
+async def add_api_key(body: ApiKeyPoolCreate, user: dict = Depends(get_current_user)):
     """Add an API key to the rotation pool."""
     db = get_db()
     data = {
         "provider_key": body.provider_key,
         "api_key_encrypted": encrypt_api_key(body.api_key),
         "label": body.label,
+        "user_id": user["user_id"],
     }
     key = await db.create_api_key(data)
     key.pop("api_key_encrypted", None)
@@ -128,27 +132,27 @@ async def add_api_key(body: ApiKeyPoolCreate):
 
 
 @router.delete("/keys/{key_id}")
-async def delete_api_key(key_id: str):
+async def delete_api_key(key_id: str, user: dict = Depends(get_current_user)):
     """Remove an API key from the pool."""
     db = get_db()
-    deleted = await db.delete_api_key(key_id)
+    deleted = await db.delete_api_key(key_id, user_id=user["user_id"])
     if not deleted:
         raise HTTPException(404, "API key not found")
     return {"deleted": True}
 
 
 @router.post("/keys/{key_id}/toggle")
-async def toggle_api_key(key_id: str):
+async def toggle_api_key(key_id: str, user: dict = Depends(get_current_user)):
     """Enable/disable an API key."""
     db = get_db()
     # Get current state
-    keys = await db.list_api_keys()
+    keys = await db.list_api_keys(user_id=user["user_id"])
     current = next((k for k in keys if k["id"] == key_id), None)
     if not current:
         raise HTTPException(404, "API key not found")
 
     new_status = not bool(current["is_active"])
-    await db.update_api_key(key_id, {"is_active": new_status})
+    await db.update_api_key(key_id, {"is_active": new_status}, user_id=user["user_id"])
     return {"is_active": new_status}
 
 
@@ -158,18 +162,33 @@ async def toggle_api_key(key_id: str):
 class VerifyProviderRequest(BaseModel):
     provider_key: str
     api_key: str
-    model: str
+    model: str = ""
+
+
+# Default lightweight model per provider — used when model field is empty
+DEFAULT_VERIFY_MODELS = {
+    "openai": "gpt-4.1-mini",
+    "anthropic": "claude-haiku-4-5-20250415",
+    "google": "gemini-2.5-flash",
+    "groq": "llama-3.1-70b-versatile",
+    "mistral": "mistral-large-latest",
+    "cohere": "command-r",
+    "perplexity": "sonar",
+    "openrouter": "openai/gpt-4.1-mini",
+    "xai": "grok-3-mini",
+    "ollama": "llama3",
+}
 
 
 @router.post("/verify")
-async def verify_provider(body: VerifyProviderRequest):
+async def verify_provider(body: VerifyProviderRequest, user: dict = Depends(get_current_user)):
     """Send a tiny test request to check API key + model validity."""
     import time
     import httpx
 
-    provider = body.provider_key.lower()
+    provider = normalize_provider(body.provider_key.lower())
     api_key = body.api_key
-    model = body.model
+    model = body.model.strip() or DEFAULT_VERIFY_MODELS.get(provider, "")
 
     # Map provider → base URL + standard chat completions path
     PROVIDER_URLS = {
@@ -181,6 +200,7 @@ async def verify_provider(body: VerifyProviderRequest):
         "cohere": "https://api.cohere.com/v2/chat",
         "perplexity": "https://api.perplexity.ai/chat/completions",
         "openrouter": "https://openrouter.ai/api/v1/chat/completions",
+        "xai": "https://api.x.ai/v1/chat/completions",
         "ollama": "http://localhost:11434/api/chat",
     }
 
@@ -229,8 +249,22 @@ async def verify_provider(body: VerifyProviderRequest):
                     url,
                     json={"model": model, "messages": [{"role": "user", "content": "Hi"}], "stream": False},
                 )
+            elif provider == "openai":
+                # OpenAI gpt-4.1+ uses max_completion_tokens
+                resp = await client.post(
+                    url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "content-type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "max_completion_tokens": 5,
+                        "messages": [{"role": "user", "content": "Hi"}],
+                    },
+                )
             else:
-                # OpenAI-compatible format (openai, groq, mistral, perplexity, openrouter)
+                # OpenAI-compatible format (groq, mistral, perplexity, openrouter, xai)
                 resp = await client.post(
                     url,
                     headers={

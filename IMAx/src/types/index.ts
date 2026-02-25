@@ -7,3 +7,14 @@ export type { AIProvider, ProviderModel, ProviderConfig, SelectedProvider } from
 export type { ShortcutAction, ShortcutBinding, ShortcutsConfig, ShortcutConflict } from "./shortcuts";
 export type { UseCompletionReturn } from "./completion.hook";
 export type { UseSettingsReturn } from "./settings.hook";
+export type {
+  WindowLabel,
+  Mode,
+  QuickAction,
+  ShortcutBinding as ModeShortcutBinding,
+  ShortcutBindings,
+  ResponseSettings,
+  ShortcutActionPayload,
+  MonitorInfo,
+  CaptureSelectionPayload,
+} from "./modes";
