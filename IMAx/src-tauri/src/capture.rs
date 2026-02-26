@@ -21,13 +21,75 @@ impl Default for CaptureState {
 }
 
 /// Monitor info returned to the frontend after capture initiation.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct MonitorInfo {
     pub label: String,
+    pub name: String,
     pub x: i32,
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    pub is_primary: bool,
+}
+
+/// Lists all available monitors without capturing them.
+#[tauri::command]
+pub fn list_monitors() -> Result<Vec<MonitorInfo>, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("Failed to enumerate monitors: {}", e))?;
+
+    let mut result = Vec::new();
+    for (i, monitor) in monitors.iter().enumerate() {
+        result.push(MonitorInfo {
+            label: format!("monitor-{}", i),
+            name: if monitor.name().is_empty() {
+                format!("Display {}", i + 1)
+            } else {
+                monitor.name().to_string()
+            },
+            x: monitor.x(),
+            y: monitor.y(),
+            width: monitor.width(),
+            height: monitor.height(),
+            is_primary: monitor.is_primary(),
+        });
+    }
+    Ok(result)
+}
+
+/// Captures a full monitor screenshot (stealth — no overlay window) and returns base64-encoded PNG.
+/// The monitor is identified by its index (0-based).
+#[tauri::command]
+pub async fn capture_monitor_screenshot(monitor_index: u32) -> Result<String, String> {
+    let monitors = xcap::Monitor::all().map_err(|e| format!("Failed to enumerate monitors: {}", e))?;
+    let monitor = monitors
+        .get(monitor_index as usize)
+        .ok_or_else(|| format!("Monitor index {} out of range (found {})", monitor_index, monitors.len()))?;
+
+    let img = monitor
+        .capture_image()
+        .map_err(|e| format!("Failed to capture monitor {}: {}", monitor_index, e))?;
+
+    let dynamic_img = DynamicImage::ImageRgba8(img);
+
+    // Resize to max 1920px on longest side for network efficiency
+    let (w, h) = (dynamic_img.width(), dynamic_img.height());
+    let max_dim = 1920u32;
+    let resized = if w > max_dim || h > max_dim {
+        let scale = max_dim as f64 / w.max(h) as f64;
+        let nw = (w as f64 * scale).round() as u32;
+        let nh = (h as f64 * scale).round() as u32;
+        dynamic_img.resize(nw, nh, image::imageops::FilterType::Lanczos3)
+    } else {
+        dynamic_img
+    };
+
+    let mut buf = Cursor::new(Vec::new());
+    resized
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .map_err(|e| format!("Failed to encode PNG: {}", e))?;
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
+    Ok(b64)
 }
 
 /// Initiates multi-monitor screen capture by creating transparent overlay windows.
@@ -82,10 +144,16 @@ pub async fn start_screen_capture(
 
         monitor_infos.push(MonitorInfo {
             label,
+            name: if monitor.name().is_empty() {
+                format!("Display {}", i + 1)
+            } else {
+                monitor.name().to_string()
+            },
             x,
             y,
             width,
             height,
+            is_primary: monitor.is_primary(),
         });
     }
 

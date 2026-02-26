@@ -46,8 +46,9 @@ export interface SyncTriggerResult {
   pushed: number;
   pulled: number;
   conflicts: number;
+  reconciled_deletes: number;
   errors: string[];
-  durationMs: number;
+  duration_ms: number;
 }
 
 /** Health check response from backend */

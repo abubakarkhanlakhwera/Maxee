@@ -22,6 +22,10 @@
     "core:window:allow-current-monitor",
     "core:window:allow-outer-position",
     "core:window:allow-primary-monitor",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-is-maximized",
+    "core:window:allow-minimize",
     "global-shortcut:default"
   ]
 }

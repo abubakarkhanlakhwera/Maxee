@@ -34,6 +34,7 @@ class FeedbackRequest(BaseModel):
 @router.get("")
 async def list_traces(
     conversation_id: Optional[str] = None,
+    session_id: Optional[str] = None,
     status: Optional[str] = None,
     name: Optional[str] = None,
     from_date: Optional[str] = None,
@@ -47,6 +48,7 @@ async def list_traces(
     traces = await db.list_traces(
         user_id=user["user_id"],
         conversation_id=conversation_id,
+        session_id=session_id,
         status=status,
         name=name,
         from_date=from_date,

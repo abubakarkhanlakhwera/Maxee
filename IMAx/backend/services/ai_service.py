@@ -1,5 +1,9 @@
 """AI completion service — LangChain-based multi-provider streaming."""
 
+import base64
+import csv
+import io
+import json
 import logging
 import time
 from typing import AsyncGenerator, Optional
@@ -147,6 +151,147 @@ def _create_chat_model(
     )
 
 
+# ── Document text extraction ────────────────────────────────────────────
+
+# Max characters to extract from a single document (prevent token explosion)
+_MAX_EXTRACT_CHARS = 100_000
+
+
+def _extract_file_text(name: str, mime: str, b64_data: str) -> str:
+    """
+    Best-effort text extraction from base64-encoded files.
+    Returns extracted text (truncated to _MAX_EXTRACT_CHARS) or a placeholder.
+    """
+    try:
+        raw = base64.b64decode(b64_data)
+    except Exception:
+        return f"[Could not decode file: {name}]"
+
+    # ── Plain-text family ────────────────────────────────────────
+    text_mimes = (
+        "text/", "application/json", "application/xml",
+        "application/javascript", "application/x-yaml",
+    )
+    if any(mime.startswith(t) for t in text_mimes):
+        try:
+            text = raw.decode("utf-8", errors="replace")
+            # Pretty-print JSON for readability
+            if mime == "application/json":
+                try:
+                    text = json.dumps(json.loads(text), indent=2, ensure_ascii=False)
+                except (json.JSONDecodeError, TypeError):
+                    pass
+            return text[:_MAX_EXTRACT_CHARS]
+        except Exception:
+            return f"[Could not read text file: {name}]"
+
+    # ── CSV ──────────────────────────────────────────────────────
+    if mime == "text/csv":
+        try:
+            text = raw.decode("utf-8", errors="replace")
+            reader = csv.reader(io.StringIO(text))
+            rows = [", ".join(row) for row in reader]
+            return "\n".join(rows)[:_MAX_EXTRACT_CHARS]
+        except Exception:
+            return f"[Could not parse CSV: {name}]"
+
+    # ── PDF  (PyMuPDF / fitz — fast C-based) ─────────────────────
+    if mime == "application/pdf":
+        try:
+            import fitz  # PyMuPDF
+            doc = fitz.open(stream=raw, filetype="pdf")
+            pages = []
+            for page in doc:
+                pages.append(page.get_text())
+            text = "\n\n".join(pages)
+            return text[:_MAX_EXTRACT_CHARS] if text.strip() else f"[PDF has no extractable text: {name}]"
+        except ImportError:
+            return f"[PDF support requires PyMuPDF — install with: pip install pymupdf. File: {name}]"
+        except Exception as e:
+            return f"[Could not extract PDF text: {name} — {e}]"
+
+    # ── Word (.docx) ─────────────────────────────────────────────
+    docx_mimes = (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/msword",
+    )
+    if mime in docx_mimes:
+        try:
+            import docx  # python-docx
+            doc = docx.Document(io.BytesIO(raw))
+            text = "\n\n".join(p.text for p in doc.paragraphs if p.text.strip())
+            return text[:_MAX_EXTRACT_CHARS] if text.strip() else f"[Word document has no text: {name}]"
+        except ImportError:
+            return f"[Word support requires python-docx — install with: pip install python-docx. File: {name}]"
+        except Exception as e:
+            return f"[Could not extract Word text: {name} — {e}]"
+
+    # ── PowerPoint (.pptx) ───────────────────────────────────────
+    pptx_mimes = (
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "application/vnd.ms-powerpoint",
+    )
+    if mime in pptx_mimes:
+        try:
+            from pptx import Presentation
+            prs = Presentation(io.BytesIO(raw))
+            slides = []
+            for i, slide in enumerate(prs.slides, 1):
+                texts = []
+                for shape in slide.shapes:
+                    if shape.has_text_frame:
+                        for paragraph in shape.text_frame.paragraphs:
+                            t = paragraph.text.strip()
+                            if t:
+                                texts.append(t)
+                if texts:
+                    slides.append(f"[Slide {i}]\n" + "\n".join(texts))
+            text = "\n\n".join(slides)
+            return text[:_MAX_EXTRACT_CHARS] if text.strip() else f"[PowerPoint has no text: {name}]"
+        except ImportError:
+            return f"[PowerPoint support requires python-pptx — install with: pip install python-pptx. File: {name}]"
+        except Exception as e:
+            return f"[Could not extract PowerPoint text: {name} — {e}]"
+
+    # ── Excel (.xlsx) ────────────────────────────────────────────
+    xlsx_mimes = (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/vnd.ms-excel",
+    )
+    if mime in xlsx_mimes:
+        try:
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
+            sheets = []
+            for ws in wb.worksheets:
+                rows = []
+                for row in ws.iter_rows(values_only=True):
+                    cells = [str(c) if c is not None else "" for c in row]
+                    rows.append(", ".join(cells))
+                if rows:
+                    sheets.append(f"[Sheet: {ws.title}]\n" + "\n".join(rows))
+            text = "\n\n".join(sheets)
+            return text[:_MAX_EXTRACT_CHARS] if text.strip() else f"[Excel has no data: {name}]"
+        except ImportError:
+            return f"[Excel support requires openpyxl — install with: pip install openpyxl. File: {name}]"
+        except Exception as e:
+            return f"[Could not extract Excel data: {name} — {e}]"
+
+    # ── RTF ──────────────────────────────────────────────────────
+    if mime == "application/rtf":
+        try:
+            from striprtf.striprtf import rtf_to_text
+            text = rtf_to_text(raw.decode("utf-8", errors="replace"))
+            return text[:_MAX_EXTRACT_CHARS]
+        except ImportError:
+            return f"[RTF support requires striprtf — install with: pip install striprtf. File: {name}]"
+        except Exception as e:
+            return f"[Could not extract RTF text: {name} — {e}]"
+
+    # ── Fallback ─────────────────────────────────────────────────
+    return f"[Unsupported file type ({mime}): {name}]"
+
+
 # ── Message conversion ──────────────────────────────────────────────────
 
 def _build_langchain_messages(
@@ -166,16 +311,30 @@ def _build_langchain_messages(
 
         if role == "user":
             if files:
-                # Multi-modal: text + images
+                # Multi-modal: text + images, or text + document extracts
                 content_parts: list = [{"type": "text", "text": content}]
                 for f in files:
-                    if f.get("type", "").startswith("image/"):
+                    ftype = f.get("type", "")
+                    fdata = f.get("data") or f.get("base64", "")
+                    fname = f.get("name", "file")
+
+                    if ftype.startswith("image/"):
+                        data_url = f"data:{ftype};base64,{fdata}"
                         content_parts.append({
                             "type": "image_url",
                             "image_url": {
-                                "url": f"data:{f['type']};base64,{f['data']}"
+                                "url": data_url,
+                                "detail": "auto",
                             },
                         })
+                    else:
+                        # Non-image file: decode and extract text content
+                        text_content = _extract_file_text(fname, ftype, fdata)
+                        if text_content:
+                            content_parts.append({
+                                "type": "text",
+                                "text": f"\n\n--- Attached file: {fname} ---\n{text_content}\n--- End of {fname} ---",
+                            })
                 lc_messages.append(HumanMessage(content=content_parts))
             else:
                 lc_messages.append(HumanMessage(content=content))

@@ -18,3 +18,4 @@ export { useModes } from "./useModes";
 export { useMeetingDetection } from "./useMeetingDetection";
 export { useSystemAudio } from "./useSystemAudio";
 export { useShortcuts, SHORTCUT_ACTION_LABELS } from "./useShortcuts";
+export { useThreads } from "./useThreads";

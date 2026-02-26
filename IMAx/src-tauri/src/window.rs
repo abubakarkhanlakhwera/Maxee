@@ -1,6 +1,6 @@
 // Window management commands for IMAx overlay and dashboard windows.
 // Implements set_window_height, open_dashboard, toggle_dashboard,
-// position_window_top_center, and move_window per contracts/rust-commands.md.
+// position_window_top_center, move_window, toggle_maximize_overlay per contracts/rust-commands.md.
 
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
 
@@ -112,4 +112,28 @@ pub fn move_window(app: AppHandle, dx: i32, dy: i32, target: Option<String>) -> 
     window
         .set_position(tauri::PhysicalPosition::new(new_x, new_y))
         .map_err(|e| format!("Failed to set position: {}", e))
+}
+
+/// Toggles the overlay window between maximized and normal state.
+#[tauri::command]
+pub fn toggle_maximize_overlay(app: AppHandle) -> Result<bool, String> {
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "Overlay window not found".to_string())?;
+
+    let is_maximized = window
+        .is_maximized()
+        .map_err(|e| format!("Failed to check maximized state: {}", e))?;
+
+    if is_maximized {
+        window
+            .unmaximize()
+            .map_err(|e| format!("Failed to unmaximize: {}", e))?;
+    } else {
+        window
+            .maximize()
+            .map_err(|e| format!("Failed to maximize: {}", e))?;
+    }
+
+    Ok(!is_maximized)
 }

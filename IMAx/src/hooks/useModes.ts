@@ -18,6 +18,11 @@ export const useModes = () => {
   const loadedRef = useRef(false);
 
   const loadModes = useCallback(async () => {
+    // Skip API call if not authenticated — avoids 401 spam from overlay window
+    if (!api.hasAuthSession()) {
+      setIsLoading(false);
+      return;
+    }
     try {
       setIsLoading(true);
       const data = await api.get<Mode[]>("/api/modes");
@@ -50,7 +55,7 @@ export const useModes = () => {
   const selectedMode = activeMode
     ? { ...activeMode, isDefault: activeMode.is_built_in }
     : {
-        id: "general",
+        id: "mode-general",
         name: "General",
         description: "General-purpose AI assistant",
         isDefault: true,

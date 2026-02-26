@@ -44,10 +44,13 @@ fn precreate_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWin
     .title("IMAx - Session")
     .inner_size(560.0, 620.0)
     .min_inner_size(480.0, 500.0)
-    .decorations(true)
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
     .resizable(true)
     .content_protected(true)
     .always_on_top(true)
+    .skip_taskbar(true)
     .center()
     .visible(false) // Hidden until "Start IMAx" pressed
     .build()
@@ -213,6 +216,7 @@ pub fn run() {
             window::toggle_dashboard,
             window::position_window_top_center,
             window::move_window,
+            window::toggle_maximize_overlay,
             // Shortcut commands
             shortcuts::update_shortcuts,
             shortcuts::set_app_icon_visibility,
@@ -220,6 +224,8 @@ pub fn run() {
             capture::start_screen_capture,
             capture::capture_selected_area,
             capture::close_overlay_window,
+            capture::list_monitors,
+            capture::capture_monitor_screenshot,
             // Speaker commands
             speaker::start_system_audio_capture,
             speaker::stop_system_audio_capture,

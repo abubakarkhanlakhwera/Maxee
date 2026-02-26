@@ -2,7 +2,9 @@
 
 import logging
 import json
+import re
 import secrets
+import time
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -15,8 +17,34 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 # Temporary in-memory store for pending OAuth sessions
-# Key: state token, Value: {"session": dict|None, "code_verifier": str}
+# Key: state token, Value: {"session": dict|None, "code_verifier": str, "created_at": float}
 _pending_oauth: dict[str, dict] = {}
+
+# OAuth session TTL: 10 minutes (entries older than this are purged)
+_OAUTH_TTL_SEC = 600
+
+
+def _cleanup_stale_oauth() -> None:
+    """Remove OAuth entries older than _OAUTH_TTL_SEC."""
+    now = time.time()
+    stale = [k for k, v in _pending_oauth.items() if now - v.get("created_at", 0) > _OAUTH_TTL_SEC]
+    for k in stale:
+        _pending_oauth.pop(k, None)
+    if stale:
+        logger.debug("Cleaned up %d stale OAuth sessions", len(stale))
+
+
+def _validate_password(password: str) -> str | None:
+    """Validate password strength. Returns error message or None if valid."""
+    if len(password) < 8:
+        return "Password must be at least 8 characters."
+    if not re.search(r"[A-Z]", password):
+        return "Password must contain at least one uppercase letter."
+    if not re.search(r"[a-z]", password):
+        return "Password must contain at least one lowercase letter."
+    if not re.search(r"\d", password):
+        return "Password must contain at least one number."
+    return None
 
 
 def _get_client():
@@ -81,6 +109,11 @@ async def login(body: LoginRequest):
 @router.post("/signup")
 async def signup(body: SignupRequest):
     """Email + password sign-up."""
+    # Validate password strength
+    pwd_error = _validate_password(body.password)
+    if pwd_error:
+        raise HTTPException(400, pwd_error)
+
     try:
         client = _get_client()
         result = client.auth.sign_up({
@@ -91,12 +124,17 @@ async def signup(body: SignupRequest):
         session = result.session
         if not user:
             raise HTTPException(400, "Signup failed")
+
+        # Check if email confirmation is required (no session means unconfirmed)
+        email_confirmed = session is not None
+
         meta = getattr(user, "user_metadata", {}) or {}
         resp: dict = {
             "userId": user.id,
             "email": user.email,
             "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
             "fullName": meta.get("full_name") or meta.get("name") or "",
+            "emailConfirmed": email_confirmed,
         }
         if session:
             resp.update({
@@ -104,6 +142,8 @@ async def signup(body: SignupRequest):
                 "refreshToken": session.refresh_token,
                 "expiresAt": session.expires_at,
             })
+        else:
+            resp["message"] = "Please check your email to confirm your account before signing in."
         return resp
     except HTTPException:
         raise
@@ -148,7 +188,8 @@ async def google_oauth_start():
         storage_key = client.auth._storage_key
         code_verifier = client.auth._storage.get_item(f"{storage_key}-code-verifier") or ""
 
-        _pending_oauth[state] = {"session": None, "code_verifier": code_verifier}
+        _cleanup_stale_oauth()
+        _pending_oauth[state] = {"session": None, "code_verifier": code_verifier, "created_at": time.time()}
         return {"url": result.url, "state": state}
     except Exception as e:
         _pending_oauth.pop(state, None)
@@ -332,7 +373,66 @@ async def refresh_token(body: RefreshRequest):
         raise HTTPException(401, f"Token refresh failed: {e}")
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    access_token: str
+    new_password: str
+
+
+@router.post("/forgot-password")
+async def forgot_password(body: ForgotPasswordRequest):
+    """Send a password reset email via Supabase."""
+    try:
+        client = _get_client()
+        client.auth.reset_password_email(
+            body.email,
+            options={"redirect_to": "http://localhost:1420/auth/reset-password"},
+        )
+        # Always return success to prevent email enumeration
+        return {"status": "ok", "message": "If that email is registered, a reset link has been sent."}
+    except Exception as e:
+        logger.warning("Forgot password failed: %s", e)
+        # Still return success to prevent email enumeration
+        return {"status": "ok", "message": "If that email is registered, a reset link has been sent."}
+
+
+@router.post("/reset-password")
+async def reset_password(body: ResetPasswordRequest):
+    """Reset the user's password using a recovery access token."""
+    pwd_error = _validate_password(body.new_password)
+    if pwd_error:
+        raise HTTPException(400, pwd_error)
+
+    try:
+        client = _get_client()
+        # Set the session from the recovery token
+        client.auth.set_session(body.access_token, "")
+        result = client.auth.update_user({"password": body.new_password})
+        if not result.user:
+            raise HTTPException(400, "Password reset failed")
+        return {"status": "ok", "message": "Password updated successfully."}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("Password reset failed: %s", e)
+        raise HTTPException(400, f"Password reset failed: {e}")
+
+
 @router.post("/logout")
-async def logout():
-    """Clear the current auth session (server-side is stateless)."""
+async def logout(request: Request):
+    """Revoke the current auth session server-side via Supabase."""
+    try:
+        # Extract the access token from Authorization header
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+            client = _get_client()
+            client.auth.set_session(token, "")
+            client.auth.sign_out()
+    except Exception as e:
+        # Log but don't fail — client still clears local session
+        logger.debug("Server-side sign_out error (non-fatal): %s", e)
     return {"status": "logged_out"}

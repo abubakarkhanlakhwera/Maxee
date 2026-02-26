@@ -64,11 +64,21 @@ export const DEFAULT_SHORTCUT_ACTIONS: ShortcutAction[] = [
   {
     id: "screenshot",
     name: "Screenshot",
-    description: "Capture screenshot",
+    description: "Capture screenshot (region select)",
     defaultKey: {
       macos: "cmd+shift+s",
       windows: "ctrl+shift+s",
       linux: "ctrl+shift+s",
+    },
+  },
+  {
+    id: "screenshot_capture",
+    name: "Quick Screenshot",
+    description: "Single press: queue screenshot. Double press (XX): capture & send all to AI",
+    defaultKey: {
+      macos: "cmd+shift+x",
+      windows: "ctrl+shift+x",
+      linux: "ctrl+shift+x",
     },
   },
 ];

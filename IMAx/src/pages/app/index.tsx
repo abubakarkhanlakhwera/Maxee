@@ -1,14 +1,16 @@
-import { useState, useMemo } from "react";
-import { Card } from "@/components";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { ChatArea } from "./components/completion/ChatArea";
 import { CompletionInput } from "./components/completion/CompletionInput";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
-import { useAppOverlay, useCompletion, useSystemAudio } from "@/hooks";
+import { ThreadList } from "@/components/ThreadList";
+import { useAppOverlay, useCompletion, useSystemAudio, useThreads, useModes } from "@/hooks";
 import { ModeSelector } from "@/components/ModeSelector";
+import { ScreenPicker } from "@/components/ScreenPicker";
+import { AudioModePicker } from "@/components/AudioModePicker";
 import { useSession } from "@/contexts/session.context";
+import { isQuestion, detectTriggerPhrase, stripTriggerPhrase } from "@/lib/audioTriggers";
 import {
   SquareIcon,
-  ChevronUpIcon,
   GripVerticalIcon,
   XIcon,
   HomeIcon,
@@ -16,20 +18,41 @@ import {
   MessageSquareIcon,
   HelpCircleIcon,
   RefreshCwIcon,
-  MonitorIcon,
   ZapIcon,
   DollarSignIcon,
-  CoinsIcon,
+  ShieldIcon,
+  ShieldOffIcon,
+  MinusIcon,
+  ListIcon,
+  Maximize2Icon,
+  Minimize2Icon,
 } from "lucide-react";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
+import { SyncManager } from "@/components/SyncManager";
 
-type OverlayTab = "chat" | "transcript";
+type OverlayTab = "chat" | "threads" | "transcript";
 
-const QUICK_ACTIONS = [
+// Icon map for mode quick actions
+const ICON_MAP: Record<string, React.ReactNode> = {
+  sparkles: <SparklesIcon className="size-3" />,
+  "message-circle": <MessageSquareIcon className="size-3" />,
+  "help-circle": <HelpCircleIcon className="size-3" />,
+  list: <RefreshCwIcon className="size-3" />,
+  star: <SparklesIcon className="size-3" />,
+  shield: <ShieldIcon className="size-3" />,
+  target: <ZapIcon className="size-3" />,
+  "dollar-sign": <DollarSignIcon className="size-3" />,
+  clipboard: <ListIcon className="size-3" />,
+  lightbulb: <SparklesIcon className="size-3" />,
+  "book-open": <ListIcon className="size-3" />,
+  "file-text": <ListIcon className="size-3" />,
+};
+
+const FALLBACK_QUICK_ACTIONS = [
   { label: "Assist", icon: <SparklesIcon className="size-3" />, prompt: "Assist me with the current context." },
-  { label: "What should I say?", icon: <MessageSquareIcon className="size-3" />, prompt: "What should I say?" },
-  { label: "Follow-up questions", icon: <HelpCircleIcon className="size-3" />, prompt: "Suggest follow-up questions." },
+  { label: "Say what?", icon: <MessageSquareIcon className="size-3" />, prompt: "What should I say?" },
+  { label: "Follow-up", icon: <HelpCircleIcon className="size-3" />, prompt: "Suggest follow-up questions." },
   { label: "Recap", icon: <RefreshCwIcon className="size-3" />, prompt: "Give me a quick recap." },
 ];
 
@@ -52,12 +75,234 @@ const formatCost = (cost: number): string => {
 
 const App = () => {
   const { isHidden } = useAppOverlay();
-  const { status, endSession, elapsed } = useSession();
-  const completion = useCompletion();
+  const { getQuickActions } = useModes();
+  const { status, endSession, pauseSession, elapsed, currentSession, updateSessionMeta } = useSession();
+  const completion = useCompletion(currentSession?.id);
   const systemAudio = useSystemAudio();
+  const threadList = useThreads();
   const [activeTab, setActiveTab] = useState<OverlayTab>("chat");
   const [useScreen, setUseScreen] = useState(false);
+  const [selectedMonitor, setSelectedMonitor] = useState<number | null>(null);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [smartMode, setSmartMode] = useState(true);
+  const [stealth, setStealth] = useState(true); // content-protected by default
+  const [overlayOpacity, setOverlayOpacity] = useState(0.95);
+  const [isMaximized, setIsMaximized] = useState(false);
+
+  // Capture the selected (or primary) monitor screenshot and attach it
+  const captureScreen = useCallback(async () => {
+    if (isCapturing) return;
+    setIsCapturing(true);
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      // If no monitor explicitly selected, default to 0 (primary)
+      const monitorIdx = selectedMonitor ?? 0;
+      const base64: string = await invoke("capture_monitor_screenshot", {
+        monitorIndex: monitorIdx,
+      });
+      // Convert base64 to a File-like Blob and attach
+      const byteChars = atob(base64);
+      const bytes = new Uint8Array(byteChars.length);
+      for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+      const blob = new Blob([bytes], { type: "image/png" });
+      const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
+      completion.addFiles?.([file]);
+    } catch (err) {
+      console.error("Screen capture failed:", err);
+    } finally {
+      setIsCapturing(false);
+    }
+  }, [isCapturing, selectedMonitor, completion]);
+
+  // Toggle screen capture: activate/deactivate, and when activating capture immediately
+  const handleScreenToggle = useCallback(async () => {
+    const next = !useScreen;
+    setUseScreen(next);
+    if (next) {
+      await captureScreen();
+    }
+  }, [useScreen, captureScreen]);
+
+  const toggleStealth = async () => {
+    const next = !stealth;
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      const win = getCurrentWindow();
+      await win.setContentProtected(next);
+      setStealth(next);
+    } catch {
+      // Browser fallback — just toggle the UI state
+      setStealth(next);
+    }
+  };
+
+  const handleToggleMaximize = useCallback(async () => {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const maximized: boolean = await invoke("toggle_maximize_overlay");
+      setIsMaximized(maximized);
+    } catch { /* not in tauri */ }
+  }, []);
+
+  // Listen for global shortcut-action events from Rust
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let unlistenScreenshot: (() => void) | null = null;
+    let unlistenAudioToggle: (() => void) | null = null;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        const { invoke } = await import("@tauri-apps/api/core");
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+
+        // Listen for cross-window audio toggle request (from OverlayBar button)
+        unlistenAudioToggle = await listen("system-audio-toggle", () => {
+          if (systemAudio.capturing) {
+            systemAudio.stopCapture();
+          } else {
+            systemAudio.startCapture();
+          }
+        });
+
+        // Listen for screenshot-captured events from the capture overlay
+        unlistenScreenshot = await listen<{ image: string }>("screenshot-captured", (event) => {
+          try {
+            const base64 = event.payload.image;
+            const byteChars = atob(base64);
+            const bytes = new Uint8Array(byteChars.length);
+            for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+            const blob = new Blob([bytes], { type: "image/png" });
+            const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
+            completion.addFiles?.([file]);
+          } catch (err) {
+            console.error("Failed to process screenshot:", err);
+          }
+        });
+
+        unlisten = await listen<{ action: string }>("shortcut-action", async (event) => {
+          switch (event.payload.action) {
+            case "toggle_window": {
+              const win = getCurrentWindow();
+              const visible = await win.isVisible();
+              if (visible) {
+                await win.hide();
+                // Also hide dashboard if it exists
+                try {
+                  const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+                  const dashboard = await WebviewWindow.getByLabel("dashboard");
+                  if (dashboard) await dashboard.hide();
+                } catch { /* no dashboard */ }
+              } else {
+                await win.show();
+                await win.setFocus();
+              }
+              break;
+            }
+            case "focus_input": {
+              // Query DOM for the text input inside CompletionInput
+              const input = document.querySelector<HTMLInputElement>('input[placeholder]');
+              input?.focus();
+              break;
+            }
+            case "move_window_up":
+              await invoke("move_window", { dx: 0, dy: -12 });
+              break;
+            case "move_window_down":
+              await invoke("move_window", { dx: 0, dy: 12 });
+              break;
+            case "move_window_left":
+              await invoke("move_window", { dx: -12, dy: 0 });
+              break;
+            case "move_window_right":
+              await invoke("move_window", { dx: 12, dy: 0 });
+              break;
+            case "increase_opacity":
+              setOverlayOpacity((prev) => Math.min(1.0, +(prev + 0.05).toFixed(2)));
+              break;
+            case "decrease_opacity":
+              setOverlayOpacity((prev) => Math.max(0.15, +(prev - 0.05).toFixed(2)));
+              break;
+            case "toggle_maximize":
+              try {
+                const maximized: boolean = await invoke("toggle_maximize_overlay");
+                setIsMaximized(maximized);
+              } catch { /* not in tauri */ }
+              break;
+            case "screenshot":
+              try {
+                // If screen mode is active, do a stealth full-monitor capture
+                // Otherwise, launch the overlay-based area selection
+                if (useScreen) {
+                  const monitorIdx = selectedMonitor ?? 0;
+                  const base64: string = await invoke("capture_monitor_screenshot", {
+                    monitorIndex: monitorIdx,
+                  });
+                  const byteChars = atob(base64);
+                  const bytes = new Uint8Array(byteChars.length);
+                  for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+                  const blob = new Blob([bytes], { type: "image/png" });
+                  const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
+                  completion.addFiles?.([file]);
+                } else {
+                  await invoke("start_screen_capture");
+                }
+              } catch { /* capture not available */ }
+              break;
+            case "toggle_system_audio":
+            case "toggle_recording":
+              if (systemAudio.capturing) {
+                systemAudio.stopCapture();
+              } else {
+                systemAudio.startCapture();
+              }
+              break;
+            default:
+              break;
+          }
+        });
+      } catch {
+        // Not in Tauri context
+      }
+    })();
+    return () => { unlisten?.(); unlistenScreenshot?.(); unlistenAudioToggle?.(); };
+  }, [systemAudio.capturing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Broadcast system-audio-state to other windows (OverlayBar) when capturing changes
+  useEffect(() => {
+    (async () => {
+      try {
+        const { emit } = await import("@tauri-apps/api/event");
+        await emit("system-audio-state", { capturing: systemAudio.capturing });
+      } catch {
+        // Not in Tauri context
+      }
+    })();
+  }, [systemAudio.capturing]);
+
+  // On mount (or when the session changes), restore the conversation for the active session.
+  // This effect also fires when the overlay receives cross-window session updates via storage events.
+  const prevSessionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (currentSession?.status !== "in-progress") return;
+
+    const sessionKey = `${currentSession.id}:${currentSession.conversationId || "none"}`;
+    const isSame = prevSessionRef.current === sessionKey;
+    prevSessionRef.current = sessionKey;
+
+    if (currentSession.conversationId) {
+      // If already showing this exact conversation, skip
+      if (isSame && completion.currentConversationId === currentSession.conversationId) return;
+      // Clear old state and load the correct conversation
+      completion.startNewConversation?.();
+      // Use requestAnimationFrame to ensure state clears before loading
+      requestAnimationFrame(() => {
+        completion.loadConversation(currentSession.conversationId!);
+      });
+    } else if (!isSame) {
+      // New session with no conversation — start fresh
+      completion.startNewConversation?.();
+    }
+  }, [currentSession?.id, currentSession?.conversationId, currentSession?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Calculate total session cost from conversation history
   const sessionCost = useMemo(() => {
@@ -66,14 +311,33 @@ const App = () => {
       .reduce((sum, msg) => sum + (msg.cost_usd || 0), 0);
   }, [completion.conversationHistory]);
 
-  // Calculate total tokens
-  const sessionTokens = useMemo(() => {
-    const msgs = completion.conversationHistory.filter((msg) => msg.role === "assistant");
-    return {
-      input: msgs.reduce((sum, msg) => sum + (msg.input_tokens || 0), 0),
-      output: msgs.reduce((sum, msg) => sum + (msg.output_tokens || 0), 0),
-    };
-  }, [completion.conversationHistory]);
+  // Link conversation to session and track message count + auto-name session
+  useEffect(() => {
+    if (!currentSession) return;
+    const convId = completion.currentConversationId;
+    const userMsgCount = completion.conversationHistory.filter((m) => m.role === "user").length;
+    const title = completion.conversationTitle;
+    const meta: { conversationId?: string; messageCount?: number; title?: string } = {};
+    let changed = false;
+
+    if (convId && convId !== currentSession.conversationId) {
+      meta.conversationId = convId;
+      changed = true;
+    }
+    if (userMsgCount !== currentSession.messageCount) {
+      meta.messageCount = userMsgCount;
+      changed = true;
+    }
+    // Auto-name the session from AI-generated conversation title (only if still default)
+    if (title && title !== "Untitled" && (currentSession.title === "Interview Session" || currentSession.title === "Untitled")) {
+      meta.title = title;
+      changed = true;
+    }
+
+    if (changed) {
+      updateSessionMeta(meta);
+    }
+  }, [completion.currentConversationId, completion.conversationHistory.length, completion.conversationTitle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const focusDashboard = async () => {
     try {
@@ -87,7 +351,8 @@ const App = () => {
 
   const handleClose = async () => {
     if (status === "in-progress") {
-      endSession();
+      // Pause instead of ending — allows resuming from session history
+      pauseSession();
     }
     try {
       // Re-open dashboard before closing session window
@@ -111,6 +376,113 @@ const App = () => {
     }
   };
 
+  /**
+   * Smart Submit: wraps completion.submitMessage with automatic context gathering.
+   * When Smart mode is ON:
+   *  - Auto-captures a fresh screenshot if Screen is active
+   *  - Prepends recent transcript to the message if Mic is active
+   */
+  const handleSmartSubmit = useCallback(
+    async (messageText?: string) => {
+      if (!smartMode) {
+        completion.submitMessage?.(messageText);
+        return;
+      }
+
+      // 1. Auto-capture screenshot when Screen toggle is active
+      if (useScreen && !isCapturing) {
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          const monitorIdx = selectedMonitor ?? 0;
+          const base64: string = await invoke("capture_monitor_screenshot", {
+            monitorIndex: monitorIdx,
+          });
+          const byteChars = atob(base64);
+          const bytes = new Uint8Array(byteChars.length);
+          for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+          const blob = new Blob([bytes], { type: "image/png" });
+          const file = new File([blob], `smart-screenshot-${Date.now()}.png`, { type: "image/png" });
+          completion.addFiles?.([file]);
+        } catch (err) {
+          console.error("Smart screen capture failed:", err);
+        }
+      }
+
+      // 2. Prepend recent transcript text if Mic is active
+      let enrichedText = messageText || undefined;
+      if (systemAudio.capturing && systemAudio.transcriptions.length > 0) {
+        // Gather last ~5 transcript chunks as context
+        const recentTranscripts = systemAudio.transcriptions
+          .slice(-5)
+          .map((t) => t.text)
+          .filter(Boolean)
+          .join(" ");
+        if (recentTranscripts.trim()) {
+          const prefix = `[Live transcript context]: "${recentTranscripts.trim()}"\n\n`;
+          enrichedText = prefix + (messageText || completion.input || "");
+        }
+      }
+
+      // Small delay so addFiles state propagates before submit
+      await new Promise((r) => setTimeout(r, 50));
+      completion.submitMessage?.(enrichedText);
+    },
+    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion]
+  );
+
+  // ── Auto-respond logic based on audio listen mode ─────────────────
+  const lastAutoTriggerRef = useRef<number>(0);
+  const lastProcessedTranscriptIdx = useRef<number>(0);
+
+  useEffect(() => {
+    if (!systemAudio.capturing || !smartMode) return;
+    if (completion.isLoading) return;
+
+    const transcripts = systemAudio.transcriptions;
+    if (transcripts.length === 0) return;
+    // Only process new transcriptions
+    if (transcripts.length <= lastProcessedTranscriptIdx.current) return;
+
+    const newTranscripts = transcripts.slice(lastProcessedTranscriptIdx.current);
+    lastProcessedTranscriptIdx.current = transcripts.length;
+
+    // Cooldown: don't auto-trigger more than once every 8 seconds
+    const now = Date.now();
+    if (now - lastAutoTriggerRef.current < 8_000) return;
+
+    if (systemAudio.audioMode === "auto") {
+      // Auto mode: check if any new transcription contains a question
+      const questionTranscript = newTranscripts.find((t) => isQuestion(t.text));
+      if (questionTranscript) {
+        lastAutoTriggerRef.current = now;
+        handleSmartSubmit("Answer the latest question from the conversation.");
+      }
+    } else if (systemAudio.audioMode === "general") {
+      // General mode: check for verbal trigger phrases
+      for (const t of newTranscripts) {
+        const trigger = detectTriggerPhrase(t.text);
+        if (trigger) {
+          // Remove the trigger phrase from the transcript entry
+          const cleaned = stripTriggerPhrase(t.text, trigger);
+          if (cleaned && cleaned !== t.text) {
+            // Mutate in place so the submitted context doesn't include "give a response"
+            t.text = cleaned;
+          }
+          lastAutoTriggerRef.current = now;
+          handleSmartSubmit("Based on the conversation so far, provide a helpful response.");
+          break;
+        }
+      }
+    }
+  }, [systemAudio.transcriptions.length, systemAudio.capturing, systemAudio.audioMode, smartMode, completion.isLoading, handleSmartSubmit]);
+
+  // Reset transcript index when capture stops
+  useEffect(() => {
+    if (!systemAudio.capturing) {
+      lastProcessedTranscriptIdx.current = 0;
+    }
+  }, [systemAudio.capturing]);
+
   return (
     <ErrorBoundary
       fallbackRender={() => {
@@ -121,249 +493,264 @@ const App = () => {
         console.log("Reset");
       }}
     >
+      {/* Start Supabase sync so chat data is pushed to the cloud */}
+      <SyncManager />
       <div
         className={`w-screen h-screen flex flex-col overflow-hidden bg-transparent ${
           isHidden ? "hidden pointer-events-none" : ""
         }`}
+        style={{ opacity: overlayOpacity }}
       >
-        {/* ─── Top Control Bar (Cluely-style pill) ─── */}
-        <div className="flex items-center justify-center py-2 px-2 select-none">
-          <div className="flex items-center gap-0.5 bg-zinc-800/95 backdrop-blur-sm rounded-full px-2 py-1 shadow-lg border border-zinc-700/50">
-            {/* Dashboard button */}
-            <button
-              onClick={focusDashboard}
-              className="flex size-7 items-center justify-center rounded-full hover:bg-zinc-700 cursor-pointer transition-colors"
-              title="Open Dashboard"
-            >
-              <HomeIcon className="size-3.5 text-zinc-300" />
-            </button>
+        {/* ─── Unified Header ─── drag region + tabs + timer + window controls */}
+        <div
+          className="flex items-center gap-0.5 min-[500px]:gap-1 px-1 min-[500px]:px-2 py-1 bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-700/40 select-none shrink-0"
+          data-tauri-drag-region
+        >
+          {/* Dashboard */}
+          <button
+            onClick={focusDashboard}
+            className="flex size-6 items-center justify-center rounded-md hover:bg-zinc-700/60 cursor-pointer transition-colors shrink-0"
+            title="Dashboard"
+          >
+            <HomeIcon className="size-3 text-zinc-400" />
+          </button>
 
-            {/* Session timer + controls */}
-            {status === "in-progress" && (
-              <div className="flex items-center gap-0.5 ml-0.5">
-                <span className="text-[10px] font-mono text-zinc-400 tabular-nums px-1">
-                  {formatTimer(elapsed)}
-                </span>
-                <button
-                  onClick={() => endSession()}
-                  className="flex size-7 items-center justify-center rounded-full hover:bg-red-500/20 cursor-pointer transition-colors"
-                  title="Stop session"
-                >
-                  <SquareIcon className="size-3 text-zinc-300" />
-                </button>
-              </div>
-            )}
+          {/* Tabs */}
+          <button
+            onClick={() => setActiveTab("chat")}
+            className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+              activeTab === "chat"
+                ? "bg-zinc-700/70 text-zinc-100"
+                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+            }`}
+          >
+            Chat
+          </button>
+          <button
+            onClick={() => { setActiveTab("threads"); threadList.refresh(); }}
+            className={`flex items-center gap-1 px-1.5 min-[500px]:px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+              activeTab === "threads"
+                ? "bg-zinc-700/70 text-zinc-100"
+                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+            }`}
+          >
+            <ListIcon className="size-3" />
+            <span className="hidden min-[420px]:inline">Threads</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("transcript")}
+            className={`px-1.5 min-[500px]:px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+              activeTab === "transcript"
+                ? "bg-zinc-700/70 text-zinc-100"
+                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+            }`}
+          >
+            <span className="min-[420px]:hidden">Trans</span>
+            <span className="hidden min-[420px]:inline">Transcript</span>
+          </button>
 
-            {/* Cost display in top bar */}
-            {sessionCost > 0 && (
-              <div className="flex items-center gap-1 px-2 py-0.5 bg-emerald-500/10 rounded-full border border-emerald-500/20">
-                <DollarSignIcon className="size-3 text-emerald-400" />
-                <span className="text-[10px] font-mono text-emerald-400 tabular-nums">
-                  {formatCost(sessionCost)}
-                </span>
-              </div>
-            )}
+          {/* Spacer — draggable */}
+          <div className="flex-1 min-w-2" data-tauri-drag-region />
 
-            {/* Collapse */}
-            <button
-              onClick={handleCollapse}
-              className="flex size-7 items-center justify-center rounded-full hover:bg-zinc-700 cursor-pointer transition-colors"
-              title="Minimize"
-            >
-              <ChevronUpIcon className="size-3.5 text-zinc-400" />
-            </button>
-
-            {/* Drag handle */}
-            <div
-              className="flex size-7 items-center justify-center rounded-full hover:bg-zinc-700 cursor-move"
-              data-tauri-drag-region
-              title="Drag to move"
-            >
-              <GripVerticalIcon className="size-3.5 text-zinc-400" />
+          {/* Session timer */}
+          {status === "in-progress" && (
+            <div className="flex items-center gap-0.5">
+              <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+                {formatTimer(elapsed)}
+              </span>
+              <button
+                onClick={() => endSession()}
+                className="flex size-5 items-center justify-center rounded hover:bg-red-500/20 cursor-pointer transition-colors"
+                title="Stop session"
+              >
+                <SquareIcon className="size-2.5 text-zinc-400" />
+              </button>
             </div>
+          )}
 
-            {/* Close */}
-            <button
-              onClick={handleClose}
-              className="flex size-7 items-center justify-center rounded-full hover:bg-red-500/20 cursor-pointer transition-colors"
-              title="Close"
-            >
-              <XIcon className="size-3.5 text-zinc-400" />
-            </button>
+          {/* Session cost (single place) */}
+          {sessionCost > 0 && (
+            <span className="text-[10px] font-mono tabular-nums text-emerald-400/80 px-1">
+              {formatCost(sessionCost)}
+            </span>
+          )}
+
+          {/* Window controls */}
+          <div
+            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-grab active:cursor-grabbing shrink-0"
+            data-tauri-drag-region
+            title="Drag"
+          >
+            <GripVerticalIcon className="size-3 text-zinc-500 pointer-events-none" />
           </div>
+          <button
+            onClick={handleCollapse}
+            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-pointer transition-colors shrink-0"
+            title="Minimize"
+          >
+            <MinusIcon className="size-3 text-zinc-500" />
+          </button>
+          <button
+            onClick={handleToggleMaximize}
+            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-pointer transition-colors shrink-0"
+            title={isMaximized ? "Restore" : "Maximize"}
+          >
+            {isMaximized ? (
+              <Minimize2Icon className="size-3 text-zinc-500" />
+            ) : (
+              <Maximize2Icon className="size-3 text-zinc-500" />
+            )}
+          </button>
+          <button
+            onClick={handleClose}
+            className="flex size-5 items-center justify-center rounded hover:bg-red-500/20 cursor-pointer transition-colors shrink-0"
+            title="Close"
+          >
+            <XIcon className="size-3 text-zinc-500" />
+          </button>
         </div>
 
-        {/* ─── Main Content Card ─── */}
-        <Card className="flex-1 flex flex-col mx-2 mb-2 p-0 overflow-hidden bg-zinc-900/95 backdrop-blur-sm border border-zinc-700/60 rounded-2xl shadow-2xl">
-          {/* Tab Bar: Chat / Transcript */}
-          <div className="flex items-center gap-1 px-3 pt-2.5 pb-0 select-none">
-            <button
-              onClick={focusDashboard}
-              className="flex size-7 items-center justify-center rounded-lg hover:bg-zinc-800 cursor-pointer transition-colors"
-              title="Dashboard"
-            >
-              <HomeIcon className="size-3.5 text-zinc-400" />
-            </button>
+        {/* ─── Scrollable Content Area (hero — takes all remaining space) ─── */}
+        <div className="flex-1 flex flex-col min-h-0 bg-zinc-900/95 backdrop-blur-sm">
+          {activeTab === "chat" && (
+            <ChatArea
+              response={completion.response}
+              conversationHistory={completion.conversationHistory}
+              isLoading={completion.isLoading}
+              error={completion.error}
+              quickActions={
+                completion.conversationHistory.length === 0 && !completion.response
+                  ? (() => {
+                      const modeActions = getQuickActions();
+                      if (modeActions.length > 0) {
+                        return modeActions.map((a) => ({
+                          label: a.label,
+                          icon: ICON_MAP[a.icon] || <SparklesIcon className="size-3" />,
+                          prompt: a.prompt,
+                        }));
+                      }
+                      return FALLBACK_QUICK_ACTIONS;
+                    })()
+                  : undefined
+              }
+              onQuickAction={(prompt) => handleSmartSubmit(prompt)}
+            />
+          )}
+          {activeTab === "threads" && (
+            <ThreadList
+              threads={threadList.threads}
+              isLoading={threadList.isLoading}
+              activeThreadId={completion.currentConversationId}
+              onSelect={async (id) => {
+                await completion.loadConversation?.(id);
+                setActiveTab("chat");
+              }}
+              onNew={() => {
+                completion.startNewConversation?.();
+                setActiveTab("chat");
+              }}
+              onDelete={(id) => {
+                threadList.remove(id);
+                // If deleted thread is currently active, start new
+                if (completion.currentConversationId === id) {
+                  completion.startNewConversation?.();
+                }
+              }}
+              onPin={(id) => threadList.togglePin(id)}
+              onRefresh={() => threadList.refresh()}
+            />
+          )}
+          {activeTab === "transcript" && (
+            <TranscriptPanel
+              transcriptions={systemAudio.transcriptions}
+              capturing={systemAudio.capturing}
+              isProcessing={systemAudio.isProcessing}
+            />
+          )}
+        </div>
 
-            <button
-              onClick={() => setActiveTab("chat")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                activeTab === "chat"
-                  ? "bg-zinc-700/80 text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
-              }`}
-            >
-              Chat
-            </button>
-
-            <button
-              onClick={() => setActiveTab("transcript")}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer ${
-                activeTab === "transcript"
-                  ? "bg-zinc-700/80 text-zinc-100"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60"
-              }`}
-            >
-              Transcript
-            </button>
-
-            {/* Spacer */}
-            <div className="flex-1" />
-
-            {/* Live cost badge in tab bar */}
-            <div className="flex items-center gap-2 text-[10px] text-zinc-500">
-              {sessionTokens.input + sessionTokens.output > 0 && (
-                <span className="font-mono tabular-nums">
-                  {(sessionTokens.input + sessionTokens.output).toLocaleString()} tokens
-                </span>
-              )}
-              {sessionCost > 0 && (
-                <span className="flex items-center gap-0.5 font-mono tabular-nums text-emerald-400/80 bg-emerald-500/10 px-1.5 py-0.5 rounded">
-                  <CoinsIcon className="size-2.5" />
-                  {formatCost(sessionCost)}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* Quick Actions */}
-          <div className="flex items-center gap-3 px-3 py-2 select-none overflow-x-auto">
-            {QUICK_ACTIONS.map((action, i) => (
-              <div key={action.label} className="flex items-center gap-3">
-                {i > 0 && <span className="text-zinc-700">·</span>}
-                <button
-                  className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
-                  onClick={() => completion.submitMessage?.(action.prompt)}
-                  disabled={completion.isLoading}
-                >
-                  {action.icon}
-                  <span>{action.label}</span>
-                </button>
-              </div>
-            ))}
-          </div>
-
-          {/* Tab Content */}
-          <div className="flex-1 flex flex-col min-h-0">
-            {activeTab === "chat" ? (
-              <ChatArea
-                response={completion.response}
-                conversationHistory={completion.conversationHistory}
-                isLoading={completion.isLoading}
-                error={completion.error}
-              />
-            ) : (
-              <TranscriptPanel
-                transcriptions={systemAudio.transcriptions}
-                capturing={systemAudio.capturing}
-                isProcessing={systemAudio.isProcessing}
-              />
-            )}
-          </div>
-
-          {/* Input Area */}
+        {/* ─── Compact Footer: Input + Toolbar (hidden on threads tab) ─── */}
+        {activeTab !== "threads" && (
+        <div className="shrink-0 bg-zinc-900/95 backdrop-blur-sm border-t border-zinc-700/40">
+          {/* Input */}
           <CompletionInput
             input={completion.input}
             setInput={completion.setInput}
             isLoading={completion.isLoading}
             isHidden={isHidden}
-            onSubmit={() => completion.submitMessage?.()}
+            onSubmit={() => handleSmartSubmit()}
             onStop={() => completion.stopGeneration?.()}
-            onClear={() => completion.clearState?.()}
+            onClear={() => completion.startNewConversation?.()}
             attachedFiles={completion.attachedFiles}
             onAddFiles={(files) => completion.addFiles?.(files)}
             onRemoveFile={(id) => completion.removeFile(id)}
             hasConversation={completion.conversationHistory.length > 0}
           />
 
-          {/* Bottom Bar: Use Screen + Smart + Cost Info */}
-          <div className="flex items-center gap-2 px-3 py-1.5 border-t border-zinc-700/40 select-none">
-            {/* Use Screen toggle */}
-            <button
-              onClick={() => setUseScreen(!useScreen)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-all cursor-pointer ${
-                useScreen
-                  ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
-              }`}
-            >
-              <MonitorIcon className="size-3" />
-              <span>Use Screen</span>
-            </button>
+          {/* Toolbar row */}
+          <div className="flex flex-wrap items-center gap-1 px-1.5 min-[500px]:px-2 py-1 select-none">
+            {/* Voice / Audio Mode */}
+            <AudioModePicker
+              capturing={systemAudio.capturing}
+              audioMode={systemAudio.audioMode}
+              onToggleCapture={() => systemAudio.capturing ? systemAudio.stopCapture() : systemAudio.startCapture()}
+              onSetMode={systemAudio.setAudioMode}
+              isProcessing={systemAudio.isProcessing}
+            />
 
-            {/* Smart mode toggle */}
+            {/* Screen */}
+            <ScreenPicker
+              active={useScreen}
+              onToggle={handleScreenToggle}
+              selectedMonitor={selectedMonitor}
+              onSelectMonitor={setSelectedMonitor}
+              capturing={isCapturing}
+            />
+
+            {/* Smart */}
             <button
               onClick={() => setSmartMode(!smartMode)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
                 smartMode
-                  ? "bg-amber-600/90 text-white shadow-sm shadow-amber-500/30"
-                  : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+                  ? "bg-amber-600/90 text-white"
+                  : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
               }`}
+              title="Smart mode — auto-captures screen & includes transcript context"
             >
               <ZapIcon className="size-3" />
-              <span>Smart</span>
+              <span className="hidden min-[500px]:inline">Smart</span>
             </button>
 
-            {/* Mode Selector */}
+            {/* Mode */}
             <ModeSelector />
+
+            {/* Stealth */}
+            <button
+              onClick={toggleStealth}
+              className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                stealth
+                  ? "bg-violet-600 text-white"
+                  : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+              }`}
+              title={stealth ? "Stealth ON" : "Stealth OFF"}
+            >
+              {stealth ? <ShieldIcon className="size-3" /> : <ShieldOffIcon className="size-3" />}
+              <span className="hidden min-[500px]:inline">Stealth</span>
+            </button>
 
             {/* Spacer */}
             <div className="flex-1" />
 
-            {/* Running cost indicator */}
-            <div className="flex items-center gap-1.5 text-[10px] text-zinc-400">
-              {sessionCost > 0 && (
-                <div className="flex items-center gap-1 px-2 py-0.5 bg-zinc-800 rounded-md border border-zinc-700/50">
-                  <DollarSignIcon className="size-3 text-emerald-400" />
-                  <span className="font-mono tabular-nums text-emerald-400">
-                    {formatCost(sessionCost)}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            {/* Send button */}
-            <button
-              onClick={() => completion.submitMessage?.()}
-              disabled={!completion.input.trim() && completion.attachedFiles.length === 0}
-              className="flex size-7 items-center justify-center rounded-full bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-              title="Send"
-            >
-              <svg
-                className="size-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="m5 12 7-7 7 7" />
-                <path d="M12 19V5" />
-              </svg>
-            </button>
+            {/* Inline cost */}
+            {sessionCost > 0 && (
+              <span className="flex items-center gap-0.5 text-[10px] font-mono tabular-nums text-emerald-400/70">
+                <DollarSignIcon className="size-2.5" />
+                {formatCost(sessionCost)}
+              </span>
+            )}
           </div>
-        </Card>
+        </div>
+        )}
       </div>
     </ErrorBoundary>
   );

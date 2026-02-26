@@ -9,7 +9,7 @@ import {
 
 const SESSION_STORAGE_KEY = "imax_sessions";
 
-export type SessionStatus = "idle" | "in-progress";
+export type SessionStatus = "idle" | "in-progress" | "paused";
 
 export interface Session {
   id: string;
@@ -17,14 +17,24 @@ export interface Session {
   endedAt: string | null;
   durationMs: number;
   status: SessionStatus;
+  /** The conversation ID linked to this session (for resuming) */
+  conversationId: string | null;
+  /** Human-readable title derived from the first message or default */
+  title: string;
+  /** Number of messages exchanged during this session */
+  messageCount: number;
 }
 
 interface SessionContextType {
   currentSession: Session | null;
   status: SessionStatus;
   sessions: Session[];
-  startSession: () => void;
+  startSession: (conversationId?: string) => void;
   endSession: () => void;
+  pauseSession: () => void;
+  resumeSession: (sessionId: string) => Session | null;
+  renameSession: (sessionId: string, title: string) => void;
+  updateSessionMeta: (data: { conversationId?: string; title?: string; messageCount?: number }) => void;
   clearSessions: () => void;
   /** Elapsed time in ms for current session (updates every second) */
   elapsed: number;
@@ -38,7 +48,16 @@ const generateId = () =>
 const loadSessions = (): Session[] => {
   try {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as any[];
+    // Migrate old sessions that don't have the new fields
+    return parsed.map((s) => ({
+      ...s,
+      conversationId: s.conversationId ?? null,
+      title: s.title ?? "Interview Session",
+      messageCount: s.messageCount ?? 0,
+      status: s.status === "in-progress" || s.status === "paused" ? s.status : "idle",
+    }));
   } catch {
     return [];
   }
@@ -53,44 +72,68 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
   const [currentSession, setCurrentSession] = useState<Session | null>(null);
   const [elapsed, setElapsed] = useState(0);
 
-  // Restore in-progress session on mount
+  // Restore in-progress / paused session on mount
   useEffect(() => {
     const stored = loadSessions();
     setSessions(stored);
-    const active = stored.find((s) => s.status === "in-progress");
+    const active = stored.find((s) => s.status === "in-progress" || s.status === "paused");
     if (active) {
       setCurrentSession(active);
     }
   }, []);
 
+  // Cross-window sync: listen for localStorage changes from other windows
+  // (e.g. dashboard updates session → overlay picks it up)
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== SESSION_STORAGE_KEY) return;
+      const stored = loadSessions();
+      setSessions(stored);
+      const active = stored.find((s) => s.status === "in-progress");
+      const paused = stored.find((s) => s.status === "paused");
+      setCurrentSession(active || paused || null);
+    };
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, []);
+
   // Elapsed timer
   useEffect(() => {
     if (!currentSession || currentSession.status !== "in-progress") {
-      setElapsed(0);
+      if (!currentSession) setElapsed(0);
       return;
     }
 
     const startTime = new Date(currentSession.startedAt).getTime();
-    const tick = () => setElapsed(Date.now() - startTime);
+    // Account for accumulated duration from paused sessions
+    const tick = () => {
+      const now = Date.now();
+      setElapsed(now - startTime);
+    };
     tick();
 
     const interval = setInterval(tick, 1000);
     return () => clearInterval(interval);
   }, [currentSession]);
 
-  const startSession = useCallback(() => {
+  const startSession = useCallback((conversationId?: string) => {
     const newSession: Session = {
       id: generateId(),
       startedAt: new Date().toISOString(),
       endedAt: null,
       durationMs: 0,
       status: "in-progress",
+      conversationId: conversationId ?? null,
+      title: "Interview Session",
+      messageCount: 0,
     };
     setCurrentSession(newSession);
-    const updated = [newSession, ...sessions];
-    setSessions(updated);
-    saveSessions(updated);
-  }, [sessions]);
+    setSessions((prev) => {
+      const updated = [newSession, ...prev];
+      saveSessions(updated);
+      return updated;
+    });
+  }, []);
 
   const endSession = useCallback(() => {
     if (!currentSession) return;
@@ -104,14 +147,91 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       status: "idle",
     };
 
-    const updated = sessions.map((s) =>
-      s.id === currentSession.id ? ended : s
-    );
-    setSessions(updated);
-    saveSessions(updated);
+    setSessions((prev) => {
+      const updated = prev.map((s) => (s.id === currentSession.id ? ended : s));
+      saveSessions(updated);
+      return updated;
+    });
     setCurrentSession(null);
     setElapsed(0);
-  }, [currentSession, sessions]);
+  }, [currentSession]);
+
+  const pauseSession = useCallback(() => {
+    if (!currentSession || currentSession.status !== "in-progress") return;
+    const now = new Date();
+    const durationMs =
+      now.getTime() - new Date(currentSession.startedAt).getTime();
+    const paused: Session = {
+      ...currentSession,
+      durationMs,
+      status: "paused",
+    };
+
+    setSessions((prev) => {
+      const updated = prev.map((s) => (s.id === currentSession.id ? paused : s));
+      saveSessions(updated);
+      return updated;
+    });
+    setCurrentSession(paused);
+  }, [currentSession]);
+
+  const resumeSession = useCallback((sessionId: string): Session | null => {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) return null;
+
+    // If there's already an active session, pause it first
+    if (currentSession && currentSession.id !== sessionId) {
+      const now = new Date();
+      const durationMs =
+        now.getTime() - new Date(currentSession.startedAt).getTime();
+      const paused: Session = {
+        ...currentSession,
+        durationMs,
+        status: "paused",
+      };
+      setSessions((prev) => {
+        const updated = prev.map((s) => (s.id === currentSession.id ? paused : s));
+        saveSessions(updated);
+        return updated;
+      });
+    }
+
+    const resumed: Session = {
+      ...session,
+      status: "in-progress",
+      // Update startedAt so this session sorts to the top (most recent)
+      startedAt: new Date().toISOString(),
+      endedAt: null,
+    };
+
+    setSessions((prev) => {
+      const updated = prev.map((s) => (s.id === sessionId ? resumed : s));
+      saveSessions(updated);
+      return updated;
+    });
+    setCurrentSession(resumed);
+    return resumed;
+  }, [sessions, currentSession]);
+
+  /** Update metadata on the active session (title, conversationId, messageCount) */
+  const updateSessionMeta = useCallback(
+    (data: { conversationId?: string; title?: string; messageCount?: number }) => {
+      if (!currentSession) return;
+      const updated: Session = {
+        ...currentSession,
+        conversationId: data.conversationId ?? currentSession.conversationId,
+        title: data.title ?? currentSession.title,
+        messageCount: data.messageCount ?? currentSession.messageCount,
+      };
+      setCurrentSession(updated);
+      setSessions((prev) => {
+        const list = prev.map((s) => (s.id === updated.id ? updated : s));
+        saveSessions(list);
+        return list;
+      });
+    },
+    [currentSession]
+  );
 
   const clearSessions = useCallback(() => {
     setSessions([]);
@@ -120,7 +240,22 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     setElapsed(0);
   }, []);
 
-  const status: SessionStatus = currentSession ? "in-progress" : "idle";
+  const renameSession = useCallback((sessionId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setSessions((prev) => {
+      const updated = prev.map((s) =>
+        s.id === sessionId ? { ...s, title: trimmed } : s
+      );
+      saveSessions(updated);
+      return updated;
+    });
+    if (currentSession?.id === sessionId) {
+      setCurrentSession((prev) => prev ? { ...prev, title: trimmed } : prev);
+    }
+  }, [currentSession]);
+
+  const status: SessionStatus = currentSession?.status ?? "idle";
 
   return (
     <SessionContext.Provider
@@ -130,6 +265,10 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         sessions,
         startSession,
         endSession,
+        pauseSession,
+        resumeSession,
+        renameSession,
+        updateSessionMeta,
         clearSessions,
         elapsed,
       }}

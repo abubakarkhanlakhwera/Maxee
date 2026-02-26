@@ -78,6 +78,13 @@ function CaptureRoot() {
 
 /** Session window: full providers + direct session app (no router path dependency) */
 function SessionRoot() {
+  // Mark html as overlay-transparent so CSS removes all white backgrounds
+  React.useEffect(() => {
+    document.documentElement.classList.add("overlay-transparent");
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+  }, []);
+
   return (
     <ThemeProvider>
       <AuthProvider>

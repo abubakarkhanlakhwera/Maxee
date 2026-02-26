@@ -14,21 +14,56 @@ import {
   UserIcon,
   SendIcon,
   Loader2,
+  PlayIcon,
+  ClockIcon,
 } from "lucide-react";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import moment from "moment";
 import { useParams, useNavigate } from "react-router-dom";
 import { PageLayout } from "@/layouts";
 import { useChatCompletion } from "@/hooks";
 import { exportConversation, deleteConversation } from "@/lib/api";
+import { useSession } from "@/contexts/session.context";
+
+const formatDuration = (ms: number): string => {
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+};
 
 const View = () => {
   const { conversationId } = useParams();
   const navigate = useNavigate();
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { sessions, resumeSession } = useSession();
 
   const completion = useChatCompletion(conversationId as string);
   const [isDownloaded, setIsDownloaded] = useState(false);
+
+  // Find session linked to this conversation
+  const linkedSession = useMemo(
+    () => sessions.find((s) => s.conversationId === conversationId),
+    [sessions, conversationId]
+  );
+  const isPaused = linkedSession?.status === "paused";
+  const isActive = linkedSession?.status === "in-progress";
+
+  const handleResume = () => {
+    if (!linkedSession) return;
+    resumeSession(linkedSession.id);
+    (async () => {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("open_overlay");
+      } catch {
+        navigate("/overlay");
+      }
+    })();
+  };
 
   useEffect(() => {
     if (completion.messages.length) {
@@ -72,9 +107,36 @@ const View = () => {
       isMainTitle={false}
       allowBackButton={true}
       title={completion.conversationTitle || "Conversation"}
-      description={`${completion.messages.length} messages in this conversation`}
+      description={
+        linkedSession
+          ? `${completion.messages.length} messages · Session ${linkedSession.status === "paused" ? "paused" : linkedSession.status === "in-progress" ? "active" : "ended"} · ${formatDuration(linkedSession.durationMs)}`
+          : `${completion.messages.length} messages in this conversation`
+      }
       rightSlot={
         <div className="flex flex-row items-center gap-2">
+          {/* Session status badge + resume */}
+          {isPaused && (
+            <Button
+              variant="outline"
+              className="text-[10px] lg:text-sm h-6 lg:h-8 bg-amber-500/10 border-amber-500/30 text-amber-600 hover:bg-amber-500/20 hover:text-amber-700"
+              onClick={handleResume}
+            >
+              <PlayIcon className="size-3 lg:size-4 mr-1" />
+              Resume Session
+            </Button>
+          )}
+          {isActive && (
+            <Badge className="text-[10px] bg-green-500/15 text-green-600 border-green-500/30">
+              <div className="size-1.5 rounded-full bg-green-500 mr-1 animate-pulse" />
+              Live Session
+            </Badge>
+          )}
+          {linkedSession && !isPaused && !isActive && (
+            <Badge variant="outline" className="text-[10px] text-muted-foreground">
+              <ClockIcon className="size-3 mr-1" />
+              {formatDuration(linkedSession.durationMs)}
+            </Badge>
+          )}
           <Button
             variant="outline"
             title="Download conversation as markdown"

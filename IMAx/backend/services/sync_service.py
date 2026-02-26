@@ -18,7 +18,9 @@ from supabase import Client
 
 logger = logging.getLogger(__name__)
 
-# Tables that participate in sync (order matters for FK constraints)
+# Tables that participate in sync (order matters for FK constraints).
+# traces, spans, and feedback are intentionally excluded — they are local-only
+# observability data and should NOT be pushed to Supabase.
 SYNCABLE_TABLES = [
     "conversations",
     "messages",
@@ -28,13 +30,20 @@ SYNCABLE_TABLES = [
     "api_key_pool",
     "cost_logs",
     "modes",
-    "traces",
-    "spans",
-    "feedback",
 ]
 
 # Columns to exclude from Supabase upsert (local-only metadata)
 EXCLUDED_COLUMNS = {"sync_status"}
+
+# Tables whose remote 404 (PGRST205 — table not found) we've already warned about.
+# Avoids log-spam when a migration hasn't been applied to Supabase yet.
+_warned_missing_tables: set[str] = set()
+
+
+def _is_table_not_found(exc: Exception) -> bool:
+    """Return True if the Supabase/PostgREST error is 'table not found'."""
+    msg = str(exc)
+    return "PGRST205" in msg or "Could not find the table" in msg
 
 
 def _now_iso() -> str:
@@ -239,9 +248,14 @@ class SyncService:
                         pulled += 1
 
             except Exception as e:
-                error_msg = f"Pull {table}: {e}"
-                logger.warning(error_msg)
-                errors.append(error_msg)
+                if _is_table_not_found(e):
+                    if table not in _warned_missing_tables:
+                        logger.info("Pull: remote table '%s' does not exist in Supabase — skipping (migration pending)", table)
+                        _warned_missing_tables.add(table)
+                else:
+                    error_msg = f"Pull {table}: {e}"
+                    logger.warning(error_msg)
+                    errors.append(error_msg)
 
         if pulled:
             await db.db.commit()
@@ -312,31 +326,130 @@ class SyncService:
         )
 
     # ══════════════════════════════════════════════════════════════════════
+    # PULL DELETES — reconcile local synced records against Supabase
+    # ══════════════════════════════════════════════════════════════════════
+
+    async def pull_deletes(self, client: Optional[Client] = None) -> dict:
+        """
+        Reconcile: find local 'synced' records that no longer exist in
+        Supabase and delete them locally.  This catches hard-deletes made
+        directly in the Supabase dashboard or by other clients.
+
+        Child tables (messages) are processed before parent tables
+        (conversations) to respect foreign-key constraints.
+
+        Returns: {"deleted": int, "errors": list[str]}
+        """
+        from services.database_service import get_db
+
+        sb = client or self._supabase
+        if not sb:
+            return {"deleted": 0, "errors": ["Supabase not configured"]}
+
+        user_id = self._user_id
+        if not user_id:
+            return {"deleted": 0, "errors": ["No user_id — skipping reconcile"]}
+
+        db = get_db()
+        deleted = 0
+        errors = []
+
+        # Process child tables before parent tables (FK safety).
+        delete_order = [
+            "messages",           # FK → conversations
+            "cost_logs",
+            "conversations",
+            "system_prompts",
+            "provider_configs",
+            "user_settings",
+            "api_key_pool",
+            "modes",
+        ]
+
+        for table in delete_order:
+            if table not in SYNCABLE_TABLES:
+                continue
+            try:
+                # Fetch all IDs from Supabase for this user (high limit to
+                # avoid PostgREST default pagination cutting results short).
+                query = sb.table(table).select("id").eq("user_id", user_id)
+                result = query.limit(100000).execute()
+                remote_ids: set[str] = {row["id"] for row in result.data}
+
+                # Local synced records for this user
+                cursor = await db.db.execute(
+                    f"SELECT id FROM {table} WHERE sync_status = 'synced' AND user_id = ?",
+                    (user_id,),
+                )
+                local_rows = await cursor.fetchall()
+                local_synced_ids: set[str] = {row["id"] for row in local_rows}
+
+                # Orphans: exist locally (synced) but NOT in Supabase
+                orphan_ids = local_synced_ids - remote_ids
+                if not orphan_ids:
+                    continue
+
+                for orphan_id in orphan_ids:
+                    # Cascade: when removing a conversation, also remove its
+                    # messages so the FK constraint isn't violated.
+                    if table == "conversations":
+                        await db.db.execute(
+                            "DELETE FROM messages WHERE conversation_id = ?",
+                            (orphan_id,),
+                        )
+
+                    await db.db.execute(
+                        f"DELETE FROM {table} WHERE id = ?", (orphan_id,)
+                    )
+                    deleted += 1
+
+                if orphan_ids:
+                    logger.info(
+                        "Reconcile-deleted %d orphan(s) from %s",
+                        len(orphan_ids), table,
+                    )
+
+            except Exception as e:
+                if _is_table_not_found(e):
+                    if table not in _warned_missing_tables:
+                        logger.info("Reconcile: remote table '%s' does not exist in Supabase — skipping (migration pending)", table)
+                        _warned_missing_tables.add(table)
+                else:
+                    error_msg = f"Reconcile {table}: {e}"
+                    logger.warning(error_msg)
+                    errors.append(error_msg)
+
+        if deleted:
+            await db.db.commit()
+
+        return {"deleted": deleted, "errors": errors}
+
+    # ══════════════════════════════════════════════════════════════════════
     # SYNC CYCLE — push + pull
     # ══════════════════════════════════════════════════════════════════════
 
     async def sync_cycle(self, user_id: Optional[str] = None, access_token: Optional[str] = None) -> dict:
-        """Run a full sync cycle: push then pull. Uses user-scoped client when access_token provided."""
+        """Run a full sync cycle: push then pull.
+        
+        Always uses the pre-configured service-role client (self._supabase)
+        which bypasses RLS and never expires.  User-scoped JWTs are NOT used
+        for sync because they expire and cause cascading 401 errors.
+        """
         # Store user context for background polling
         if user_id:
             self._user_id = user_id
         if access_token:
             self._access_token = access_token
 
-        # Create user-scoped Supabase client if access_token is available
+        # Use the service-role client configured at startup / start endpoint.
+        # Do NOT override with user-scoped JWT — it expires and breaks sync.
         client = self._supabase
-        token = access_token or self._access_token
-        if token:
-            try:
-                from services.supabase_service import get_supabase_for_user
-                client = get_supabase_for_user(token)
-            except Exception as e:
-                logger.warning(f"Failed to create user-scoped Supabase client: {e}")
 
         start = time.monotonic()
 
         push_result = await self.push(client=client)
         pull_result = await self.pull(client=client)
+        reconcile_result = await self.pull_deletes(client=client)
 
         duration_ms = int((time.monotonic() - start) * 1000)
         self._last_sync_at = _now_iso()
@@ -345,15 +458,17 @@ class SyncService:
             "pushed": push_result["pushed"],
             "pulled": pull_result["pulled"],
             "conflicts": pull_result["conflicts"],
-            "errors": push_result["errors"] + pull_result["errors"],
+            "reconciled_deletes": reconcile_result["deleted"],
+            "errors": push_result["errors"] + pull_result["errors"] + reconcile_result["errors"],
             "duration_ms": duration_ms,
         }
 
-        total = result["pushed"] + result["pulled"]
+        total = result["pushed"] + result["pulled"] + result["reconciled_deletes"]
         if total > 0 or result["errors"]:
             logger.info(
                 f"Sync cycle: pushed={result['pushed']}, pulled={result['pulled']}, "
-                f"conflicts={result['conflicts']}, errors={len(result['errors'])}, "
+                f"conflicts={result['conflicts']}, reconciled_deletes={result['reconciled_deletes']}, "
+                f"errors={len(result['errors'])}, "
                 f"duration={duration_ms}ms"
             )
 

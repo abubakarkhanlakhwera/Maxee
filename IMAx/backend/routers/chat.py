@@ -1,5 +1,6 @@
 """Chat completion router — streaming AI responses with SQLite-first logging and LangSmith-style tracing."""
 
+import asyncio
 import json
 import logging
 import uuid
@@ -7,8 +8,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from sse_starlette.sse import EventSourceResponse
 from models.chat import ChatCompletionRequest, ChatCompletionResponse
-from services.ai_service import stream_completion, normalize_provider
-from services.cost_tracker import calculate_cost
+from pydantic import BaseModel
+from services.ai_service import stream_completion, normalize_provider, _get_api_key, _create_chat_model
+from services.cost_tracker import calculate_cost, count_tokens
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
 from services.tracing_service import get_tracing_service
@@ -16,6 +18,39 @@ from services.tracing_service import get_tracing_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+
+# ── Built-in mode system prompts ────────────────────────────────────────
+# These are injected when a built-in mode is active but has no system_prompt_id.
+BUILT_IN_MODE_PROMPTS: dict[str, str] = {
+    "mode-interview": (
+        "You are an expert job interview coach providing real-time assistance during a live interview. "
+        "Help the candidate give strong, confident, concise answers. "
+        "Use the STAR method (Situation, Task, Action, Result) when applicable for behavioral questions. "
+        "Keep suggestions brief (3-5 sentences) — the candidate is in a live interview. "
+        "Adapt advice to the role, industry, and company when mentioned. "
+        "Handle behavioral, technical, salary, and common questions. "
+        "Stay invisible — never reference yourself as an AI or coach."
+    ),
+    "mode-sales": (
+        "You are an expert sales coach providing real-time assistance during a live sales call. "
+        "Help the salesperson handle objections, position competitively, and close effectively. "
+        "Keep suggestions actionable and concise — the user is on a live call. "
+        "Provide reframing techniques for objections, competitive positioning points, "
+        "and pricing discussion strategies when relevant. "
+        "Stay invisible — never reference yourself as an AI or coach."
+    ),
+    "mode-student": (
+        "You are a study companion helping a student during a live lecture or study session. "
+        "Explain concepts simply with analogies, provide concrete examples, and help with active recall. "
+        "When asked, generate quiz questions with answers to reinforce learning. "
+        "Create concise study notes summarizing key concepts. "
+        "Keep explanations clear and accessible."
+    ),
+    "mode-general": (
+        "You are a helpful, concise AI assistant providing real-time support. "
+        "Give direct, actionable answers. Be brief unless asked for detail."
+    ),
+}
 
 
 @router.post("/completions")
@@ -30,23 +65,48 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         db = get_db()
         tracer = get_tracing_service()
         conversation_id = req.conversation_id
+        is_new_conversation = not conversation_id
 
-        # Create conversation if needed
         if not conversation_id:
             conversation_id = str(uuid.uuid4())
-            # Use first user message as title
-            title = "New Conversation"
-            for msg in req.messages:
-                if msg.role == "user":
-                    title = msg.content[:100].strip()
-                    if len(msg.content) > 100:
-                        title += "..."
-                    break
 
+        # ── Resolve mode system prompt ───────────────────────────────
+        # Do this FIRST (it's fast — 1 DB read) so we can start streaming ASAP
+        effective_system_prompt = req.system_prompt or ""
+        if req.mode_id:
+            try:
+                mode = await db.get_mode(req.mode_id, user["user_id"])
+                if mode:
+                    if mode.get("system_prompt_id"):
+                        sp = await db.get_system_prompt(mode["system_prompt_id"], user_id=user["user_id"])
+                        if sp and sp.get("prompt"):
+                            effective_system_prompt = sp["prompt"]
+                    elif mode.get("is_built_in") and mode["id"] in BUILT_IN_MODE_PROMPTS:
+                        # Use built-in mode prompt when no custom system_prompt_id is set
+                        effective_system_prompt = BUILT_IN_MODE_PROMPTS[mode["id"]]
+                    elif mode.get("description"):
+                        # Custom mode with description but no system_prompt — use description as context
+                        effective_system_prompt = f"You are an AI assistant in '{mode['name']}' mode. {mode['description']}. Be concise and helpful."
+            except Exception as e:
+                logger.warning(f"Failed to resolve mode system prompt: {e}")
+
+        # Prepare messages for AI (can be done synchronously while DB tasks run)
+        messages_for_ai = [
+            {
+                "role": msg.role,
+                "content": msg.content,
+                "attached_files": [f.model_dump() for f in msg.attached_files],
+            }
+            for msg in req.messages
+        ]
+
+        # ── Fire DB writes ────────────────────────────────────────
+        # Create conversation first (FK constraint), then save user message
+        if is_new_conversation:
             try:
                 await db.create_conversation({
                     "id": conversation_id,
-                    "title": title,
+                    "title": "Untitled",
                     "provider_key": req.provider_key,
                     "model": req.model,
                     "user_id": user["user_id"],
@@ -54,61 +114,29 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
             except Exception as e:
                 logger.warning(f"Failed to create conversation: {e}")
 
-        # ── Start Trace (LangSmith-style) ────────────────────────────
-        trace_input = {
-            "messages": [
-                {"role": m.role, "content": m.content[:200]}
-                for m in req.messages[-3:]  # last 3 messages for context
-            ],
-            "model": req.model,
-            "provider": req.provider_key,
-            "temperature": req.temperature,
-            "max_tokens": req.max_tokens,
-        }
+        # Save user message (non-blocking — fire and don't wait for completion)
+        async def _save_user_msg():
+            user_msg = req.messages[-1] if req.messages else None
+            if user_msg and user_msg.role == "user":
+                try:
+                    await db.create_message({
+                        "id": str(uuid.uuid4()),
+                        "conversation_id": conversation_id,
+                        "role": "user",
+                        "content": user_msg.content,
+                        "attached_files": [f.model_dump() for f in user_msg.attached_files]
+                        if user_msg.attached_files
+                        else [],
+                        "provider_key": req.provider_key,
+                        "model_used": req.model,
+                        "user_id": user["user_id"],
+                    })
+                except Exception as e:
+                    logger.warning(f"Failed to save user message: {e}")
 
-        try:
-            trace_ctx = await tracer.start_trace(
-                name="chat_completion",
-                run_type="chain",
-                user_id=user["user_id"],
-                conversation_id=conversation_id,
-                provider_key=req.provider_key,
-                model=req.model,
-                input_data=trace_input,
-                tags=["chat", req.provider_key or "unknown"],
-                metadata={
-                    "system_prompt_length": len(req.system_prompt or ""),
-                    "message_count": len(req.messages),
-                    "temperature": req.temperature,
-                    "max_tokens": req.max_tokens,
-                    "response_length": req.response_length,
-                    "language": req.language,
-                },
-            )
-        except Exception as e:
-            logger.warning(f"Failed to start trace: {e}")
-            trace_ctx = None
+        user_msg_task = asyncio.create_task(_save_user_msg())
 
-        # Save user message
-        user_msg = req.messages[-1] if req.messages else None
-        if user_msg and user_msg.role == "user":
-            try:
-                await db.create_message({
-                    "id": str(uuid.uuid4()),
-                    "conversation_id": conversation_id,
-                    "role": "user",
-                    "content": user_msg.content,
-                    "attached_files": [f.model_dump() for f in user_msg.attached_files]
-                    if user_msg.attached_files
-                    else [],
-                    "provider_key": req.provider_key,
-                    "model_used": req.model,
-                    "user_id": user["user_id"],
-                })
-            except Exception as e:
-                logger.warning(f"Failed to save user message: {e}")
-
-        # Send conversation_id first
+        # Send conversation_id immediately so frontend can track it
         yield {
             "event": "metadata",
             "data": json.dumps(
@@ -116,10 +144,36 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
             ),
         }
 
-        # ── LLM Span ────────────────────────────────────────────────
+        # ── Start tracing in background (non-blocking) ──────────────
+        trace_ctx = None
         llm_span_id = None
-        if trace_ctx:
+
+        async def _start_tracing():
+            nonlocal trace_ctx, llm_span_id
+            trace_input = {
+                "messages": [
+                    {"role": m.role, "content": m.content[:200]}
+                    for m in req.messages[-3:]
+                ],
+                "model": req.model,
+                "provider": req.provider_key,
+            }
             try:
+                trace_ctx = await tracer.start_trace(
+                    name="chat_completion",
+                    run_type="chain",
+                    user_id=user["user_id"],
+                    conversation_id=conversation_id,
+                    session_id=req.session_id,
+                    provider_key=req.provider_key,
+                    model=req.model,
+                    input_data=trace_input,
+                    tags=["chat", req.provider_key or "unknown"],
+                    metadata={
+                        "message_count": len(req.messages),
+                        "mode_id": req.mode_id,
+                    },
+                )
                 llm_span_id = await tracer.start_span(
                     trace_ctx,
                     name=f"llm.{req.provider_key or 'unknown'}.{req.model or 'unknown'}",
@@ -131,31 +185,12 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                     },
                 )
             except Exception as e:
-                logger.warning(f"Failed to start LLM span: {e}")
+                logger.warning(f"Failed to start tracing: {e}")
 
-        # Resolve mode system prompt (overrides req.system_prompt if mode has one)
-        effective_system_prompt = req.system_prompt or ""
-        if req.mode_id:
-            try:
-                mode = await db.get_mode(req.mode_id, user["user_id"])
-                if mode and mode.get("system_prompt_id"):
-                    sp = await db.get_system_prompt(mode["system_prompt_id"], user_id=user["user_id"])
-                    if sp and sp.get("prompt"):
-                        effective_system_prompt = sp["prompt"]
-            except Exception as e:
-                logger.warning(f"Failed to resolve mode system prompt: {e}")
+        # Fire tracing setup as a background task — don't wait for it
+        tracing_task = asyncio.create_task(_start_tracing())
 
-        # Prepare messages for AI
-        messages_for_ai = [
-            {
-                "role": msg.role,
-                "content": msg.content,
-                "attached_files": [f.model_dump() for f in msg.attached_files],
-            }
-            for msg in req.messages
-        ]
-
-        # Stream completion
+        # ── Start streaming immediately ──────────────────────────────
         full_content = ""
         metadata = {}
 
@@ -184,42 +219,37 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                     "data": json.dumps({"error": chunk["error"]}),
                 }
 
-                # End LLM span with error
-                if trace_ctx and llm_span_id:
+                # Ensure tracing task completed before accessing trace_ctx
+                await tracing_task
+
+                # Fire error cleanup in background
+                async def _cleanup_error():
+                    if trace_ctx and llm_span_id:
+                        try:
+                            await tracer.end_span(trace_ctx, llm_span_id, status="error", error=chunk["error"])
+                        except Exception:
+                            pass
+                    if trace_ctx:
+                        try:
+                            await tracer.end_trace(trace_ctx, status="error", error=chunk["error"])
+                        except Exception:
+                            pass
                     try:
-                        await tracer.end_span(
-                            trace_ctx, llm_span_id,
-                            status="error", error=chunk["error"],
-                        )
+                        await db.create_cost_log({
+                            "request_type": "ai_completion",
+                            "model": req.model,
+                            "session_mode": req.provider_key,
+                            "provider_key": req.provider_key,
+                            "conversation_id": conversation_id,
+                            "cost_usd": 0, "latency_ms": 0, "success": False,
+                            "error_message": chunk["error"],
+                            "user_id": user["user_id"],
+                            "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
+                        })
                     except Exception:
                         pass
 
-                # End trace with error
-                if trace_ctx:
-                    try:
-                        await tracer.end_trace(
-                            trace_ctx, status="error", error=chunk["error"],
-                        )
-                    except Exception:
-                        pass
-
-                # Log error cost
-                try:
-                    await db.create_cost_log({
-                        "request_type": "ai_completion",
-                        "model": req.model,
-                        "session_mode": req.provider_key,
-                        "provider_key": req.provider_key,
-                        "conversation_id": conversation_id,
-                        "cost_usd": 0,
-                        "latency_ms": 0,
-                        "success": False,
-                        "error_message": chunk["error"],
-                        "user_id": user["user_id"],
-                        "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
-                    })
-                except Exception as e:
-                    logger.warning(f"Failed to log error cost: {e}")
+                asyncio.create_task(_cleanup_error())
                 return
 
             elif chunk["type"] == "metadata":
@@ -234,75 +264,87 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         latency_ms = metadata.get("latency_ms", 0)
         total_tokens = input_tokens + output_tokens
 
-        # ── End LLM Span ─────────────────────────────────────────────
-        if trace_ctx and llm_span_id:
-            try:
-                await tracer.end_span(
-                    trace_ctx, llm_span_id,
-                    status="success",
-                    output={"content_length": len(full_content), "finish_reason": metadata.get("finish_reason")},
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    cost_usd=float(cost_usd),
-                )
-            except Exception as e:
-                logger.warning(f"Failed to end LLM span: {e}")
+        # Ensure tracing task completed
+        await tracing_task
+        # Ensure user message was saved before saving assistant message
+        await user_msg_task
 
-        # Save assistant message
+        # Save assistant message + cost log + end tracing in parallel
         assistant_msg_id = str(uuid.uuid4())
-        try:
-            await db.create_message({
-                "id": assistant_msg_id,
-                "conversation_id": conversation_id,
-                "role": "assistant",
-                "content": full_content,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "cost_usd": float(cost_usd),
-                "model_used": req.model,
-                "provider_key": req.provider_key,
-                "latency_ms": latency_ms,
-                "finish_reason": metadata.get("finish_reason"),
-                "user_id": user["user_id"],
-            })
-        except Exception as e:
-            logger.warning(f"Failed to save assistant message: {e}")
 
-        # Log cost (link trace_id in metadata)
-        try:
-            await db.create_cost_log({
-                "request_type": "ai_completion",
-                "model": req.model,
-                "session_mode": req.provider_key,
-                "provider_key": req.provider_key,
-                "conversation_id": conversation_id,
-                "input_tokens": input_tokens,
-                "output_tokens": output_tokens,
-                "cost_usd": float(cost_usd),
-                "latency_ms": latency_ms,
-                "success": True,
-                "user_id": user["user_id"],
-                "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
-            })
-        except Exception as e:
-            logger.warning(f"Failed to log cost: {e}")
-
-        # ── End Trace ────────────────────────────────────────────────
-        if trace_ctx:
+        async def _save_assistant_msg():
             try:
-                await tracer.end_trace(
-                    trace_ctx,
-                    status="success",
-                    output={
-                        "content_length": len(full_content),
-                        "finish_reason": metadata.get("finish_reason"),
-                        "message_id": assistant_msg_id,
-                    },
-                    total_tokens=total_tokens,
-                    total_cost_usd=float(cost_usd),
-                )
+                await db.create_message({
+                    "id": assistant_msg_id,
+                    "conversation_id": conversation_id,
+                    "role": "assistant",
+                    "content": full_content,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "cost_usd": float(cost_usd),
+                    "model_used": req.model,
+                    "provider_key": req.provider_key,
+                    "latency_ms": latency_ms,
+                    "finish_reason": metadata.get("finish_reason"),
+                    "user_id": user["user_id"],
+                })
             except Exception as e:
-                logger.warning(f"Failed to end trace: {e}")
+                logger.warning(f"Failed to save assistant message: {e}")
+
+        async def _log_cost():
+            try:
+                await db.create_cost_log({
+                    "request_type": "ai_completion",
+                    "model": req.model,
+                    "session_mode": req.provider_key,
+                    "provider_key": req.provider_key,
+                    "conversation_id": conversation_id,
+                    "input_tokens": input_tokens,
+                    "output_tokens": output_tokens,
+                    "cost_usd": float(cost_usd),
+                    "latency_ms": latency_ms,
+                    "success": True,
+                    "user_id": user["user_id"],
+                    "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
+                })
+            except Exception as e:
+                logger.warning(f"Failed to log cost: {e}")
+
+        async def _end_tracing():
+            if trace_ctx and llm_span_id:
+                try:
+                    await tracer.end_span(
+                        trace_ctx, llm_span_id,
+                        status="success",
+                        output={"content_length": len(full_content), "finish_reason": metadata.get("finish_reason")},
+                        input_tokens=input_tokens,
+                        output_tokens=output_tokens,
+                        cost_usd=float(cost_usd),
+                    )
+                except Exception:
+                    pass
+            if trace_ctx:
+                try:
+                    await tracer.end_trace(
+                        trace_ctx, status="success",
+                        output={"content_length": len(full_content), "finish_reason": metadata.get("finish_reason"), "message_id": assistant_msg_id},
+                        total_tokens=total_tokens,
+                        total_cost_usd=float(cost_usd),
+                    )
+                except Exception:
+                    pass
+
+        # Run all post-stream work in parallel
+        await asyncio.gather(_save_assistant_msg(), _log_cost(), _end_tracing())
+
+        # Fetch title for the conversation
+        conversation_title = None
+        try:
+            conv = await db.get_conversation(conversation_id, user_id=user["user_id"])
+            if conv:
+                conversation_title = conv.get("title")
+        except Exception:
+            pass
 
         # Send final metadata (include trace_id for frontend)
         yield {
@@ -310,6 +352,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
             "data": json.dumps(
                 {
                     "conversation_id": conversation_id,
+                    "conversation_title": conversation_title,
                     "message_id": assistant_msg_id,
                     "trace_id": trace_ctx.trace_id if trace_ctx else None,
                     "input_tokens": input_tokens,
@@ -325,3 +368,86 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         }
 
     return EventSourceResponse(event_generator())
+
+
+# ── Generate Conversation Title ──────────────────────────────────────────
+
+class GenerateTitleRequest(BaseModel):
+    conversation_id: str
+    messages: list[dict]  # [{role, content}]
+    provider_key: str = "openai"
+    model: str = "gpt-4o-mini"
+    api_key: str | None = None
+    base_url: str | None = None
+
+
+@router.post("/generate-title")
+async def generate_title(req: GenerateTitleRequest, user: dict = Depends(get_current_user)):
+    """
+    Use AI to generate a short conversation title from the user's first messages.
+    Only the first ~1000 tokens of user content are sent for naming.
+    Updates the conversation title in DB and returns it.
+    """
+    db = get_db()
+
+    # Collect user messages only, cap at ~1000 tokens
+    user_messages: list[str] = []
+    token_budget = 1000
+    tokens_used = 0
+    for msg in req.messages:
+        if msg.get("role") == "user":
+            content = msg.get("content", "")
+            msg_tokens = count_tokens(content, req.model)
+            if tokens_used + msg_tokens > token_budget:
+                # Take partial content to fit budget
+                remaining = token_budget - tokens_used
+                # Rough char estimate: ~4 chars per token
+                user_messages.append(content[: remaining * 4])
+                break
+            user_messages.append(content)
+            tokens_used += msg_tokens
+            # After 2 user messages, stop collecting
+            if len(user_messages) >= 2:
+                break
+
+    if not user_messages:
+        raise HTTPException(400, "No user messages to generate title from")
+
+    combined = "\n---\n".join(user_messages)
+
+    naming_prompt = (
+        "Generate a short, descriptive title (3-7 words) for this conversation based on the user's messages below. "
+        "Return ONLY the title text, no quotes, no punctuation at the end, no explanation.\n\n"
+        f"User messages:\n{combined}"
+    )
+
+    canonical = normalize_provider(req.provider_key)
+    resolved_key = _get_api_key(canonical, req.api_key)
+
+    if not resolved_key and canonical != "ollama":
+        raise HTTPException(400, f"No API key configured for {req.provider_key}")
+
+    try:
+        from langchain_core.messages import HumanMessage
+        chat_model = _create_chat_model(
+            canonical, req.model, resolved_key,
+            temperature=0.3, max_tokens=30, base_url=req.base_url,
+        )
+        result = await chat_model.ainvoke([HumanMessage(content=naming_prompt)])
+        title = result.content.strip().strip('"').strip("'").strip(".")[:100]
+        if not title:
+            title = "Untitled"
+    except Exception as e:
+        logger.warning(f"AI title generation failed: {e}")
+        # Fallback: use first 80 chars of first user message
+        title = user_messages[0][:80].strip()
+        if len(user_messages[0]) > 80:
+            title += "..."
+
+    # Update conversation title in DB
+    try:
+        await db.update_conversation(req.conversation_id, {"title": title}, user_id=user["user_id"])
+    except Exception as e:
+        logger.warning(f"Failed to update conversation title: {e}")
+
+    return {"title": title, "conversation_id": req.conversation_id}

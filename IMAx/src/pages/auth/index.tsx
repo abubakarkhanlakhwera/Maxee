@@ -3,16 +3,28 @@ import { Card, Button, Input, Label } from "@/components";
 import { useAuthContext } from "@/contexts";
 import { supabase } from "@/lib/supabase";
 import { getBackendUrl } from "@/config/constants";
-import { Loader2, Mail, Lock, Chrome } from "lucide-react";
+import { forgotPassword } from "@/lib/api";
+import { Loader2, Mail, Lock, Chrome, ArrowLeft, CheckCircle2 } from "lucide-react";
+
+/** Validate password strength. Returns error message or null if valid. */
+const validatePassword = (password: string): string | null => {
+  if (password.length < 8) return "Password must be at least 8 characters.";
+  if (!/[A-Z]/.test(password)) return "Password must contain at least one uppercase letter.";
+  if (!/[a-z]/.test(password)) return "Password must contain at least one lowercase letter.";
+  if (!/\d/.test(password)) return "Password must contain at least one number.";
+  return null;
+};
 
 const AuthPage = () => {
   const { login, signup, loading, error, clearError } = useAuthContext();
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [forgotLoading, setForgotLoading] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Clean up polling on unmount
@@ -25,6 +37,7 @@ const AuthPage = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setSuccessMessage(null);
     clearError();
 
     if (!email.trim() || !password.trim()) {
@@ -33,8 +46,9 @@ const AuthPage = () => {
     }
 
     if (mode === "signup") {
-      if (password.length < 6) {
-        setLocalError("Password must be at least 6 characters.");
+      const pwdError = validatePassword(password);
+      if (pwdError) {
+        setLocalError(pwdError);
         return;
       }
       if (password !== confirmPassword) {
@@ -47,10 +61,38 @@ const AuthPage = () => {
       if (mode === "login") {
         await login(email, password);
       } else {
-        await signup(email, password);
+        const result = await signup(email, password);
+        // If email confirmation is required (no accessToken in response)
+        if (!(result as any).accessToken) {
+          setSuccessMessage(
+            (result as any).message || "Please check your email to confirm your account."
+          );
+        }
       }
     } catch {
       // error state is handled by useAuth
+    }
+  };
+
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    setSuccessMessage(null);
+
+    if (!email.trim()) {
+      setLocalError("Please enter your email address.");
+      return;
+    }
+
+    setForgotLoading(true);
+    try {
+      const result = await forgotPassword(email);
+      setSuccessMessage(result.message || "If that email is registered, a reset link has been sent.");
+    } catch {
+      // Always show success to prevent email enumeration
+      setSuccessMessage("If that email is registered, a reset link has been sent.");
+    } finally {
+      setForgotLoading(false);
     }
   };
 
@@ -147,44 +189,113 @@ const AuthPage = () => {
 
         <Card className="p-6">
           <h2 className="text-xl font-semibold mb-6 text-center">
-            {mode === "login" ? "Welcome back" : "Create an account"}
+            {mode === "login"
+              ? "Welcome back"
+              : mode === "signup"
+                ? "Create an account"
+                : "Reset your password"}
           </h2>
 
-          {/* Google Sign-In */}
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full mb-4 cursor-pointer"
-            onClick={handleGoogleAuth}
-            disabled={loading || googleLoading}
-          >
-            {googleLoading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Waiting for Google sign-in…
-              </>
-            ) : (
-              <>
-                <Chrome className="mr-2 h-4 w-4" />
-                Continue with Google
-              </>
-            )}
-          </Button>
+          {/* Success message banner */}
+          {successMessage && (
+            <div className="mb-4 flex items-start gap-2 rounded-md bg-green-500/10 border border-green-500/20 p-3 text-sm text-green-600 dark:text-green-400">
+              <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" />
+              <span>{successMessage}</span>
+            </div>
+          )}
 
-          {/* Divider */}
-          <div className="relative my-4">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t" />
-            </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-card px-2 text-muted-foreground">
-                Or continue with email
-              </span>
-            </div>
-          </div>
+          {/* Google Sign-In (not shown on forgot password) */}
+          {mode !== "forgot" && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full mb-4 cursor-pointer"
+                onClick={handleGoogleAuth}
+                disabled={loading || googleLoading}
+              >
+                {googleLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Waiting for Google sign-in…
+                  </>
+                ) : (
+                  <>
+                    <Chrome className="mr-2 h-4 w-4" />
+                    Continue with Google
+                  </>
+                )}
+              </Button>
+
+              {/* Divider */}
+              <div className="relative my-4">
+                <div className="absolute inset-0 flex items-center">
+                  <span className="w-full border-t" />
+                </div>
+                <div className="relative flex justify-center text-xs uppercase">
+                  <span className="bg-card px-2 text-muted-foreground">
+                    Or continue with email
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Forgot Password Form */}
+          {mode === "forgot" && (
+            <form onSubmit={handleForgotPassword} className="space-y-4">
+              <p className="text-sm text-muted-foreground mb-2">
+                Enter your email and we&apos;ll send you a link to reset your password.
+              </p>
+              <div className="space-y-2">
+                <Label htmlFor="email">Email</Label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="email"
+                    type="email"
+                    placeholder="you@example.com"
+                    className="pl-9"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={forgotLoading}
+                    autoComplete="email"
+                  />
+                </div>
+              </div>
+
+              {displayError && (
+                <p className="text-sm text-destructive">{displayError}</p>
+              )}
+
+              <Button
+                type="submit"
+                className="w-full cursor-pointer"
+                disabled={forgotLoading}
+              >
+                {forgotLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Send Reset Link
+              </Button>
+
+              <button
+                type="button"
+                className="flex items-center gap-1 text-sm text-primary underline cursor-pointer mx-auto"
+                onClick={() => {
+                  setMode("login");
+                  setLocalError(null);
+                  setSuccessMessage(null);
+                  clearError();
+                }}
+              >
+                <ArrowLeft className="h-3 w-3" />
+                Back to sign in
+              </button>
+            </form>
+          )}
 
           {/* Email / Password Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {mode !== "forgot" && (
+            <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
               <div className="relative">
@@ -238,6 +349,12 @@ const AuthPage = () => {
               </div>
             )}
 
+            {mode === "signup" && (
+              <p className="text-xs text-muted-foreground">
+                Min 8 characters with uppercase, lowercase, and a number.
+              </p>
+            )}
+
             {displayError && (
               <p className="text-sm text-destructive">{displayError}</p>
             )}
@@ -251,6 +368,23 @@ const AuthPage = () => {
               {mode === "login" ? "Sign In" : "Sign Up"}
             </Button>
           </form>
+          )}
+
+          {/* Forgot password link (login mode only) */}
+          {mode === "login" && (
+            <button
+              type="button"
+              className="mt-2 block w-full text-center text-xs text-muted-foreground hover:text-primary cursor-pointer"
+              onClick={() => {
+                setMode("forgot");
+                setLocalError(null);
+                setSuccessMessage(null);
+                clearError();
+              }}
+            >
+              Forgot your password?
+            </button>
+          )}
 
           {/* Toggle mode */}
           <p className="mt-4 text-center text-sm text-muted-foreground">
@@ -264,12 +398,13 @@ const AuthPage = () => {
                     setMode("signup");
                     clearError();
                     setLocalError(null);
+                    setSuccessMessage(null);
                   }}
                 >
                   Sign up
                 </button>
               </>
-            ) : (
+            ) : mode === "signup" ? (
               <>
                 Already have an account?{" "}
                 <button
@@ -279,12 +414,13 @@ const AuthPage = () => {
                     setMode("login");
                     clearError();
                     setLocalError(null);
+                    setSuccessMessage(null);
                   }}
                 >
                   Sign in
                 </button>
               </>
-            )}
+            ) : null}
           </p>
         </Card>
       </div>

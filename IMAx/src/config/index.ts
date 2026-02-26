@@ -6,6 +6,13 @@ export {
   DEFAULT_QUICK_ACTIONS,
   DEFAULT_BACKEND_URL,
   getBackendUrl,
+  FILE_SIZE_LIMITS,
+  ALLOWED_FILE_TYPES,
+  ALL_ALLOWED_MIMES,
+  FILE_INPUT_ACCEPT,
+  getFileCategory,
+  getFileSizeLimit,
+  formatFileSize,
 } from "./constants";
 export { AI_PROVIDERS } from "./ai-providers.constants";
 export { PROVIDER_MODELS, getModelsForProvider } from "./model-options.constants";

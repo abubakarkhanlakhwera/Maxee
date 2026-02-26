@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef } from "react";
-import { startSync, stopSync } from "@/lib/api";
+import { api, startSync, stopSync } from "@/lib/api";
 
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 3000;
@@ -21,6 +21,8 @@ export const SyncManager = () => {
 
     const start = async () => {
       if (cancelled) return;
+      // Skip sync when not authenticated — avoids 401 spam before login
+      if (!api.hasAuthSession()) return;
       try {
         await startSync();
         retryCount.current = 0; // Reset on success

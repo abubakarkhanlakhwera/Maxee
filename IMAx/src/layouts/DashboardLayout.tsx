@@ -45,7 +45,7 @@ export const DashboardLayout = () => {
         {/* Sidebar */}
         <Sidebar collapsed={collapsed} onToggle={toggleSidebar} />
         {/* Main Content */}
-        <main className="flex flex-1 flex-col overflow-hidden px-8">
+        <main className="flex flex-1 flex-col overflow-hidden px-4 md:px-6 lg:px-8">
           <Outlet />
         </main>
       </div>

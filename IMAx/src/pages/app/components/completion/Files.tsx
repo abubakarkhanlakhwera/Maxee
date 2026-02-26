@@ -5,10 +5,38 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Button, ScrollArea } from "@/components";
-import { PaperclipIcon, XIcon, PlusIcon, TrashIcon } from "lucide-react";
+import {
+  PaperclipIcon,
+  XIcon,
+  PlusIcon,
+  TrashIcon,
+  FileTextIcon,
+  FileSpreadsheetIcon,
+  PresentationIcon,
+  FileCodeIcon,
+  FileIcon,
+} from "lucide-react";
 import { UseCompletionReturn } from "@/types";
-import { MAX_FILES } from "@/config";
-import { useApp } from "@/contexts";
+import { MAX_FILES, FILE_INPUT_ACCEPT, formatFileSize } from "@/config";
+
+/** Pick the right icon + color for a file type */
+function getFileVisuals(mime: string) {
+  if (mime.startsWith("image/")) return { Icon: null, color: "" }; // rendered as thumbnail
+  if (mime === "application/pdf") return { Icon: FileTextIcon, color: "text-red-400" };
+  if (mime.includes("wordprocessingml") || mime.includes("msword") || mime === "application/rtf")
+    return { Icon: FileTextIcon, color: "text-blue-400" };
+  if (mime.includes("presentationml") || mime.includes("ms-powerpoint"))
+    return { Icon: PresentationIcon, color: "text-orange-400" };
+  if (mime.includes("spreadsheetml") || mime.includes("ms-excel") || mime === "text/csv")
+    return { Icon: FileSpreadsheetIcon, color: "text-green-400" };
+  if (
+    mime.startsWith("text/") ||
+    mime === "application/json" ||
+    mime === "application/xml"
+  )
+    return { Icon: FileCodeIcon, color: "text-yellow-400" };
+  return { Icon: FileIcon, color: "text-zinc-400" };
+}
 
 export const Files = ({
   attachedFiles,
@@ -19,7 +47,6 @@ export const Files = ({
   isFilesPopoverOpen,
   setIsFilesPopoverOpen,
 }: UseCompletionReturn) => {
-  const { supportsImages } = useApp();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleAddMoreClick = () => {
@@ -41,13 +68,9 @@ export const Files = ({
                 setIsFilesPopoverOpen?.(true);
               }
             }}
-            disabled={isLoading || !supportsImages}
+            disabled={isLoading}
             className="cursor-pointer"
-            title={
-              supportsImages
-                ? "Attach images"
-                : "Image upload not supported by current AI provider"
-            }
+            title="Attach files (images, PDF, Word, Excel, PPT, code...)"
           >
             <PaperclipIcon className="h-4 w-4" />
           </Button>
@@ -68,7 +91,7 @@ export const Files = ({
           >
             <div className="flex items-center justify-between px-4 py-2 border-b bg-muted/30">
               <h3 className="font-semibold text-sm select-none">
-                Attached Images ({attachedFiles.length}/{MAX_FILES})
+                Attached Files ({attachedFiles.length}/{MAX_FILES})
               </h3>
               <Button
                 size="icon"
@@ -89,35 +112,49 @@ export const Files = ({
                     : "grid grid-cols-2"
                 }`}
               >
-                {attachedFiles.map((file) => (
-                  <div
-                    key={file.id}
-                    className="relative group border rounded-lg overflow-hidden bg-muted/20"
-                  >
-                    <img
-                      src={`data:${file.type};base64,${file.base64}`}
-                      alt={file.name}
-                      className="w-full object-cover h-full"
-                    />
+                {attachedFiles.map((file) => {
+                  const { Icon, color } = getFileVisuals(file.type);
+                  const isImage = file.type.startsWith("image/");
 
-                    <div className="absolute bottom-0 left-0 right-0 bg-black/70 text-white p-2 text-xs">
-                      <div className="truncate font-medium">{file.name}</div>
-                      <div className="text-gray-300">
-                        {(file.size / 1024 / 1024).toFixed(2)} MB
-                      </div>
-                    </div>
-
-                    <Button
-                      size="icon"
-                      variant="default"
-                      className="absolute top-2 right-2 h-6 w-6 cursor-pointer"
-                      onClick={() => removeFile(file.id)}
-                      title="Remove image"
+                  return (
+                    <div
+                      key={file.id}
+                      className="relative group border rounded-lg overflow-hidden bg-muted/20"
                     >
-                      <XIcon className="h-3 w-3" />
-                    </Button>
-                  </div>
-                ))}
+                      {isImage ? (
+                        <img
+                          src={`data:${file.type};base64,${file.base64}`}
+                          alt={file.name}
+                          className="w-full object-cover h-full"
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center justify-center py-8 px-4">
+                          {Icon && <Icon className={`size-10 ${color}`} />}
+                          <span className="mt-2 text-xs text-muted-foreground text-center truncate max-w-full">
+                            {file.name.split(".").pop()?.toUpperCase()}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="absolute bottom-0 left-0 right-0 bg-black/70 text-white p-2 text-xs">
+                        <div className="truncate font-medium">{file.name}</div>
+                        <div className="text-gray-300">
+                          {formatFileSize(file.size)}
+                        </div>
+                      </div>
+
+                      <Button
+                        size="icon"
+                        variant="default"
+                        className="absolute top-2 right-2 h-6 w-6 cursor-pointer"
+                        onClick={() => removeFile(file.id)}
+                        title="Remove file"
+                      >
+                        <XIcon className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  );
+                })}
               </div>
             </ScrollArea>
 
@@ -129,7 +166,7 @@ export const Files = ({
                 variant="outline"
               >
                 <PlusIcon className="h-4 w-4 mr-2" />
-                Add More Images {!canAddMore && `(${MAX_FILES} max)`}
+                Add More {!canAddMore && `(${MAX_FILES} max)`}
               </Button>
               <Button
                 className="w-2/4"
@@ -137,7 +174,7 @@ export const Files = ({
                 onClick={onRemoveAllFiles}
               >
                 <TrashIcon className="h-4 w-4 mr-2" />
-                Remove All Images
+                Remove All
               </Button>
             </div>
           </PopoverContent>
@@ -148,7 +185,7 @@ export const Files = ({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*"
+        accept={FILE_INPUT_ACCEPT}
         onChange={handleFileSelect}
         className="hidden"
       />

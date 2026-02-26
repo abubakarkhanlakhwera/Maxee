@@ -78,9 +78,14 @@ export const ShortcutManager = () => {
     setIsApplying(true);
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("update_shortcuts", {
-        config: { bindings: updatedBindings },
-      });
+      // Build flat action_name → key_string map for Rust
+      const rustConfig: Record<string, string> = {};
+      for (const [, binding] of Object.entries(updatedBindings)) {
+        if (binding.enabled) {
+          rustConfig[binding.action] = binding.key;
+        }
+      }
+      await invoke("update_shortcuts", { config: rustConfig });
     } catch (error) {
       console.error("Failed to apply shortcuts:", error);
     } finally {

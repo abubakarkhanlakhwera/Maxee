@@ -42,6 +42,9 @@ interface AudioTranscription {
   model: string;
 }
 
+/** Audio listening mode — Auto detects questions, General responds on trigger phrase */
+export type AudioListenMode = "auto" | "general";
+
 export type UseSystemAudioReturn = ReturnType<typeof useSystemAudio>;
 
 // ── Hook ────────────────────────────────────────────────────────────────
@@ -59,6 +62,15 @@ export function useSystemAudio() {
   const [isContinuousMode, setIsContinuousMode] = useState(false);
   const [isRecordingInContinuousMode, setIsRecordingInContinuousMode] =
     useState(false);
+
+  // Audio listen mode: "auto" (detect questions) or "general" (respond on trigger)
+  const [audioMode, setAudioModeState] = useState<AudioListenMode>(() => {
+    try {
+      const saved = localStorage.getItem("imax_audio_mode");
+      if (saved === "auto" || saved === "general") return saved;
+    } catch { /* ignore */ }
+    return "auto";
+  });
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -143,6 +155,53 @@ export function useSystemAudio() {
     };
   }, [tauriListen]);
 
+  // ── Helpers: read STT config from localStorage ─────────────────────
+
+  /** Map frontend STT provider IDs to backend provider keys */
+  const STT_PROVIDER_MAP: Record<string, string> = {
+    "openai-whisper": "openai",
+    groq: "groq",
+    deepgram: "deepgram",
+  };
+
+  const getSttConfig = useCallback(() => {
+    let provider = "openai";
+    let apiKey = "";
+
+    try {
+      // 1. Read selected STT provider from app context (persisted in localStorage)
+      const savedStt = localStorage.getItem("imax_selected_stt_provider");
+      if (savedStt) {
+        const parsed = JSON.parse(savedStt);
+        if (parsed.provider) {
+          provider = STT_PROVIDER_MAP[parsed.provider] || "openai";
+        }
+        // STT provider config may carry its own API_KEY variable
+        if (parsed.variables?.API_KEY) {
+          apiKey = parsed.variables.API_KEY;
+        }
+      }
+    } catch {
+      /* use defaults */
+    }
+
+    // 2. If no key from STT provider config, try the general API keys store
+    if (!apiKey) {
+      try {
+        const savedKeys = localStorage.getItem("imax_api_keys");
+        if (savedKeys) {
+          const keys = JSON.parse(savedKeys);
+          // Map: backend "openai" → keys["openai"], "groq" → keys["groq"]
+          apiKey = keys[provider] || "";
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    return { provider, apiKey };
+  }, []);
+
   // ── Speech detection → transcription pipeline ─────────────────────
 
   useEffect(() => {
@@ -158,12 +217,16 @@ export function useSystemAudio() {
           setIsProcessing(true);
 
           try {
+            // Read user's STT provider + API key from localStorage
+            const { provider, apiKey } = getSttConfig();
+
             // Send to backend transcription endpoint
             const result = await api.post<AudioTranscription>(
               "/api/transcribe",
               {
                 audio_base64: base64Audio,
-                provider: "openai", // default; can be made configurable
+                provider,
+                api_key: apiKey || undefined,
               },
             );
 
@@ -312,6 +375,13 @@ export function useSystemAudio() {
     setLastTranscription("");
   }, []);
 
+  const setAudioMode = useCallback((mode: AudioListenMode) => {
+    setAudioModeState(mode);
+    try {
+      localStorage.setItem("imax_audio_mode", mode);
+    } catch { /* ignore */ }
+  }, []);
+
   return {
     // State
     capturing,
@@ -323,6 +393,7 @@ export function useSystemAudio() {
     recordingProgress,
     isContinuousMode,
     isRecordingInContinuousMode,
+    audioMode,
 
     // Actions
     startCapture,
@@ -333,5 +404,6 @@ export function useSystemAudio() {
     updateVadConfig,
     setLastTranscription,
     clearTranscriptions,
+    setAudioMode,
   };
 }

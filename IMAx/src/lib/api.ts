@@ -14,6 +14,34 @@ class ApiClient {
   }
 
   /**
+   * Detect the Tauri window label synchronously.
+   * Returns "dashboard" when running in a browser or if detection fails.
+   */
+  private _getWindowLabel(): string {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const internals = (window as any).__TAURI_INTERNALS__;
+      return internals?.metadata?.currentWindow?.label || "dashboard";
+    } catch {
+      return "dashboard";
+    }
+  }
+
+  /**
+   * Check if an auth session exists in localStorage (without parsing).
+   */
+  hasAuthSession(): boolean {
+    try {
+      const raw = localStorage.getItem("imax_auth_session");
+      if (!raw) return false;
+      const session = JSON.parse(raw);
+      return !!(session?.accessToken || session?.access_token);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
    * Get the Authorization header from the cached auth session.
    * Returns empty object for /api/auth/* endpoints (no auth needed).
    */
@@ -41,14 +69,66 @@ class ApiClient {
   }
 
   /**
-   * Handle 401 responses by redirecting to auth page.
+   * Flag to prevent recursive refresh loops.
    */
-  private handleUnauthorized(path: string): void {
-    if (!path.startsWith("/api/auth") && typeof window !== "undefined") {
-      // Clear stale session and redirect to login
+  private _refreshing = false;
+
+  /**
+   * Attempt to refresh the access token using the stored refresh token.
+   * Returns true if refresh succeeded, false otherwise.
+   */
+  private async tryRefreshToken(): Promise<boolean> {
+    if (this._refreshing) return false;
+    this._refreshing = true;
+    try {
+      const raw = localStorage.getItem("imax_auth_session");
+      if (!raw) return false;
+      const session = JSON.parse(raw);
+      const rt = session?.refreshToken || session?.refresh_token;
+      if (!rt) return false;
+
+      const res = await fetch(`${this.getBaseUrl()}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: rt }),
+      });
+      if (!res.ok) return false;
+
+      const refreshed = await res.json();
+      localStorage.setItem("imax_auth_session", JSON.stringify(refreshed));
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this._refreshing = false;
+    }
+  }
+
+  /**
+   * Handle 401 responses: attempt silent token refresh, then redirect if it fails.
+   * Returns true if the refresh succeeded (caller should retry the request).
+   *
+   * Only the dashboard window should clear the session and redirect to /auth.
+   * Overlay / session windows silently swallow 401s to avoid infinite reload loops.
+   */
+  private async handleUnauthorized(path: string): Promise<boolean> {
+    if (path.startsWith("/api/auth") || typeof window === "undefined") {
+      return false;
+    }
+
+    // Try to silently refresh the token first
+    const refreshed = await this.tryRefreshToken();
+    if (refreshed) return true;
+
+    // Only the dashboard window should purge the session and redirect.
+    // Other windows (overlay, session) just return false so the caller
+    // receives the error without triggering a redirect loop.
+    const label = this._getWindowLabel();
+    if (label === "dashboard") {
       localStorage.removeItem("imax_auth_session");
       window.location.href = "/auth";
     }
+    return false;
   }
 
   async get<T>(path: string, params?: Record<string, string>): Promise<T> {
@@ -56,53 +136,95 @@ class ApiClient {
     if (params) {
       Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     }
-    const res = await fetch(url.toString(), {
+    let res = await fetch(url.toString(), {
       headers: { ...this.getAuthHeaders(path) },
     });
-    if (res.status === 401) this.handleUnauthorized(path);
+    if (res.status === 401) {
+      const retried = await this.handleUnauthorized(path);
+      if (retried) {
+        res = await fetch(url.toString(), {
+          headers: { ...this.getAuthHeaders(path) },
+        });
+      }
+    }
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
 
   async post<T>(path: string, body?: unknown): Promise<T> {
-    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+    let res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
       body: body ? JSON.stringify(body) : undefined,
     });
-    if (res.status === 401) this.handleUnauthorized(path);
+    if (res.status === 401) {
+      const retried = await this.handleUnauthorized(path);
+      if (retried) {
+        res = await fetch(`${this.getBaseUrl()}${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+      }
+    }
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
 
   async patch<T>(path: string, body: unknown): Promise<T> {
-    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+    let res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
       body: JSON.stringify(body),
     });
-    if (res.status === 401) this.handleUnauthorized(path);
+    if (res.status === 401) {
+      const retried = await this.handleUnauthorized(path);
+      if (retried) {
+        res = await fetch(`${this.getBaseUrl()}${path}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
+          body: JSON.stringify(body),
+        });
+      }
+    }
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
 
   async put<T>(path: string, body: unknown): Promise<T> {
-    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+    let res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
       body: JSON.stringify(body),
     });
-    if (res.status === 401) this.handleUnauthorized(path);
+    if (res.status === 401) {
+      const retried = await this.handleUnauthorized(path);
+      if (retried) {
+        res = await fetch(`${this.getBaseUrl()}${path}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...this.getAuthHeaders(path) },
+          body: JSON.stringify(body),
+        });
+      }
+    }
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
     return res.json();
   }
 
   async delete(path: string): Promise<void> {
-    const res = await fetch(`${this.getBaseUrl()}${path}`, {
+    let res = await fetch(`${this.getBaseUrl()}${path}`, {
       method: "DELETE",
       headers: { ...this.getAuthHeaders(path) },
     });
-    if (res.status === 401) this.handleUnauthorized(path);
+    if (res.status === 401) {
+      const retried = await this.handleUnauthorized(path);
+      if (retried) {
+        res = await fetch(`${this.getBaseUrl()}${path}`, {
+          method: "DELETE",
+          headers: { ...this.getAuthHeaders(path) },
+        });
+      }
+    }
     if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   }
 
@@ -138,6 +260,7 @@ class ApiClient {
     const decoder = new TextDecoder();
     let buffer = "";
     let conversationId: string | null = null;
+    let currentEvent = "";
 
     while (true) {
       const { done, value } = await reader.read();
@@ -148,30 +271,59 @@ class ApiClient {
       buffer = lines.pop() || "";
 
       for (const line of lines) {
+        // Capture SSE event type
         if (line.startsWith("event: ")) {
-          // event type line, skip
+          currentEvent = line.slice(7).trim();
           continue;
         }
-        if (!line.startsWith("data: ")) continue;
+        if (!line.startsWith("data: ")) {
+          // Empty line resets event (SSE spec)
+          if (line.trim() === "") currentEvent = "";
+          continue;
+        }
         const data = line.slice(6).trim();
         if (!data) continue;
 
         try {
           const parsed = JSON.parse(data);
 
-          if (parsed.type === "conversation_id" || parsed.conversation_id) {
-            conversationId = parsed.conversation_id;
-            onMetadata({ conversation_id: conversationId, type: "conversation_id" });
-          } else if (parsed.content !== undefined) {
-            onContent(parsed.content);
-          } else if (parsed.error) {
-            onError(parsed.error);
-          } else if (parsed.input_tokens !== undefined) {
-            onDone({ ...parsed, conversation_id: conversationId });
+          // Dispatch based on the tracked SSE event type
+          switch (currentEvent) {
+            case "content":
+              if (parsed.content !== undefined) onContent(parsed.content);
+              break;
+            case "metadata":
+              if (parsed.conversation_id) {
+                conversationId = parsed.conversation_id;
+              }
+              onMetadata(parsed);
+              break;
+            case "error":
+              onError(parsed.error || "Unknown error");
+              break;
+            case "done":
+              onDone({ ...parsed, conversation_id: parsed.conversation_id || conversationId });
+              break;
+            default:
+              // Fallback: infer type from data shape (pre-event servers)
+              if (parsed.type === "conversation_id" || (parsed.conversation_id && !parsed.input_tokens)) {
+                conversationId = parsed.conversation_id;
+                onMetadata({ conversation_id: conversationId, type: "conversation_id" });
+              } else if (parsed.content !== undefined) {
+                onContent(parsed.content);
+              } else if (parsed.error) {
+                onError(parsed.error);
+              } else if (parsed.input_tokens !== undefined) {
+                onDone({ ...parsed, conversation_id: conversationId });
+              }
+              break;
           }
         } catch {
           // Skip malformed lines
         }
+
+        // Reset event after processing its data
+        currentEvent = "";
       }
     }
   }
@@ -208,6 +360,15 @@ export const updateConversation = (
 
 export const deleteConversation = (id: string) =>
   api.delete(`/api/conversations/${id}`);
+
+export const generateConversationTitle = (data: {
+  conversation_id: string;
+  messages: { role: string; content: string }[];
+  provider_key: string;
+  model: string;
+  api_key?: string;
+  base_url?: string;
+}) => api.post<{ title: string; conversation_id: string }>("/api/chat/generate-title", data);
 
 export const deleteAllConversations = () =>
   api.delete("/api/conversations");
@@ -295,6 +456,15 @@ export const refreshToken = (refreshToken: string) =>
 export const logout = () =>
   api.post<{ status: string }>("/api/auth/logout");
 
+export const forgotPassword = (email: string) =>
+  api.post<{ status: string; message: string }>("/api/auth/forgot-password", { email });
+
+export const resetPassword = (accessToken: string, newPassword: string) =>
+  api.post<{ status: string; message: string }>("/api/auth/reset-password", {
+    access_token: accessToken,
+    new_password: newPassword,
+  });
+
 // Provider verification
 export const verifyProvider = (providerKey: string, apiKey: string, model: string) =>
   api.post<{ valid: boolean; latency_ms: number; status_code?: number; error?: string }>(
@@ -324,6 +494,7 @@ export const stopSync = () =>
 // Traces — LangSmith-style observability
 export const fetchTraces = (params?: {
   conversation_id?: string;
+  session_id?: string;
   status?: string;
   name?: string;
   from_date?: string;
@@ -333,6 +504,7 @@ export const fetchTraces = (params?: {
 }) =>
   api.get<{ traces: any[]; count: number }>("/api/traces", {
     ...(params?.conversation_id && { conversation_id: params.conversation_id }),
+    ...(params?.session_id && { session_id: params.session_id }),
     ...(params?.status && { status: params.status }),
     ...(params?.name && { name: params.name }),
     ...(params?.from_date && { from_date: params.from_date }),

@@ -50,13 +50,15 @@ export interface ShortcutActionPayload {
   action: string;
 }
 
-/** Monitor info returned by start_screen_capture. */
+/** Monitor info returned by list_monitors / start_screen_capture. */
 export interface MonitorInfo {
   label: string;
+  name: string;
   x: number;
   y: number;
   width: number;
   height: number;
+  is_primary: boolean;
 }
 
 /** Payload for capture area selection. */

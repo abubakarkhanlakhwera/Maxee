@@ -3,6 +3,7 @@
 import base64
 import io
 import logging
+import time
 from typing import Optional
 
 import httpx
@@ -10,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from config.settings import settings
+from services.tracing_service import get_tracing_service
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +25,8 @@ class TranscribeRequest(BaseModel):
     api_key: Optional[str] = None  # User-provided API key
     model: Optional[str] = None  # e.g. "whisper-1", "whisper-large-v3"
     language: Optional[str] = None  # ISO 639-1 language code
+    session_id: Optional[str] = None  # Link trace to session
+    conversation_id: Optional[str] = None  # Link trace to conversation
 
 
 class TranscribeResponse(BaseModel):
@@ -83,6 +87,43 @@ async def transcribe_audio(req: TranscribeRequest):
         raise HTTPException(status_code=400, detail="Audio data too small")
 
     model = req.model or STT_DEFAULT_MODELS.get(req.provider, "whisper-1")
+    audio_size_kb = len(audio_bytes) / 1024
+
+    # ── Start tracing ───────────────────────────────────────────────
+    tracer = get_tracing_service()
+    trace_ctx = None
+    stt_span_id = None
+    try:
+        trace_ctx = await tracer.start_trace(
+            name="stt_transcription",
+            run_type="chain",
+            provider_key=req.provider,
+            model=model,
+            session_id=req.session_id,
+            conversation_id=req.conversation_id,
+            input_data={
+                "provider": req.provider,
+                "model": model,
+                "audio_size_kb": round(audio_size_kb, 1),
+                "language": req.language,
+            },
+            tags=["stt", req.provider],
+            metadata={"audio_size_kb": round(audio_size_kb, 1)},
+        )
+        stt_span_id = await tracer.start_span(
+            trace_ctx,
+            name=f"stt.{req.provider}.{model}",
+            span_type="llm",
+            input_data={
+                "provider": req.provider,
+                "model": model,
+                "audio_size_kb": round(audio_size_kb, 1),
+            },
+        )
+    except Exception as e:
+        logger.warning(f"Failed to start STT tracing: {e}")
+
+    start_time = time.monotonic()
 
     try:
         if req.provider in ("openai", "groq"):
@@ -106,15 +147,55 @@ async def transcribe_audio(req: TranscribeRequest):
                 detail=f"Unsupported STT provider: {req.provider}",
             )
     except HTTPException:
+        # End trace with error status
+        latency_ms = int((time.monotonic() - start_time) * 1000)
+        if trace_ctx and stt_span_id:
+            try:
+                await tracer.end_span(trace_ctx, stt_span_id, status="error", error="STT API error")
+                await tracer.end_trace(trace_ctx, status="error", error="STT API error")
+            except Exception:
+                pass
         raise
     except Exception as e:
         logger.error(f"Transcription failed ({req.provider}): {e}")
+        if trace_ctx and stt_span_id:
+            try:
+                await tracer.end_span(trace_ctx, stt_span_id, status="error", error=str(e))
+                await tracer.end_trace(trace_ctx, status="error", error=str(e))
+            except Exception:
+                pass
         raise HTTPException(status_code=500, detail=f"Transcription failed: {e}")
 
+    latency_ms = int((time.monotonic() - start_time) * 1000)
+    result_text = text.strip()
+
+    # ── End tracing with success ────────────────────────────────────
+    if trace_ctx and stt_span_id:
+        try:
+            await tracer.end_span(
+                trace_ctx,
+                stt_span_id,
+                status="success",
+                output={"text_length": len(result_text), "text_preview": result_text[:100]},
+            )
+            await tracer.end_trace(
+                trace_ctx,
+                status="success",
+                output={"text": result_text[:200], "text_length": len(result_text)},
+            )
+        except Exception as e:
+            logger.warning(f"Failed to end STT tracing: {e}")
+
+    logger.info(
+        f"STT transcription: provider={req.provider} model={model} "
+        f"audio={audio_size_kb:.1f}KB latency={latency_ms}ms text_len={len(result_text)}"
+    )
+
     return TranscribeResponse(
-        text=text.strip(),
+        text=result_text,
         provider=req.provider,
         model=model,
+        duration_seconds=round(latency_ms / 1000, 2),
     )
 
 

@@ -16,9 +16,28 @@ router = APIRouter(prefix="/api/sync", tags=["sync"])
 
 
 async def _backfill_unsynced(db, user_id: str | None) -> int:
-    """Enqueue any 'local_only' records so they get pushed on the first sync cycle."""
+    """Enqueue any 'local_only' records so they get pushed on the first sync cycle.
+    Deduplicates against existing sync_queue entries to avoid bloat."""
     if not user_id:
         return 0
+
+    # First, clear out any stale failed items so they can be retried fresh
+    try:
+        await db.db.execute("DELETE FROM sync_queue WHERE retry_count >= max_retries")
+        await db.db.commit()
+    except Exception as e:
+        logger.debug("Failed to clear stale sync items: %s", e)
+
+    # Get existing queue entries to skip duplicates
+    existing = set()
+    try:
+        cursor = await db.db.execute(
+            "SELECT table_name || ':' || record_id || ':' || operation as key FROM sync_queue"
+        )
+        rows = await cursor.fetchall()
+        existing = {row[0] for row in rows}
+    except Exception:
+        pass
 
     count = 0
     for table in SYNCABLE_TABLES:
@@ -29,8 +48,11 @@ async def _backfill_unsynced(db, user_id: str | None) -> int:
             )
             rows = await cursor.fetchall()
             for row in rows:
-                await db.enqueue_sync(table, row["id"], "INSERT")
-                count += 1
+                key = f"{table}:{row['id']}:INSERT"
+                if key not in existing:
+                    await db.enqueue_sync(table, row["id"], "INSERT")
+                    existing.add(key)
+                    count += 1
         except Exception as e:
             # Some tables may not have user_id column — skip gracefully
             logger.debug("Backfill skip %s: %s", table, e)
@@ -147,7 +169,9 @@ async def start_sync(user: dict = Depends(get_current_user)):
         raise HTTPException(400, "Supabase not configured — set SUPABASE_URL and SUPABASE_ANON_KEY")
 
     try:
-        client = get_supabase_from_settings(url, key)
+        # Use service_role_key if available — bypasses RLS and doesn't expire
+        sync_key = settings.supabase_service_role_key or key
+        client = get_supabase_from_settings(url, sync_key)
         sync.configure(client, settings.supabase_sync_interval_sec)
         sync._user_id = user.get("user_id")
         sync._access_token = user.get("access_token")

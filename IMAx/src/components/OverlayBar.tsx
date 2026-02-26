@@ -40,12 +40,20 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
     width: number;
     height: number;
   } | null>(null);
+  const [screenshotQueue, setScreenshotQueue] = useState<
+    Array<{ base64: string; width: number; height: number }>
+  >([]);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
   const [isAudioCapturing, setIsAudioCapturing] = useState(false);
   const [isBackendOnline, setIsBackendOnline] = useState(true);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScreenshotPressRef = useRef<number>(0);
+  const screenshotTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Keep a ref to screenshotQueue so async callbacks see the latest value
+  const screenshotQueueRef = useRef(screenshotQueue);
+  screenshotQueueRef.current = screenshotQueue;
 
   // Detect Tauri environment
   useEffect(() => {
@@ -64,24 +72,32 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
     };
   }, []);
 
-  // Toggle system audio capture (T072)
+  // Toggle system audio capture (T072) — emit cross-window event so SessionApp
+  // can control audio through useSystemAudio hook (which has the full transcription pipeline).
   const toggleSystemAudio = useCallback(async () => {
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      if (isAudioCapturing) {
-        await invoke("stop_system_audio_capture");
-        setIsAudioCapturing(false);
-      } else {
-        await invoke("start_system_audio_capture", {
-          vadConfig: null,
-          deviceId: null,
-        });
-        setIsAudioCapturing(true);
-      }
+      const { emit } = await import("@tauri-apps/api/event");
+      await emit("system-audio-toggle");
     } catch {
       // Not in Tauri or audio not available
     }
-  }, [isAudioCapturing]);
+  }, []);
+
+  // Listen for system-audio-state events from SessionApp to sync the icon
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        unlisten = await listen<{ capturing: boolean }>("system-audio-state", (event) => {
+          setIsAudioCapturing(event.payload.capturing);
+        });
+      } catch {
+        // Not in Tauri context
+      }
+    })();
+    return () => { if (unlisten) unlisten(); };
+  }, []);
 
   // Listen for backend-status events (T075)
   useEffect(() => {
@@ -386,9 +402,155 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
                 await invoke("start_screen_capture");
               } catch { /* capture not available */ }
               break;
+            case "screenshot_capture": {
+              // Double-press detection: 400ms window
+              const now = Date.now();
+              const isDouble = now - lastScreenshotPressRef.current < 400;
+              lastScreenshotPressRef.current = now;
+
+              // Clear any pending single-press timer
+              if (screenshotTimerRef.current) {
+                clearTimeout(screenshotTimerRef.current);
+                screenshotTimerRef.current = null;
+              }
+
+              try {
+                const b64: string = await invoke("capture_monitor_screenshot", { monitorIndex: 0 });
+                const shot = { base64: b64, width: 1920, height: 1080 };
+
+                if (isDouble) {
+                  // Double press: queue this screenshot, then send all to LLM
+                  const allShots = [...screenshotQueueRef.current, shot];
+                  setScreenshotQueue([]);
+
+                  // Build attached_files from all queued screenshots
+                  const attachedFiles = allShots.map((s, i) => ({
+                    id: crypto.randomUUID(),
+                    name: `screenshot-${i + 1}-${Date.now()}.png`,
+                    type: "image/png",
+                    base64: s.base64,
+                    data: s.base64,
+                    size: Math.round(s.base64.length * 0.75),
+                  }));
+
+                  // Auto-submit with screenshots
+                  const userMessage: ChatMessage = {
+                    id: crypto.randomUUID(),
+                    role: "user",
+                    content: input.trim() || `Analyze ${allShots.length === 1 ? "this screenshot" : `these ${allShots.length} screenshots`}`,
+                    timestamp: Date.now(),
+                    attached_files: attachedFiles,
+                  };
+
+                  // Clear pending screenshot if any
+                  setPendingScreenshot(null);
+
+                  setIsLoading(true);
+                  setError(null);
+                  setResponse("");
+
+                  if (!isExpanded) {
+                    await expand();
+                  }
+
+                  let history = [...conversationHistory, userMessage];
+                  if (isKeepEngaged && history.length > 20) {
+                    history = history.slice(-20);
+                  }
+                  setConversationHistory(history);
+                  setInput("");
+
+                  const messages = history.map((msg) => ({
+                    role: msg.role,
+                    content: msg.content,
+                  }));
+
+                  // Get provider config
+                  let providerKey = "openai";
+                  let model = "gpt-4o";
+                  let apiKey = "";
+                  let systemPrompt = "You are a helpful AI assistant.";
+                  let responseSettings = { responseLength: "auto", language: "English" };
+                  try {
+                    const { safeLocalStorage } = await import("@/lib");
+                    const { STORAGE_KEYS } = await import("@/config");
+                    const providerData = safeLocalStorage.getItem(STORAGE_KEYS.SELECTED_AI_PROVIDER);
+                    if (providerData) {
+                      const parsed = JSON.parse(providerData);
+                      providerKey = parsed.provider || "openai";
+                      const vars = parsed.variables || {};
+                      model = vars.model || "gpt-4o";
+                      apiKey = vars.api_key || "";
+                    }
+                    if (!apiKey) {
+                      const poolData = safeLocalStorage.getItem("imax_api_keys");
+                      if (poolData) {
+                        const pool = JSON.parse(poolData);
+                        const key = pool.find((k: any) => k.provider_key === providerKey && k.is_active);
+                        if (key) apiKey = key.api_key;
+                      }
+                    }
+                    const { getResponseSettings } = await import("@/lib/storage/response-settings.storage");
+                    responseSettings = getResponseSettings();
+                  } catch { /* defaults */ }
+
+                  const abortController = new AbortController();
+                  abortControllerRef.current = abortController;
+                  let fullResponse = "";
+                  try {
+                    const { api } = await import("@/lib/api");
+                    await api.streamChat(
+                      {
+                        provider_key: providerKey,
+                        model,
+                        messages,
+                        system_prompt: systemPrompt,
+                        api_key: apiKey || undefined,
+                        conversation_id: currentConversationId || undefined,
+                        mode_id: activeMode?.id || undefined,
+                        response_length: responseSettings.responseLength || undefined,
+                        language: responseSettings.language || undefined,
+                        stream: true,
+                      },
+                      (content) => { fullResponse += content; setResponse(fullResponse); },
+                      (meta) => { if (meta.conversation_id) setCurrentConversationId(meta.conversation_id as string); },
+                      (errorMsg) => { setError(errorMsg); setIsLoading(false); },
+                      (doneData) => {
+                        if (doneData.conversation_id) setCurrentConversationId(doneData.conversation_id as string);
+                        const assistantMessage: ChatMessage = {
+                          id: (doneData.message_id as string) || crypto.randomUUID(),
+                          role: "assistant",
+                          content: fullResponse,
+                          timestamp: Date.now(),
+                          input_tokens: doneData.input_tokens as number,
+                          output_tokens: doneData.output_tokens as number,
+                          cost_usd: doneData.cost_usd as number,
+                          model_used: doneData.model as string,
+                          provider_key: doneData.provider as string,
+                          latency_ms: doneData.latency_ms as number,
+                        };
+                        setConversationHistory((prev) => [...prev, assistantMessage]);
+                        setIsLoading(false);
+                      },
+                      abortController.signal
+                    );
+                  } catch (err: any) {
+                    if (err.name !== "AbortError") setError(err.message || "Failed to get response");
+                    setIsLoading(false);
+                  }
+                } else {
+                  // Single press: queue the screenshot silently
+                  setScreenshotQueue((prev) => [...prev, shot]);
+                }
+              } catch {
+                // capture not available
+              }
+              break;
+            }
             case "toggle_system_audio":
             case "toggle_recording":
-              toggleSystemAudio();
+              // SessionApp handles the actual toggle via useSystemAudio hook.
+              // We receive state updates via system-audio-state event.
               break;
             default:
               break;
@@ -399,7 +561,7 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
       }
     })();
     return () => { if (unlisten) unlisten(); };
-  }, [toggleSystemAudio]);
+  }, [toggleSystemAudio, input, conversationHistory, currentConversationId, isExpanded, expand, isKeepEngaged, activeMode]);
 
   // Listen for screenshot-captured event (T066 — screenshot flow)
   useEffect(() => {
@@ -520,6 +682,23 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
           </button>
         )}
 
+        {/* Screenshot queue indicator */}
+        {screenshotQueue.length > 0 && (
+          <button
+            onClick={() => setScreenshotQueue([])}
+            className="flex items-center gap-1 text-[10px] font-medium text-purple-400 px-1.5 py-0.5 bg-purple-400/10 rounded-full hover:bg-purple-400/20 transition-colors"
+            title={`${screenshotQueue.length} screenshot${screenshotQueue.length > 1 ? "s" : ""} queued — press Ctrl+Shift+X twice to send. Click to clear.`}
+          >
+            <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <path d="m21 15-5-5L5 21" />
+            </svg>
+            <span>{screenshotQueue.length}x</span>
+            <XIcon className="w-2.5 h-2.5" />
+          </button>
+        )}
+
         {/* Input field */}
         <input
           ref={inputRef}
@@ -527,7 +706,7 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder={pendingScreenshot ? "Describe what you want to know about this screenshot..." : "Ask anything..."}
+          placeholder={pendingScreenshot ? "Describe what you want to know about this screenshot..." : screenshotQueue.length > 0 ? `${screenshotQueue.length} screenshot${screenshotQueue.length > 1 ? "s" : ""} queued — double-press Ctrl+Shift+X to send` : "Ask anything..."}
           className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 outline-none border-none"
           autoFocus
         />

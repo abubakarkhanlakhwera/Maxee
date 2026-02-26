@@ -26,7 +26,7 @@ PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS conversations (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL DEFAULT '',
-    title TEXT NOT NULL DEFAULT 'New Conversation',
+    title TEXT NOT NULL DEFAULT 'Untitled',
     provider_key TEXT,
     model TEXT,
     system_prompt_id TEXT,
@@ -405,7 +405,7 @@ class DatabaseService:
             (
                 conv_id,
                 data.get("user_id", ""),
-                data.get("title", "New Conversation"),
+                data.get("title", "Untitled"),
                 data.get("provider_key"),
                 data.get("model"),
                 data.get("system_prompt_id"),
@@ -529,10 +529,10 @@ class DatabaseService:
         return _row_to_dict(row) if row else None
 
     async def _update_conversation_aggregates(self, conversation_id: str):
-        """Recalculate conversation aggregates from messages."""
+        """Recalculate conversation aggregates from messages (count user messages only)."""
         cursor = await self.db.execute(
             """SELECT
-                 COUNT(*) as message_count,
+                 COUNT(CASE WHEN role = 'user' THEN 1 END) as message_count,
                  COALESCE(SUM(input_tokens), 0) as total_input_tokens,
                  COALESCE(SUM(output_tokens), 0) as total_output_tokens,
                  COALESCE(SUM(cost_usd), 0.0) as total_cost_usd
@@ -1318,6 +1318,7 @@ class DatabaseService:
         self,
         user_id: Optional[str] = None,
         conversation_id: Optional[str] = None,
+        session_id: Optional[str] = None,
         status: Optional[str] = None,
         from_date: Optional[str] = None,
         to_date: Optional[str] = None,
@@ -1334,6 +1335,9 @@ class DatabaseService:
         if conversation_id:
             query += " AND conversation_id = ?"
             params.append(conversation_id)
+        if session_id:
+            query += " AND session_id = ?"
+            params.append(session_id)
         if status:
             query += " AND status = ?"
             params.append(status)

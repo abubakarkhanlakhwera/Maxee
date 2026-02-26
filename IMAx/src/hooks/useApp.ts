@@ -10,7 +10,14 @@ export const useAppOverlay = () => {
       try {
         const config = getShortcutsConfig();
         const { invoke } = await import("@tauri-apps/api/core");
-        await invoke("update_shortcuts", { config });
+        // Transform to the flat key_combo → action_name map that Rust expects
+        const rustConfig: Record<string, string> = {};
+        for (const [, binding] of Object.entries(config.bindings)) {
+          if (binding.enabled) {
+            rustConfig[binding.key] = binding.action;
+          }
+        }
+        await invoke("update_shortcuts", { config: rustConfig });
       } catch (error) {
         console.error("Failed to initialize shortcuts:", error);
       }

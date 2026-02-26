@@ -1,18 +1,27 @@
 /**
- * ChatArea — Displays chat messages and AI responses inline within the overlay card.
- * Replaces the old Popover-based response display.
+ * ChatArea — Scrollable chat history with all messages visible.
+ * Shows quick actions in empty state. Auto-scrolls on new content.
  */
 
-import { useRef, useEffect } from "react";
+import { useRef, useEffect, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { ScrollArea, Markdown } from "@/components";
 import type { ChatMessage } from "@/types/completion";
+
+interface QuickAction {
+  label: string;
+  icon: ReactNode;
+  prompt: string;
+}
 
 interface ChatAreaProps {
   response: string;
   conversationHistory: ChatMessage[];
   isLoading: boolean;
   error: string | null;
+  /** Quick actions shown only when conversation is empty */
+  quickActions?: QuickAction[];
+  onQuickAction?: (prompt: string) => void;
 }
 
 export const ChatArea = ({
@@ -20,6 +29,8 @@ export const ChatArea = ({
   conversationHistory,
   isLoading,
   error,
+  quickActions,
+  onQuickAction,
 }: ChatAreaProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -40,18 +51,32 @@ export const ChatArea = ({
 
   if (!hasContent) {
     return (
-      <div className="flex-1 flex items-center justify-center p-4">
+      <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3">
         <p className="text-xs text-zinc-600 select-none">
           Ask about your screen or conversation
         </p>
+        {quickActions && quickActions.length > 0 && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {quickActions.map((action) => (
+              <button
+                key={action.label}
+                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/60 rounded-md transition-colors cursor-pointer border border-zinc-700/30"
+                onClick={() => onQuickAction?.(action.prompt)}
+              >
+                {action.icon}
+                <span>{action.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     );
   }
 
   return (
-    <ScrollArea ref={scrollRef} className="flex-1">
-      <div className="p-3 space-y-3">
-        {/* Render older messages */}
+    <ScrollArea ref={scrollRef} className="flex-1 min-h-0 overflow-hidden">
+      <div className="px-2 min-[500px]:px-3 py-2 space-y-2 max-w-full overflow-hidden">
+        {/* All conversation messages */}
         {conversationHistory
           .filter((_, index) => {
             // Skip the latest assistant message if we're showing streaming response
@@ -65,36 +90,38 @@ export const ChatArea = ({
               key={message.id}
               className={`text-sm ${
                 message.role === "user"
-                  ? "text-zinc-300 border-l-2 border-blue-500/40 pl-2"
+                  ? "text-emerald-400 border-l-2 border-emerald-500/40 pl-2 py-0.5"
                   : "text-zinc-200"
               }`}
             >
               {message.role === "user" ? (
-                <p className="text-xs">{message.content}</p>
+                <p className="text-xs leading-relaxed text-emerald-400">{message.content}</p>
               ) : (
-                <Markdown>{message.content}</Markdown>
+                <div className="max-w-full overflow-hidden">
+                  <Markdown>{message.content}</Markdown>
+                </div>
               )}
             </div>
           ))}
 
-        {/* Error display */}
+        {/* Error */}
         {error && (
           <div className="p-2 bg-red-500/10 border border-red-500/20 rounded text-xs text-red-400">
             {error}
           </div>
         )}
 
-        {/* Loading indicator */}
+        {/* Loading */}
         {isLoading && !response && (
-          <div className="flex items-center gap-2 text-zinc-400 animate-pulse select-none">
-            <Loader2 className="size-3.5 animate-spin" />
+          <div className="flex items-center gap-2 text-zinc-400 animate-pulse select-none py-1">
+            <Loader2 className="size-3 animate-spin" />
             <span className="text-xs">Thinking...</span>
           </div>
         )}
 
-        {/* Current streaming response */}
+        {/* Streaming response */}
         {response && (
-          <div className="text-sm">
+          <div className="text-sm text-zinc-200 max-w-full overflow-hidden">
             <Markdown>{response}</Markdown>
           </div>
         )}

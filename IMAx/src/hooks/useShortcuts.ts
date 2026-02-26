@@ -47,6 +47,11 @@ function getDefaultBindings(): Record<string, ShortcutBinding> {
       key: `${ctrl}+Shift+S`,
       enabled: true,
     },
+    screenshot_capture: {
+      action: "screenshot_capture",
+      key: `${ctrl}+Shift+X`,
+      enabled: true,
+    },
     toggle_system_audio: {
       action: "toggle_system_audio",
       key: `${ctrl}+Shift+A`,
@@ -72,6 +77,21 @@ function getDefaultBindings(): Record<string, ShortcutBinding> {
       key: `${ctrl}+Right`,
       enabled: true,
     },
+    increase_opacity: {
+      action: "increase_opacity",
+      key: `${ctrl}+Shift+=`,
+      enabled: true,
+    },
+    decrease_opacity: {
+      action: "decrease_opacity",
+      key: `${ctrl}+Shift+-`,
+      enabled: true,
+    },
+    toggle_maximize: {
+      action: "toggle_maximize",
+      key: `${ctrl}+Shift+M`,
+      enabled: true,
+    },
   };
 }
 
@@ -82,11 +102,15 @@ export const SHORTCUT_ACTION_LABELS: Record<string, { name: string; description:
   toggle_keep_engaged: { name: "Toggle Keep Engaged", description: "Toggle multi-turn conversation mode" },
   toggle_recording: { name: "Toggle Recording", description: "Start or stop audio recording" },
   screenshot: { name: "Screenshot", description: "Start screen capture selection" },
+  screenshot_capture: { name: "Quick Screenshot", description: "Single: queue screenshot. Double (XX): capture & send all to AI" },
   toggle_system_audio: { name: "Toggle System Audio", description: "Start or stop system audio capture" },
   move_window_up: { name: "Move Window Up", description: "Move overlay window up" },
   move_window_down: { name: "Move Window Down", description: "Move overlay window down" },
   move_window_left: { name: "Move Window Left", description: "Move overlay window left" },
   move_window_right: { name: "Move Window Right", description: "Move overlay window right" },
+  increase_opacity: { name: "Increase Opacity", description: "Make session window more opaque (Ctrl+Shift+=)" },
+  decrease_opacity: { name: "Decrease Opacity", description: "Make session window more transparent (Ctrl+Shift+-)" },
+  toggle_maximize: { name: "Toggle Maximize", description: "Maximize or restore the session window (Ctrl+Shift+M)" },
 };
 
 export function useShortcuts() {
@@ -110,16 +134,17 @@ export function useShortcuts() {
   const syncToRust = useCallback(async (config: Record<string, ShortcutBinding>) => {
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      // Build the config map: shortcut_key_string → action_name
+      // Build the config map: action_name → shortcut_key_string
+      // Rust expects { "toggle_window": "Control+\\", ... }
       const rustConfig: Record<string, string> = {};
       for (const [, binding] of Object.entries(config)) {
         if (binding.enabled) {
-          rustConfig[binding.key] = binding.action;
+          rustConfig[binding.action] = binding.key;
         }
       }
       await invoke("update_shortcuts", { config: rustConfig });
-    } catch {
-      // Not in Tauri context
+    } catch (e) {
+      console.warn("Failed to sync shortcuts to Rust:", e);
     }
   }, []);
 

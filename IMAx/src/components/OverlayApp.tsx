@@ -16,6 +16,7 @@ export default function OverlayApp() {
     })();
 
     // Set transparent background
+    document.documentElement.classList.add("overlay-transparent");
     document.documentElement.style.background = "transparent";
     document.body.style.background = "transparent";
   }, []);

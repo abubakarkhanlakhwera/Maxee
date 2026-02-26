@@ -34,6 +34,7 @@ class ChatCompletionRequest(BaseModel):
     api_key: Optional[str] = Field(None, description="API key (overrides server default)")
     base_url: Optional[str] = Field(None, description="Custom base URL")
     conversation_id: Optional[str] = Field(None, description="Existing conversation to append to")
+    session_id: Optional[str] = Field(None, description="Frontend session ID for linking traces to sessions")
     mode_id: Optional[str] = Field(None, description="Active mode ID — resolves mode system prompt on backend")
     temperature: float = Field(0.7, ge=0, le=2)
     max_tokens: Optional[int] = Field(None, ge=1)

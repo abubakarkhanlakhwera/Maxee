@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchUsageSummary, fetchDailyCosts, fetchModelUsage } from "@/lib/api";
 import { SessionHistory, CostOverview } from "./components";
-import { ScrollArea } from "@/components/ui";
 import { Button, OverlayPanel } from "@/components";
 import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useSession } from "@/contexts/session.context";
-import { PlayIcon, Loader2, SparklesIcon } from "lucide-react";
+import { PlayIcon, Loader2, SparklesIcon, PauseIcon } from "lucide-react";
 
 interface PeriodSummary {
   total_requests: number;
@@ -47,7 +46,7 @@ const Dashboard = () => {
   const [showOverlay, setShowOverlay] = useState(false);
   const [overlayError, setOverlayError] = useState<string | null>(null);
 
-  const { status, startSession, endSession, elapsed, sessions } = useSession();
+  const { status, startSession, endSession, pauseSession, resumeSession, renameSession, elapsed, sessions, currentSession } = useSession();
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -85,7 +84,30 @@ const Dashboard = () => {
       }
       return;
     }
-    // Start session + open overlay window (Rust hides dashboard automatically)
+
+    if (status === "paused" && currentSession) {
+      // Resume the paused session — reopen overlay with same conversation
+      setOverlayStarting(true);
+      setOverlayError(null);
+      resumeSession(currentSession.id);
+      const isInTauri = !!(window as any).__TAURI_INTERNALS__;
+      if (isInTauri) {
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          await invoke("open_overlay");
+        } catch (error) {
+          pauseSession();
+          const message = error instanceof Error ? error.message : String(error);
+          setOverlayError(message || "Failed to open session window.");
+        }
+      } else {
+        setShowOverlay(true);
+      }
+      setOverlayStarting(false);
+      return;
+    }
+
+    // Start new session + open overlay window (Rust hides dashboard automatically)
     setOverlayStarting(true);
     setOverlayError(null);
     startSession();
@@ -111,10 +133,67 @@ const Dashboard = () => {
     setOverlayStarting(false);
   };
 
+  /** Resume a specific session from history */
+  const handleResumeSession = async (sessionId: string) => {
+    setOverlayStarting(true);
+    setOverlayError(null);
+    const session = resumeSession(sessionId);
+    if (!session) {
+      setOverlayStarting(false);
+      return;
+    }
+
+    const isInTauri = !!(window as any).__TAURI_INTERNALS__;
+    if (isInTauri) {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("open_overlay");
+      } catch (error) {
+        pauseSession();
+        const message = error instanceof Error ? error.message : String(error);
+        setOverlayError(message || "Failed to open session window.");
+      }
+    } else {
+      setShowOverlay(true);
+    }
+    setOverlayStarting(false);
+  };
+
+  /** Open any session (paused or idle) in overlay with its conversation */
+  const handleOpenSession = async (session: import("@/contexts/session.context").Session) => {
+    // Don't open if another session is running
+    if (status === "in-progress") return;
+
+    setOverlayStarting(true);
+    setOverlayError(null);
+
+    // Resume the session (works for both paused and idle — keeps conversationId intact)
+    const resumed = resumeSession(session.id);
+    if (!resumed) {
+      setOverlayStarting(false);
+      return;
+    }
+
+    const isInTauri = !!(window as any).__TAURI_INTERNALS__;
+    if (isInTauri) {
+      try {
+        const { invoke } = await import("@tauri-apps/api/core");
+        await invoke("open_overlay");
+      } catch (error) {
+        pauseSession();
+        const message = error instanceof Error ? error.message : String(error);
+        setOverlayError(message || "Failed to open session window.");
+      }
+    } else {
+      setShowOverlay(true);
+    }
+    setOverlayStarting(false);
+  };
+
   return (
     <div className="flex flex-1 flex-col h-full relative">
       {/* Dashboard Header */}
-      <header className="flex items-center justify-between px-6 pt-8 pb-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 pt-8 pb-4">
         <div className="flex items-center gap-3">
           <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
             <SparklesIcon className="size-5 text-primary-foreground" />
@@ -133,7 +212,9 @@ const Dashboard = () => {
             variant={status === "in-progress" ? "destructive" : "outline"}
             className={cn(
               "cursor-pointer gap-2 min-w-[180px] justify-center",
-              status !== "in-progress" &&
+              status === "paused" &&
+                "bg-amber-600 text-white hover:bg-amber-700 border-amber-600",
+              status === "idle" &&
                 "bg-foreground text-background hover:bg-foreground/90 hover:text-background border-foreground"
             )}
             size="lg"
@@ -150,6 +231,11 @@ const Dashboard = () => {
                 <span className="text-xs opacity-80 ml-1">
                   {formatElapsed(elapsed)}
                 </span>
+              </>
+            ) : status === "paused" ? (
+              <>
+                <PauseIcon className="size-4" />
+                <span>Resume Session</span>
               </>
             ) : (
               <>
@@ -169,11 +255,11 @@ const Dashboard = () => {
       )}
 
       {/* Divider */}
-      <div className="border-b border-border mx-6" />
+      <div className="border-b border-border mx-4 sm:mx-6" />
 
-      {/* Content */}
-      <ScrollArea className="flex-1">
-        <div className="px-6 py-6 space-y-8">
+      {/* Content — scrollable */}
+      <div className="flex-1 overflow-y-auto">
+        <div className="px-4 sm:px-6 py-6 flex flex-col gap-6">
           {/* Cost Analytics Overview */}
           <CostOverview
             loading={loading}
@@ -184,9 +270,20 @@ const Dashboard = () => {
           />
 
           {/* Session History */}
-          <SessionHistory sessions={sessions} />
+          <div className="min-h-90">
+            <SessionHistory
+              sessions={sessions}
+              onResume={handleResumeSession}
+              onRename={renameSession}
+              onOpen={handleOpenSession}
+              hasActiveSession={status === "in-progress"}
+              onViewChat={(conversationId) => {
+                window.location.href = `/chats/view/${conversationId}`;
+              }}
+            />
+          </div>
         </div>
-      </ScrollArea>
+      </div>
 
       {/* Browser-mode overlay panel (fallback when Tauri is not available) */}
       {showOverlay && (

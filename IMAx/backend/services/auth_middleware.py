@@ -3,10 +3,12 @@ Auth middleware — JWT verification for FastAPI endpoints.
 
 Decodes Supabase JWTs to extract user_id and email.
 Supports both ECC (ES256) via JWKS and legacy HS256 via shared secret.
-In offline mode, accepts expired tokens if the signature is still valid (grace mode per R14).
+In offline mode, accepts expired tokens if the signature is still valid (grace mode per R14),
+capped at 24 hours to prevent indefinite use of stale tokens.
 """
 
 import logging
+import time
 import jwt
 from jwt import PyJWKClient
 from fastapi import Depends, HTTPException, status
@@ -101,13 +103,19 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
         payload = _decode_with_secret(token, verify_exp=True)
 
     # ── 2. Grace mode (R14): accept expired but validly-signed tokens
+    #    Capped at 24 hours — tokens expired longer than that are rejected.
     if payload is None:
         grace_payload = _decode_with_jwks(token, verify_exp=False)
         if grace_payload is None:
             grace_payload = _decode_with_secret(token, verify_exp=False)
         if grace_payload:
-            logger.info("Accepted expired token in grace mode for user %s", grace_payload.get("sub"))
-            payload = grace_payload
+            exp = grace_payload.get("exp", 0)
+            max_grace_sec = 86400  # 24 hours
+            if exp and (time.time() - exp) <= max_grace_sec:
+                logger.info("Accepted expired token in grace mode for user %s", grace_payload.get("sub"))
+                payload = grace_payload
+            else:
+                logger.warning("Rejected expired token beyond 24h grace window for user %s", grace_payload.get("sub"))
 
     if payload is None:
         logger.warning("JWT verification failed for token")

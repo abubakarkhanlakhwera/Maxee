@@ -1,15 +1,17 @@
 import { useState, useCallback, useRef } from "react";
 import { useApp } from "@/contexts/app.context";
-import { api } from "@/lib/api";
+import { api, fetchConversation, generateConversationTitle } from "@/lib/api";
 import { generateId } from "@/lib";
-import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config";
+import { MARKDOWN_FORMATTING_INSTRUCTIONS, ALL_ALLOWED_MIMES, getFileSizeLimit, formatFileSize, MAX_FILES } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import { useApiKeys } from "./useApiKeys";
+import { useModes } from "./useModes";
 
-export const useCompletion = () => {
+export const useCompletion = (sessionId?: string | null) => {
   const { systemPrompt, selectedAIProvider } = useApp();
   const { getApiKey } = useApiKeys();
+  const { activeMode } = useModes();
 
   const [input, setInput] = useState("");
   const [response, setResponse] = useState("");
@@ -18,7 +20,9 @@ export const useCompletion = () => {
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
+  const [conversationTitle, setConversationTitle] = useState<string | null>(null);
   const [metadata, setMetadata] = useState<Record<string, unknown> | null>(null);
+  const titleGeneratedRef = useRef(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -29,6 +33,7 @@ export const useCompletion = () => {
     setAttachedFiles([]);
     setCurrentConversationId(null);
     setConversationHistory([]);
+    setConversationTitle(null);
     setMetadata(null);
   }, []);
 
@@ -112,6 +117,8 @@ export const useCompletion = () => {
             system_prompt: enhancedSystemPrompt,
             api_key: apiKey || undefined,
             conversation_id: currentConversationId || undefined,
+            session_id: sessionId || undefined,
+            mode_id: activeMode?.id || undefined,
             stream: true,
             response_length: responseSettings.responseLength,
             language: responseSettings.language,
@@ -134,8 +141,12 @@ export const useCompletion = () => {
           },
           // onDone
           (doneData) => {
+            const convId = (doneData.conversation_id as string) || currentConversationId;
             if (doneData.conversation_id) {
               setCurrentConversationId(doneData.conversation_id as string);
+            }
+            if (doneData.conversation_title) {
+              setConversationTitle(doneData.conversation_title as string);
             }
 
             const assistantMessage: ChatMessage = {
@@ -151,8 +162,41 @@ export const useCompletion = () => {
               latency_ms: doneData.latency_ms as number,
             };
 
-            setConversationHistory((prev) => [...prev, assistantMessage]);
+            setConversationHistory((prev) => {
+              const updated = [...prev, assistantMessage];
+
+              // Auto-generate title via AI after enough user messages
+              const convTitle = (doneData.conversation_title as string) || "";
+              const isUntitled = !convTitle || convTitle === "Untitled";
+              if (isUntitled && !titleGeneratedRef.current && convId) {
+                const userMsgs = updated.filter((m) => m.role === "user");
+                // Trigger when: 2+ user messages, OR 1st message is long enough (>50 chars)
+                const shouldGenerate = userMsgs.length >= 2 || (userMsgs.length === 1 && userMsgs[0].content.length > 50);
+                if (shouldGenerate) {
+                  titleGeneratedRef.current = true;
+                  generateConversationTitle({
+                    conversation_id: convId,
+                    messages: userMsgs.map((m) => ({ role: m.role, content: m.content })),
+                    provider_key: providerKey,
+                    model,
+                    api_key: apiKey || undefined,
+                  })
+                    .then((res) => {
+                      if (res.title) {
+                        setConversationTitle(res.title);
+                      }
+                    })
+                    .catch((err) => {
+                      console.warn("Auto-title generation failed:", err);
+                      titleGeneratedRef.current = false; // allow retry
+                    });
+                }
+              }
+
+              return updated;
+            });
             setMetadata(doneData);
+            setResponse(""); // Clear streaming buffer — history now owns this message
             setIsLoading(false);
           },
           abortController.signal
@@ -169,23 +213,93 @@ export const useCompletion = () => {
 
   const addFiles = useCallback(
     (files: File[]) => {
-      const newFiles: AttachedFile[] = [];
       for (const file of files) {
-        if (attachedFiles.length + newFiles.length >= 6) break;
+        if (attachedFiles.length >= MAX_FILES) break;
 
-        const reader = new FileReader();
-        reader.onload = () => {
-          const base64 = (reader.result as string).split(",")[1];
-          const attachedFile: AttachedFile = {
-            id: generateId(),
-            name: file.name,
-            type: file.type,
-            base64,
-            size: file.size,
+        // Validate file type
+        if (!ALL_ALLOWED_MIMES.has(file.type) && !file.type.startsWith("image/")) {
+          console.warn(`[addFiles] Unsupported file type: ${file.type} (${file.name})`);
+          continue;
+        }
+
+        // Validate file size
+        const sizeLimit = getFileSizeLimit(file.type);
+        if (file.size > sizeLimit) {
+          console.warn(
+            `[addFiles] File too large: ${file.name} (${formatFileSize(file.size)}) exceeds limit of ${formatFileSize(sizeLimit)}`
+          );
+          continue;
+        }
+
+        if (file.type.startsWith("image/")) {
+          // Compress & resize images to reduce network payload
+          const img = new Image();
+          const objectUrl = URL.createObjectURL(file);
+          img.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+
+            // Determine target dimensions (max 1024px on longest side)
+            const MAX_DIM = 1024;
+            let { width, height } = img;
+            if (width > MAX_DIM || height > MAX_DIM) {
+              const scale = MAX_DIM / Math.max(width, height);
+              width = Math.round(width * scale);
+              height = Math.round(height * scale);
+            }
+
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) return;
+            ctx.drawImage(img, 0, 0, width, height);
+
+            // Encode as JPEG for photos, PNG for transparent images
+            const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+            const quality = outputType === "image/jpeg" ? 0.8 : undefined;
+            const dataUrl = canvas.toDataURL(outputType, quality);
+            const base64 = dataUrl.split(",")[1];
+
+            const attachedFile: AttachedFile = {
+              id: generateId(),
+              name: file.name,
+              type: outputType,
+              base64,
+              size: Math.round(base64.length * 0.75), // approximate decoded size
+            };
+            setAttachedFiles((prev) => (prev.length < MAX_FILES ? [...prev, attachedFile] : prev));
           };
-          setAttachedFiles((prev) => [...prev, attachedFile]);
-        };
-        reader.readAsDataURL(file);
+          img.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            // Fallback: send raw if image decoding fails
+            const reader = new FileReader();
+            reader.onload = () => {
+              const base64 = (reader.result as string).split(",")[1];
+              setAttachedFiles((prev) =>
+                prev.length < MAX_FILES
+                  ? [...prev, { id: generateId(), name: file.name, type: file.type, base64, size: file.size }]
+                  : prev
+              );
+            };
+            reader.readAsDataURL(file);
+          };
+          img.src = objectUrl;
+        } else {
+          // Non-image files: read as-is
+          const reader = new FileReader();
+          reader.onload = () => {
+            const base64 = (reader.result as string).split(",")[1];
+            const attachedFile: AttachedFile = {
+              id: generateId(),
+              name: file.name,
+              type: file.type,
+              base64,
+              size: file.size,
+            };
+            setAttachedFiles((prev) => (prev.length < MAX_FILES ? [...prev, attachedFile] : prev));
+          };
+          reader.readAsDataURL(file);
+        }
       }
     },
     [attachedFiles]
@@ -193,6 +307,50 @@ export const useCompletion = () => {
 
   const removeFile = useCallback((id: string) => {
     setAttachedFiles((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  /** Load an existing conversation from the backend and populate history. */
+  const loadConversation = useCallback(async (conversationId: string) => {
+    try {
+      const result = await fetchConversation(conversationId);
+      const msgs: ChatMessage[] = (result.messages || []).map((m: any) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+        timestamp: m.created_at ? new Date(m.created_at).getTime() : undefined,
+        attached_files: m.attached_files,
+        input_tokens: m.input_tokens,
+        output_tokens: m.output_tokens,
+        cost_usd: m.cost_usd,
+        model_used: m.model_used,
+        provider_key: m.provider_key,
+        latency_ms: m.latency_ms,
+        finish_reason: m.finish_reason,
+        created_at: m.created_at,
+      }));
+
+      setCurrentConversationId(conversationId);
+      setConversationHistory(msgs);
+      setResponse("");
+      setError(null);
+      setInput("");
+      setAttachedFiles([]);
+    } catch (err: any) {
+      setError(err.message || "Failed to load conversation");
+    }
+  }, []);
+
+  /** Start a brand-new conversation (clears everything). */
+  const startNewConversation = useCallback(() => {
+    setCurrentConversationId(null);
+    setConversationHistory([]);
+    setConversationTitle(null);
+    setResponse("");
+    setError(null);
+    setInput("");
+    setAttachedFiles([]);
+    setMetadata(null);
+    titleGeneratedRef.current = false;
   }, []);
 
   return {
@@ -204,11 +362,14 @@ export const useCompletion = () => {
     attachedFiles,
     currentConversationId,
     conversationHistory,
+    conversationTitle,
     metadata,
     submitMessage,
     stopGeneration,
     clearState,
     addFiles,
     removeFile,
+    loadConversation,
+    startNewConversation,
   };
 };

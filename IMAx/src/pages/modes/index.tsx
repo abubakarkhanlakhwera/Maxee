@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import {
   Button,
   Input,
@@ -12,6 +12,7 @@ import {
   ScrollArea,
 } from "@/components";
 import { useModes } from "@/hooks";
+import { api } from "@/lib/api";
 import { PageLayout } from "@/layouts";
 import type { QuickAction } from "@/types/modes";
 import {
@@ -23,6 +24,7 @@ import {
   LayoutGrid,
   GripVertical,
   XIcon,
+  FileTextIcon,
 } from "lucide-react";
 
 const Modes = () => {
@@ -43,11 +45,40 @@ const Modes = () => {
   const [form, setForm] = useState<{
     name: string;
     description: string;
+    system_prompt: string;
     quick_actions: QuickAction[];
-  }>({ name: "", description: "", quick_actions: [] });
+  }>({ name: "", description: "", system_prompt: "", quick_actions: [] });
+
+  // System prompt for the currently selected mode (detail view)
+  const [selectedModePrompt, setSelectedModePrompt] = useState<string>("");
+  const [selectedModePromptBuiltIn, setSelectedModePromptBuiltIn] = useState(false);
+  const [loadingPrompt, setLoadingPrompt] = useState(false);
+
+  // Fetch system prompt when selected mode changes
+  const fetchModePrompt = useCallback(async (modeId: string) => {
+    setLoadingPrompt(true);
+    try {
+      const result = await api.get<{ prompt: string; is_built_in: boolean }>(
+        `/api/modes/${modeId}/system-prompt`
+      );
+      setSelectedModePrompt(result.prompt || "");
+      setSelectedModePromptBuiltIn(result.is_built_in || false);
+    } catch {
+      setSelectedModePrompt("");
+      setSelectedModePromptBuiltIn(false);
+    } finally {
+      setLoadingPrompt(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (selectedMode?.id) {
+      fetchModePrompt(selectedMode.id);
+    }
+  }, [selectedMode?.id, fetchModePrompt]);
 
   const handleCreateEmpty = () => {
-    setForm({ name: "", description: "", quick_actions: [] });
+    setForm({ name: "", description: "", system_prompt: "", quick_actions: [] });
     setShowCreateDialog(true);
   };
 
@@ -55,13 +86,23 @@ const Modes = () => {
     if (!form.name.trim()) return;
     setSaving(true);
     try {
-      await createMode({
+      const created = await createMode({
         name: form.name,
         description: form.description || undefined,
         quick_actions: form.quick_actions.length > 0 ? form.quick_actions : undefined,
       });
+      // Save system prompt if provided
+      if (created && form.system_prompt.trim()) {
+        try {
+          await api.put(`/api/modes/${created.id}/system-prompt`, {
+            prompt: form.system_prompt.trim(),
+          });
+        } catch (err) {
+          console.error("Failed to save system prompt:", err);
+        }
+      }
       setShowCreateDialog(false);
-      setForm({ name: "", description: "", quick_actions: [] });
+      setForm({ name: "", description: "", system_prompt: "", quick_actions: [] });
     } catch (err) {
       console.error("Failed to create mode:", err);
     } finally {
@@ -69,16 +110,26 @@ const Modes = () => {
     }
   };
 
-  const handleEditClick = (modeId: string) => {
+  const handleEditClick = async (modeId: string) => {
     const mode = modes.find((m) => m.id === modeId);
     if (!mode) return;
     setEditingModeId(modeId);
     setForm({
       name: mode.name,
       description: mode.description || "",
+      system_prompt: "",
       quick_actions: mode.quick_actions || [],
     });
     setShowEditDialog(true);
+    // Fetch system prompt for the editing mode
+    try {
+      const result = await api.get<{ prompt: string; is_built_in: boolean }>(
+        `/api/modes/${modeId}/system-prompt`
+      );
+      setForm((prev) => ({ ...prev, system_prompt: result.prompt || "" }));
+    } catch {
+      // ignore
+    }
   };
 
   const handleSaveEdit = async () => {
@@ -95,6 +146,18 @@ const Modes = () => {
           description: form.description,
           quick_actions: form.quick_actions,
         });
+        // Save system prompt
+        try {
+          await api.put(`/api/modes/${editingModeId}/system-prompt`, {
+            prompt: form.system_prompt.trim(),
+          });
+        } catch (err) {
+          console.error("Failed to save system prompt:", err);
+        }
+      }
+      // Refresh the detail view prompt
+      if (selectedMode?.id === editingModeId) {
+        fetchModePrompt(editingModeId);
       }
       setShowEditDialog(false);
       setEditingModeId(null);
@@ -274,6 +337,29 @@ const Modes = () => {
                 </div>
               )}
 
+              {/* System Prompt */}
+              <div>
+                <h3 className="text-sm font-medium mb-2 flex items-center gap-1.5">
+                  <FileTextIcon className="size-3.5" /> System Prompt
+                  {selectedModePromptBuiltIn && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-normal">
+                      Built-in
+                    </span>
+                  )}
+                </h3>
+                {loadingPrompt ? (
+                  <div className="text-xs text-muted-foreground italic">Loading...</div>
+                ) : selectedModePrompt ? (
+                  <div className="p-3 rounded-lg border border-border bg-muted/20 text-sm text-foreground/80 whitespace-pre-wrap leading-relaxed">
+                    {selectedModePrompt}
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-lg border border-dashed border-border text-sm text-muted-foreground italic">
+                    No system prompt configured. {!selectedMode.is_built_in && "Click Edit to add one."}
+                  </div>
+                )}
+              </div>
+
               <div className="flex gap-2 pt-2">
                 {!selectedMode.is_built_in && (
                   <Button
@@ -326,6 +412,19 @@ const Modes = () => {
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 disabled={saving}
               />
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">System Prompt</label>
+              <Textarea
+                placeholder="You are an AI assistant that... (defines how the AI behaves in this mode)"
+                className="min-h-[100px] max-h-[250px] resize-y font-mono text-sm"
+                value={form.system_prompt}
+                onChange={(e) => setForm({ ...form, system_prompt: e.target.value })}
+                disabled={saving}
+              />
+              <p className="text-xs text-muted-foreground/70">
+                The system prompt defines how the AI assistant behaves when this mode is active
+              </p>
             </div>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -403,7 +502,7 @@ const Modes = () => {
             <DialogDescription>
               {modes.find((m) => m.id === editingModeId)?.is_built_in
                 ? "Built-in modes can only be enabled/disabled."
-                : "Update this mode's name, description, and quick actions."}
+                : "Update this mode's name, description, system prompt, and quick actions."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 px-6 overflow-y-auto flex-1">
@@ -428,6 +527,19 @@ const Modes = () => {
                     onChange={(e) => setForm({ ...form, description: e.target.value })}
                     disabled={saving}
                   />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">System Prompt</label>
+                  <Textarea
+                    placeholder="You are an AI assistant that... (defines how the AI behaves in this mode)"
+                    className="min-h-[100px] max-h-[250px] resize-y font-mono text-sm"
+                    value={form.system_prompt}
+                    onChange={(e) => setForm({ ...form, system_prompt: e.target.value })}
+                    disabled={saving}
+                  />
+                  <p className="text-xs text-muted-foreground/70">
+                    The system prompt defines how the AI assistant behaves when this mode is active
+                  </p>
                 </div>
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
