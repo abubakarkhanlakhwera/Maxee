@@ -97,7 +97,7 @@ export const ChatArea = ({
               {message.role === "user" ? (
                 <p className="text-xs leading-relaxed text-emerald-400">{message.content}</p>
               ) : (
-                <div className="max-w-full overflow-hidden">
+                <div className="overlay-response prose prose-invert prose-sm max-w-none">
                   <Markdown>{message.content}</Markdown>
                 </div>
               )}
@@ -121,7 +121,7 @@ export const ChatArea = ({
 
         {/* Streaming response */}
         {response && (
-          <div className="text-sm text-zinc-200 max-w-full overflow-hidden">
+          <div className="overlay-response prose prose-invert prose-sm max-w-none">
             <Markdown>{response}</Markdown>
           </div>
         )}

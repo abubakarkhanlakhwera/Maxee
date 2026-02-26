@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components";
 import { safeLocalStorage } from "@/lib";
 import { useApiKeys } from "@/hooks/useApiKeys";
+import { STT_MODELS } from "@/config/stt.constants"
 
 const STT_VARS_CACHE_KEY = "imax_stt_provider_vars_cache";
 
@@ -42,7 +43,6 @@ export const SttProviders = ({
   selectedSttProvider,
   onSetSelectedSttProvider,
   sttVariables,
-  selectedAIProvider,
 }: UseSettingsReturn) => {
   const [localSelectedProvider, setLocalSelectedProvider] =
     useState<ResultJSON | null>(null);
@@ -81,14 +81,13 @@ export const SttProviders = ({
   }, [selectedSttProvider?.provider]);
 
   // --- Shared API key logic ---
+  // Map the current STT provider to the AI provider that shares the same company
   const mappedAiProviderId =
     STT_TO_AI_PROVIDER_MAP[selectedSttProvider?.provider] || null;
 
-  // Check if the AI provider is from the same company AND has an API key set
+  // Check if that AI provider has an API key set
   const sharedApiKey =
-    mappedAiProviderId
-      ? getApiKey(mappedAiProviderId) || null
-      : null;
+    mappedAiProviderId ? getApiKey(mappedAiProviderId) || null : null;
 
   // Auto-fill the STT API key from the AI provider when same company
   useEffect(() => {
@@ -148,8 +147,220 @@ export const SttProviders = ({
     ? "Custom Provider"
     : selectedSttProvider?.provider;
 
+  // ── Render helpers ────────────────────────────────────────────────
+
+  /** 1. Model dropdown (only when provider has predefined models) */
+  const renderModelSelector = () => {
+    const models = STT_MODELS[selectedSttProvider?.provider] || [];
+    const modelVar = findKeyAndValue("model");
+    if (models.length === 0 || !modelVar) return null;
+
+    const currentModel = selectedSttProvider?.variables?.[modelVar.key] || "";
+    const defaultModel =
+      models.find((m) => m.isDefault)?.value || models[0]?.value || "";
+    const effectiveModel = currentModel || defaultModel;
+
+    // Auto-persist default when nothing stored yet
+    if (!currentModel && defaultModel && selectedSttProvider) {
+      setTimeout(() => {
+        onSetSelectedSttProvider({
+          ...selectedSttProvider,
+          variables: {
+            ...selectedSttProvider.variables,
+            [modelVar.key]: defaultModel,
+          },
+        });
+      }, 0);
+    }
+
+    return (
+      <div className="space-y-2">
+        <Header
+          title="Model"
+          description={`Select the ${providerDisplayName} model to use for transcription.`}
+        />
+        <Selection
+          selected={effectiveModel}
+          options={models.map((m) => ({
+            label: `${m.label} (${m.value})`,
+            value: m.value,
+          }))}
+          placeholder="Choose a model"
+          onChange={(value) => {
+            if (!modelVar?.key || !selectedSttProvider) return;
+            onSetSelectedSttProvider({
+              ...selectedSttProvider,
+              variables: {
+                ...selectedSttProvider.variables,
+                [modelVar.key]: value,
+              },
+            });
+          }}
+        />
+      </div>
+    );
+  };
+
+  /** 2. API Key section — shared badge when reusing AI provider key, else manual input */
+  const renderApiKey = () => {
+    if (!findKeyAndValue("api_key")) return null;
+
+    // Shared key from the same-company AI provider
+    if (sharedApiKey) {
+      return (
+        <div className="space-y-2">
+          <Header
+            title="API Key"
+            description={`Using API key from your ${mappedAiProviderId} AI provider — same company, no extra key needed.`}
+          />
+          <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border border-input/30 text-sm text-muted-foreground">
+            <LinkIcon className="h-4 w-4 shrink-0 text-green-500" />
+            <span>
+              Linked to <strong>{mappedAiProviderId}</strong> AI provider key
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    // Manual key entry
+    return (
+      <div className="space-y-2">
+        <Header
+          title="API Key"
+          description={`Enter your ${providerDisplayName} API key for speech-to-text. Your key is stored locally and never shared.`}
+        />
+        <div className="flex gap-2">
+          <Input
+            type="password"
+            placeholder="**********"
+            value={getApiKeyValue()}
+            onChange={(value) => {
+              const apiKeyVar = findKeyAndValue("api_key");
+              if (!apiKeyVar || !selectedSttProvider) return;
+              onSetSelectedSttProvider({
+                ...selectedSttProvider,
+                variables: {
+                  ...selectedSttProvider.variables,
+                  [apiKeyVar.key]:
+                    typeof value === "string" ? value : value.target.value,
+                },
+              });
+            }}
+            onKeyDown={(e) => {
+              const apiKeyVar = findKeyAndValue("api_key");
+              if (!apiKeyVar || !selectedSttProvider) return;
+              onSetSelectedSttProvider({
+                ...selectedSttProvider,
+                variables: {
+                  ...selectedSttProvider.variables,
+                  [apiKeyVar.key]: (e.target as HTMLInputElement).value,
+                },
+              });
+            }}
+            disabled={false}
+            className="flex-1 h-11 border-1 border-input/50 focus:border-primary/50 transition-colors"
+          />
+          {isApiKeyEmpty() ? (
+            <Button
+              onClick={() => {
+                const apiKeyVar = findKeyAndValue("api_key");
+                if (!apiKeyVar || !selectedSttProvider || isApiKeyEmpty())
+                  return;
+                onSetSelectedSttProvider({
+                  ...selectedSttProvider,
+                  variables: {
+                    ...selectedSttProvider.variables,
+                    [apiKeyVar.key]: getApiKeyValue(),
+                  },
+                });
+              }}
+              disabled={isApiKeyEmpty()}
+              size="icon"
+              className="shrink-0 h-11 w-11"
+              title="Submit API Key"
+            >
+              <KeyIcon className="h-4 w-4" />
+            </Button>
+          ) : (
+            <Button
+              onClick={() => {
+                const apiKeyVar = findKeyAndValue("api_key");
+                if (!apiKeyVar || !selectedSttProvider) return;
+                onSetSelectedSttProvider({
+                  ...selectedSttProvider,
+                  variables: {
+                    ...selectedSttProvider.variables,
+                    [apiKeyVar.key]: "",
+                  },
+                });
+              }}
+              size="icon"
+              variant="destructive"
+              className="shrink-0 h-11 w-11"
+              title="Remove API Key"
+            >
+              <TrashIcon className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  /** 3. Extra variables (excluding api_key + model when dropdown is shown) */
+  const renderExtraVars = () => {
+    const models = STT_MODELS[selectedSttProvider?.provider] || [];
+    const filtered = sttVariables?.filter((variable) => {
+      if (variable.key === findKeyAndValue("api_key")?.key) return false;
+      if (models.length > 0 && variable.key === "model") return false;
+      return true;
+    });
+
+    if (!filtered || filtered.length === 0) return null;
+
+    return (
+      <div className="space-y-4">
+        {filtered.map((variable) => {
+          const val =
+            variable?.key && selectedSttProvider?.variables
+              ? selectedSttProvider.variables[variable.key] || ""
+              : "";
+          return (
+            <div className="space-y-1" key={variable?.key}>
+              <Header
+                title={variable?.value || ""}
+                description={`Add your preferred ${variable?.key?.replace(
+                  /_/g,
+                  " "
+                )} for ${providerDisplayName}`}
+              />
+              <TextInput
+                placeholder={`Enter ${providerDisplayName} ${variable?.key?.replace(/_/g, " ") || "value"}`}
+                value={val}
+                onChange={(value) => {
+                  if (!variable?.key || !selectedSttProvider) return;
+                  onSetSelectedSttProvider({
+                    ...selectedSttProvider,
+                    variables: {
+                      ...selectedSttProvider.variables,
+                      [variable.key]: value,
+                    },
+                  });
+                }}
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
+  // ── Render ────────────────────────────────────────────────────────
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {/* Step 1: Select provider */}
       <div className="space-y-2">
         <Header
           title="Select STT Provider"
@@ -172,167 +383,23 @@ export const SttProviders = ({
         />
       </div>
 
+      {/* Step 2: Select model */}
+      {renderModelSelector()}
+
+      {/* Step 3: API key */}
+      {renderApiKey()}
+
+      {/* Endpoint info (collapsed / secondary) */}
       {localSelectedProvider ? (
-        <Header
-          title={`Method: ${
-            localSelectedProvider?.method || "Invalid"
-          }, Endpoint: ${localSelectedProvider?.url || "Invalid"}`}
-          description="If you want to use a different url or method, you can create a custom STT provider."
-        />
+        <p className="text-xs text-muted-foreground">
+          <span className="font-medium text-foreground/70">Endpoint:</span>{" "}
+          {localSelectedProvider?.method || "POST"}{" "}
+          {localSelectedProvider?.url || "—"}
+        </p>
       ) : null}
 
-      {/* API Key section — show shared badge when reusing AI provider key */}
-      {findKeyAndValue("api_key") ? (
-        sharedApiKey ? (
-          <div className="space-y-2">
-            <Header
-              title="API Key"
-              description={`Using API key from your ${selectedAIProvider?.provider} AI provider — same company, no extra key needed.`}
-            />
-            <div className="flex items-center gap-2 px-3 py-2 rounded-md bg-muted/50 border border-input/30 text-sm text-muted-foreground">
-              <LinkIcon className="h-4 w-4 shrink-0 text-green-500" />
-              <span>
-                Linked to <strong>{selectedAIProvider?.provider}</strong> AI
-                provider key
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <Header
-              title="API Key"
-              description={`Enter your ${providerDisplayName} API key for speech-to-text. Your key is stored locally and never shared.`}
-            />
-
-            <div className="space-y-2">
-              <div className="flex gap-2">
-                <Input
-                  type="password"
-                  placeholder="**********"
-                  value={getApiKeyValue()}
-                  onChange={(value) => {
-                    const apiKeyVar = findKeyAndValue("api_key");
-                    if (!apiKeyVar || !selectedSttProvider) return;
-
-                    onSetSelectedSttProvider({
-                      ...selectedSttProvider,
-                      variables: {
-                        ...selectedSttProvider.variables,
-                        [apiKeyVar.key]:
-                          typeof value === "string"
-                            ? value
-                            : value.target.value,
-                      },
-                    });
-                  }}
-                  onKeyDown={(e) => {
-                    const apiKeyVar = findKeyAndValue("api_key");
-                    if (!apiKeyVar || !selectedSttProvider) return;
-
-                    onSetSelectedSttProvider({
-                      ...selectedSttProvider,
-                      variables: {
-                        ...selectedSttProvider.variables,
-                        [apiKeyVar.key]: (e.target as HTMLInputElement).value,
-                      },
-                    });
-                  }}
-                  disabled={false}
-                  className="flex-1 h-11 border-1 border-input/50 focus:border-primary/50 transition-colors"
-                />
-                {isApiKeyEmpty() ? (
-                  <Button
-                    onClick={() => {
-                      const apiKeyVar = findKeyAndValue("api_key");
-                      if (
-                        !apiKeyVar ||
-                        !selectedSttProvider ||
-                        isApiKeyEmpty()
-                      )
-                        return;
-
-                      onSetSelectedSttProvider({
-                        ...selectedSttProvider,
-                        variables: {
-                          ...selectedSttProvider.variables,
-                          [apiKeyVar.key]: getApiKeyValue(),
-                        },
-                      });
-                    }}
-                    disabled={isApiKeyEmpty()}
-                    size="icon"
-                    className="shrink-0 h-11 w-11"
-                    title="Submit API Key"
-                  >
-                    <KeyIcon className="h-4 w-4" />
-                  </Button>
-                ) : (
-                  <Button
-                    onClick={() => {
-                      const apiKeyVar = findKeyAndValue("api_key");
-                      if (!apiKeyVar || !selectedSttProvider) return;
-
-                      onSetSelectedSttProvider({
-                        ...selectedSttProvider,
-                        variables: {
-                          ...selectedSttProvider.variables,
-                          [apiKeyVar.key]: "",
-                        },
-                      });
-                    }}
-                    size="icon"
-                    variant="destructive"
-                    className="shrink-0 h-11 w-11"
-                    title="Remove API Key"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-        )
-      ) : null}
-
-      <div className="space-y-4 mt-2">
-        {sttVariables
-          ?.filter(
-            (variable) => variable.key !== findKeyAndValue("api_key")?.key
-          )
-          .map((variable) => {
-            const getVariableValue = () => {
-              if (!variable?.key || !selectedSttProvider?.variables) return "";
-              return selectedSttProvider.variables[variable.key] || "";
-            };
-
-            return (
-              <div className="space-y-1" key={variable?.key}>
-                <Header
-                  title={variable?.value || ""}
-                  description={`Add your preferred ${variable?.key?.replace(
-                    /_/g,
-                    " "
-                  )} for ${providerDisplayName}`}
-                />
-                <TextInput
-                  placeholder={`Enter ${providerDisplayName} ${variable?.key?.replace(/_/g, " ") || "value"}`}
-                  value={getVariableValue()}
-                  onChange={(value) => {
-                    if (!variable?.key || !selectedSttProvider) return;
-
-                    onSetSelectedSttProvider({
-                      ...selectedSttProvider,
-                      variables: {
-                        ...selectedSttProvider.variables,
-                        [variable.key]: value,
-                      },
-                    });
-                  }}
-                />
-              </div>
-            );
-          })}
-      </div>
+      {/* Step 4: Other variables */}
+      {renderExtraVars()}
     </div>
   );
 };

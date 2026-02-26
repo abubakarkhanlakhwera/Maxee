@@ -109,7 +109,7 @@ export function OverlayPopover({
                   <span>{msg.content}</span>
                 </div>
               ) : (
-                <div className="prose prose-invert prose-sm max-w-none">
+                <div className="overlay-response prose prose-invert prose-sm max-w-none">
                   <Markdown>{msg.content}</Markdown>
                 </div>
               )}
@@ -141,7 +141,7 @@ export function OverlayPopover({
 
         {/* Current streaming response */}
         {response && !error && (
-          <div className="text-sm text-zinc-200 prose prose-invert prose-sm max-w-none">
+          <div className="overlay-response prose prose-invert prose-sm max-w-none">
             <Markdown isStreaming={isLoading}>{response}</Markdown>
           </div>
         )}

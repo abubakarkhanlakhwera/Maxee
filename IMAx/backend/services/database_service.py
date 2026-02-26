@@ -384,7 +384,10 @@ class DatabaseService:
             return 0
 
     async def _maybe_enqueue(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
-        """Conditionally enqueue a sync item if sync is enabled."""
+        """Conditionally enqueue a sync item if sync is enabled.
+        Traces, spans, and feedback are local-only observability data and are NEVER synced."""
+        if table_name in ("traces", "spans", "feedback"):
+            return  # local-only — never sync to Supabase
         if self._sync_enabled:
             await self.enqueue_sync(table_name, record_id, operation, payload)
 
@@ -1267,7 +1270,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
         row = await cursor.fetchone()
-        await self._maybe_enqueue("traces", trace_id, "INSERT")
+        # Traces are local-only observability data — do NOT enqueue for Supabase sync
         return _row_to_dict(row) if row else {"id": trace_id}
 
     async def update_trace(self, trace_id: str, data: dict) -> Optional[dict]:
@@ -1291,9 +1294,6 @@ class DatabaseService:
         if not sets:
             return None
 
-        # Mark for sync
-        sets.append("sync_status = 'pending'")
-
         params.append(trace_id)
         query = f"UPDATE traces SET {', '.join(sets)} WHERE id = ?"
         await self.db.execute(query, params)
@@ -1301,7 +1301,7 @@ class DatabaseService:
 
         cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
         row = await cursor.fetchone()
-        await self._maybe_enqueue("traces", trace_id, "UPDATE")
+        # Traces are local-only — no sync enqueue
         return _row_to_dict(row) if row else None
 
     async def get_trace(self, trace_id: str, user_id: Optional[str] = None) -> Optional[dict]:
@@ -1556,7 +1556,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
         row = await cursor.fetchone()
-        await self._maybe_enqueue("spans", span_id, "INSERT")
+        # Spans are local-only observability data — do NOT enqueue for Supabase sync
         return _row_to_dict(row) if row else {"id": span_id}
 
     async def update_span(self, span_id: str, data: dict) -> Optional[dict]:
@@ -1579,7 +1579,6 @@ class DatabaseService:
         if not sets:
             return None
 
-        sets.append("sync_status = 'pending'")
         params.append(span_id)
         query = f"UPDATE spans SET {', '.join(sets)} WHERE id = ?"
         await self.db.execute(query, params)
@@ -1587,7 +1586,7 @@ class DatabaseService:
 
         cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
         row = await cursor.fetchone()
-        await self._maybe_enqueue("spans", span_id, "UPDATE")
+        # Spans are local-only — no sync enqueue
         return _row_to_dict(row) if row else None
 
     async def get_spans_for_trace(self, trace_id: str) -> list[dict]:
@@ -1632,7 +1631,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM feedback WHERE id = ?", (fb_id,))
         row = await cursor.fetchone()
-        await self._maybe_enqueue("feedback", fb_id, "INSERT")
+        # Feedback is local-only observability data — do NOT enqueue for Supabase sync
 
         # Update trace's feedback_score if trace_id provided
         if data.get("trace_id") and data.get("score") is not None:
@@ -1641,7 +1640,6 @@ class DatabaseService:
                 (data["score"], data.get("comment"), data["trace_id"]),
             )
             await self.db.commit()
-            await self._maybe_enqueue("traces", data["trace_id"], "UPDATE")
 
         return _row_to_dict(row) if row else {"id": fb_id}
 
@@ -1851,59 +1849,43 @@ class DatabaseService:
         return m
 
     async def update_mode(self, user_id: str, mode_id: str, data: dict) -> Optional[dict]:
-        """Update a mode for a user. Built-in modes only allow is_active/sort_order changes."""
+        """Update a mode for a user. All modes (including built-in) are fully editable."""
         existing = await self.get_mode(mode_id, user_id)
         if existing is None:
             return None
 
         now = _now()
-        if existing["is_built_in"]:
-            # Built-in modes: only allow is_active and sort_order updates
-            await self.db.execute(
-                "UPDATE modes SET is_active = ?, sort_order = ?, updated_at = ?, sync_status = 'local_only' WHERE id = ? AND user_id = ?",
-                (
-                    int(data.get("is_active", existing["is_active"])),
-                    data.get("sort_order", existing["sort_order"]),
-                    now,
-                    mode_id,
-                    user_id,
-                ),
-            )
-        else:
-            # Custom modes: update all editable fields
-            quick_actions = data.get("quick_actions", existing["quick_actions"])
-            if isinstance(quick_actions, list):
-                quick_actions = json.dumps(quick_actions)
+        quick_actions = data.get("quick_actions", existing["quick_actions"])
+        if isinstance(quick_actions, list):
+            quick_actions = json.dumps(quick_actions)
 
-            await self.db.execute(
-                """UPDATE modes SET name = ?, description = ?, system_prompt_id = ?,
-                   quick_actions = ?, is_active = ?, sort_order = ?,
-                   updated_at = ?, sync_status = 'local_only'
-                   WHERE id = ? AND user_id = ?""",
-                (
-                    data.get("name", existing["name"]),
-                    data.get("description", existing["description"]),
-                    data.get("system_prompt_id", existing["system_prompt_id"]),
-                    quick_actions,
-                    int(data.get("is_active", existing["is_active"])),
-                    data.get("sort_order", existing["sort_order"]),
-                    now,
-                    mode_id,
-                    user_id,
-                ),
-            )
+        await self.db.execute(
+            """UPDATE modes SET name = ?, description = ?, system_prompt_id = ?,
+               quick_actions = ?, is_active = ?, sort_order = ?,
+               updated_at = ?, sync_status = 'local_only'
+               WHERE id = ? AND user_id = ?""",
+            (
+                data.get("name", existing["name"]),
+                data.get("description", existing["description"]),
+                data.get("system_prompt_id", existing["system_prompt_id"]),
+                quick_actions,
+                int(data.get("is_active", existing["is_active"])),
+                data.get("sort_order", existing["sort_order"]),
+                now,
+                mode_id,
+                user_id,
+            ),
+        )
 
         await self.db.commit()
         await self.enqueue_sync("modes", mode_id, "UPDATE")
         return await self.get_mode(mode_id, user_id)
 
     async def delete_mode(self, user_id: str, mode_id: str) -> bool:
-        """Delete a custom mode. Returns False for built-in modes."""
+        """Delete any mode (including built-in). Returns False if not found."""
         existing = await self.get_mode(mode_id, user_id)
         if existing is None:
             return False
-        if existing["is_built_in"]:
-            return False  # Built-in modes cannot be deleted
 
         await self.db.execute(
             "DELETE FROM modes WHERE id = ? AND user_id = ?",

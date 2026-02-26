@@ -14,7 +14,7 @@ export const useAppOverlay = () => {
         const rustConfig: Record<string, string> = {};
         for (const [, binding] of Object.entries(config.bindings)) {
           if (binding.enabled) {
-            rustConfig[binding.key] = binding.action;
+            rustConfig[binding.action] = binding.key;
           }
         }
         await invoke("update_shortcuts", { config: rustConfig });

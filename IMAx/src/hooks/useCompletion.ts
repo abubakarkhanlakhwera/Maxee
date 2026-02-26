@@ -2,7 +2,7 @@ import { useState, useCallback, useRef } from "react";
 import { useApp } from "@/contexts/app.context";
 import { api, fetchConversation, generateConversationTitle } from "@/lib/api";
 import { generateId } from "@/lib";
-import { MARKDOWN_FORMATTING_INSTRUCTIONS, ALL_ALLOWED_MIMES, getFileSizeLimit, formatFileSize, MAX_FILES } from "@/config";
+import { MARKDOWN_FORMATTING_INSTRUCTIONS, ALL_ALLOWED_MIMES, getFileSizeLimit, formatFileSize, MAX_FILES, MAX_CONTEXT_MESSAGES, ATTACHMENT_RECENCY_LIMIT } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import { useApiKeys } from "./useApiKeys";
@@ -66,29 +66,54 @@ export const useCompletion = (sessionId?: string | null) => {
       setInput("");
       setAttachedFiles([]);
 
-      // Build messages for API
-      const messages = [
-        ...conversationHistory.map((msg) => ({
+      // ── Smart context window ──────────────────────────────────────
+      // Keep only the most recent messages within budget, strip attachments
+      // from older messages to reduce payload size and API latency.
+      const history = conversationHistory;
+      const total = history.length;
+      const windowStart = Math.max(0, total - MAX_CONTEXT_MESSAGES);
+      const recentHistory = history.slice(windowStart);
+
+      // If we trimmed messages, prepend a summary of what was dropped
+      const droppedCount = total - recentHistory.length;
+      const contextPrefix = droppedCount > 0
+        ? `[Context: ${droppedCount} earlier messages omitted for brevity]\n\n`
+        : "";
+
+      const messages = recentHistory.map((msg, idx) => {
+        const files = msg.attachedFiles || msg.attached_files || [];
+        // Only keep full attachment data for the most recent N messages
+        const isRecent = idx >= recentHistory.length - ATTACHMENT_RECENCY_LIMIT;
+        return {
           role: msg.role,
           content: msg.content,
-          attached_files: (msg.attachedFiles || msg.attached_files || []).map((f) => ({
-            name: f.name,
-            type: f.type,
-            size: f.size,
-            data: f.base64 || f.data || "",
-          })),
+          attached_files: isRecent
+            ? files.map((f) => ({
+                name: f.name,
+                type: f.type,
+                size: f.size,
+                data: f.base64 || f.data || "",
+              }))
+            : [], // strip heavy base64 data from older messages
+        };
+      });
+
+      // Inject context-dropped note into the first message if needed
+      if (contextPrefix && messages.length > 0) {
+        messages[0] = { ...messages[0], content: contextPrefix + messages[0].content };
+      }
+
+      // Append the new user message
+      messages.push({
+        role: "user" as const,
+        content: text,
+        attached_files: attachedFiles.map((f) => ({
+          name: f.name,
+          type: f.type,
+          size: f.size,
+          data: f.base64 || f.data || "",
         })),
-        {
-          role: "user" as const,
-          content: text,
-          attached_files: attachedFiles.map((f) => ({
-            name: f.name,
-            type: f.type,
-            size: f.size,
-            data: f.base64 || f.data || "",
-          })),
-        },
-      ];
+      });
 
       // Get provider config
       const providerKey = selectedAIProvider.provider || "openai";

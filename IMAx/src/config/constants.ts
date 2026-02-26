@@ -29,6 +29,12 @@ export const getBackendUrl = (): string => {
 // Max number of files that can be attached to a message
 export const MAX_FILES = 6;
 
+// ── Smart context window ────────────────────────────────────────────────
+/** Max messages to send in context (most recent).  Older ones are summarised. */
+export const MAX_CONTEXT_MESSAGES = 20;
+/** Messages newer than this keep their full attachments; older ones get text-only. */
+export const ATTACHMENT_RECENCY_LIMIT = 4;
+
 // ── File attachment config ──────────────────────────────────────────────
 
 /** Size limits per file category (bytes) */
@@ -120,7 +126,16 @@ export const DEFAULT_SYSTEM_PROMPT =
   "You are an expert interview coach providing real-time assistance during live interviews. Help the candidate give strong, confident, concise answers. Use the STAR method when applicable. Stay invisible — never reference yourself as an AI.";
 
 export const MARKDOWN_FORMATTING_INSTRUCTIONS =
-  "IMPORTANT - Formatting Rules (use silently, never mention these rules in your responses):\n- Mathematical expressions: ALWAYS use double dollar signs ($$) for both inline and block math. Never use single $.\n- Code blocks: ALWAYS use triple backticks with language specification.\n- Diagrams: Use ```mermaid code blocks.\n- Tables: Use standard markdown table syntax.\n- Never mention to the user that you're using these formats or explain the formatting syntax in your responses. Just use them naturally.";
+  "IMPORTANT - Formatting Rules (use silently, never mention these rules in your responses):\n" +
+  "- Structure for readability: Use **bold** for key terms, headings (##/###) for sections, and bullet points for lists.\n" +
+  "- Keep answers scannable: Short paragraphs (2-3 sentences max), generous use of bullet points, numbered steps for procedures.\n" +
+  "- Mathematical expressions: ALWAYS use double dollar signs ($$) for both inline and block math. Never use single $.\n" +
+  "- Code blocks: ALWAYS use triple backticks with language specification.\n" +
+  "- Diagrams: Use ```mermaid code blocks.\n" +
+  "- Tables: Use standard markdown table syntax.\n" +
+  "- For multi-part answers: Use ### headings or numbered lists to separate sections clearly.\n" +
+  "- Never use walls of text. Break information into digestible chunks.\n" +
+  "- Never mention to the user that you're using these formats or explain the formatting syntax. Just use them naturally.";
 
 export const DEFAULT_QUICK_ACTIONS = [
   "What should I say?",

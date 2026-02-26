@@ -250,6 +250,152 @@ pre code {
   padding: 0 !important;
 }
 
+/* ── Eye-friendly overlay response typography ───────────────────── */
+/* Makes AI responses easy to scan: spacious, clear hierarchy, soft colors */
+
+.overlay-response {
+  font-size: 0.8125rem !important;      /* 13px — compact but legible */
+  line-height: 1.7 !important;           /* generous breathing room */
+  letter-spacing: 0.01em !important;
+  color: #d4d4d8 !important;             /* zinc-300 — soft on dark bg */
+}
+
+/* Headings — clear visual anchors */
+.overlay-response h1,
+.overlay-response h2,
+.overlay-response h3,
+.overlay-response h4 {
+  color: #fafafa !important;
+  font-weight: 600 !important;
+  margin-top: 1em !important;
+  margin-bottom: 0.4em !important;
+  letter-spacing: 0.02em !important;
+}
+
+.overlay-response h1 { font-size: 1.05rem !important; }
+.overlay-response h2 { font-size: 0.95rem !important; }
+.overlay-response h3 { font-size: 0.875rem !important; }
+.overlay-response h4 { font-size: 0.8125rem !important; }
+
+/* Paragraphs — comfortable spacing */
+.overlay-response p {
+  margin-top: 0.45em !important;
+  margin-bottom: 0.45em !important;
+}
+
+/* Bold text — pop out for quick scanning */
+.overlay-response strong {
+  color: #fafafa !important;
+  font-weight: 600 !important;
+}
+
+/* Lists — clear indentation, nice bullet style, breathing room */
+.overlay-response ul {
+  list-style: none !important;
+  padding-left: 0.75rem !important;
+  margin-top: 0.3em !important;
+  margin-bottom: 0.3em !important;
+}
+
+.overlay-response ul li {
+  position: relative !important;
+  padding-left: 1rem !important;
+  margin-bottom: 0.35em !important;
+}
+
+.overlay-response ul li::before {
+  content: "•" !important;
+  position: absolute !important;
+  left: 0 !important;
+  color: #a78bfa !important;              /* violet-400 — visible accent */
+  font-weight: 700 !important;
+}
+
+/* Nested sub-bullets */
+.overlay-response ul ul li::before {
+  content: "▸" !important;
+  color: #818cf8 !important;              /* indigo-400 */
+  font-size: 0.75em !important;
+}
+
+/* Ordered lists — clean numbered style */
+.overlay-response ol {
+  padding-left: 1.25rem !important;
+  margin-top: 0.3em !important;
+  margin-bottom: 0.3em !important;
+  counter-reset: item !important;
+  list-style: none !important;
+}
+
+.overlay-response ol li {
+  position: relative !important;
+  padding-left: 0.5rem !important;
+  margin-bottom: 0.35em !important;
+  counter-increment: item !important;
+}
+
+.overlay-response ol li::before {
+  content: counter(item) "." !important;
+  position: absolute !important;
+  left: -1.25rem !important;
+  color: #a78bfa !important;
+  font-weight: 600 !important;
+  font-size: 0.8125rem !important;
+}
+
+/* Blockquotes — subtle highlight bar */
+.overlay-response blockquote {
+  border-left: 3px solid #a78bfa !important;
+  padding-left: 0.75rem !important;
+  margin: 0.5em 0 !important;
+  color: #a1a1aa !important;              /* zinc-400 */
+  font-style: normal !important;
+}
+
+/* Horizontal rules — subtle section dividers */
+.overlay-response hr {
+  border: none !important;
+  border-top: 1px solid rgba(161, 161, 170, 0.2) !important;
+  margin: 0.75em 0 !important;
+}
+
+/* Tables — clean minimal style */
+.overlay-response table {
+  border-collapse: collapse !important;
+  margin: 0.5em 0 !important;
+  font-size: 0.8rem !important;
+}
+
+.overlay-response th {
+  color: #fafafa !important;
+  font-weight: 600 !important;
+  text-align: left !important;
+  padding: 0.35rem 0.75rem !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.3) !important;
+}
+
+.overlay-response td {
+  padding: 0.3rem 0.75rem !important;
+  border-bottom: 1px solid rgba(161, 161, 170, 0.1) !important;
+}
+
+/* Links */
+.overlay-response a {
+  color: #93c5fd !important;
+  text-decoration: underline !important;
+  text-underline-offset: 2px !important;
+}
+
+/* First child remove top margin — no awkward gap at top */
+.overlay-response > :first-child {
+  margin-top: 0 !important;
+}
+
+/* Last child remove bottom margin */
+.overlay-response > :last-child {
+  margin-bottom: 0 !important;
+}
+
 /* ── Responsive overlay layout ──────────────────────────────────── */
 /* Ensure code blocks scroll horizontally on narrow overlay windows */
 html.overlay-transparent [data-streamdown="code-block"] pre {

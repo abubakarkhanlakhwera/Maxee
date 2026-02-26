@@ -618,22 +618,6 @@ const App = () => {
               conversationHistory={completion.conversationHistory}
               isLoading={completion.isLoading}
               error={completion.error}
-              quickActions={
-                completion.conversationHistory.length === 0 && !completion.response
-                  ? (() => {
-                      const modeActions = getQuickActions();
-                      if (modeActions.length > 0) {
-                        return modeActions.map((a) => ({
-                          label: a.label,
-                          icon: ICON_MAP[a.icon] || <SparklesIcon className="size-3" />,
-                          prompt: a.prompt,
-                        }));
-                      }
-                      return FALLBACK_QUICK_ACTIONS;
-                    })()
-                  : undefined
-              }
-              onQuickAction={(prompt) => handleSmartSubmit(prompt)}
             />
           )}
           {activeTab === "threads" && (
@@ -672,6 +656,33 @@ const App = () => {
         {/* ─── Compact Footer: Input + Toolbar (hidden on threads tab) ─── */}
         {activeTab !== "threads" && (
         <div className="shrink-0 bg-zinc-900/95 backdrop-blur-sm border-t border-zinc-700/40">
+          {/* Quick Actions — always visible above input */}
+          <div className="flex items-center gap-2 px-2 pt-1.5 pb-0.5 overflow-x-auto select-none">
+            {(() => {
+              const modeActions = getQuickActions();
+              const actions = modeActions.length > 0
+                ? modeActions.map((a) => ({
+                    label: a.label,
+                    icon: ICON_MAP[a.icon] || <SparklesIcon className="size-3" />,
+                    prompt: a.prompt,
+                  }))
+                : FALLBACK_QUICK_ACTIONS;
+              return actions.map((action, i) => (
+                <div key={action.label} className="flex items-center gap-2">
+                  {i > 0 && <span className="text-zinc-700">·</span>}
+                  <button
+                    className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
+                    onClick={() => handleSmartSubmit(action.prompt)}
+                    disabled={completion.isLoading}
+                  >
+                    {action.icon}
+                    <span>{action.label}</span>
+                  </button>
+                </div>
+              ));
+            })()}
+          </div>
+
           {/* Input */}
           <CompletionInput
             input={completion.input}

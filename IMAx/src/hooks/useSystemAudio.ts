@@ -74,6 +74,11 @@ export function useSystemAudio() {
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
+  // Ref mirrors the `capturing` state so the speech-detected listener
+  // (registered once on mount) always reads the latest value without
+  // needing to re-register and risk losing events during the async gap.
+  const capturingRef = useRef(false);
+
   // ── Tauri Invoke Helper ─────────────────────────────────────────────
 
   const tauriInvoke = useCallback(
@@ -161,12 +166,18 @@ export function useSystemAudio() {
   const STT_PROVIDER_MAP: Record<string, string> = {
     "openai-whisper": "openai",
     groq: "groq",
+    "deepgram-stt": "deepgram",
     deepgram: "deepgram",
+    "google-stt": "google",
+    "elevenlabs-stt": "elevenlabs",
+    "assemblyai-stt": "assemblyai",
+    "azure-stt": "azure",
   };
 
   const getSttConfig = useCallback(() => {
     let provider = "openai";
     let apiKey = "";
+    let model: string | undefined;
 
     try {
       // 1. Read selected STT provider from app context (persisted in localStorage)
@@ -176,9 +187,13 @@ export function useSystemAudio() {
         if (parsed.provider) {
           provider = STT_PROVIDER_MAP[parsed.provider] || "openai";
         }
-        // STT provider config may carry its own API_KEY variable
-        if (parsed.variables?.API_KEY) {
-          apiKey = parsed.variables.API_KEY;
+        // STT provider config may carry its own api_key variable
+        if (parsed.variables?.api_key) {
+          apiKey = parsed.variables.api_key;
+        }
+        // Read model from saved STT config (set via settings dropdown)
+        if (parsed.variables?.model) {
+          model = parsed.variables.model;
         }
       }
     } catch {
@@ -199,10 +214,13 @@ export function useSystemAudio() {
       }
     }
 
-    return { provider, apiKey };
+    return { provider, apiKey, model };
   }, []);
 
   // ── Speech detection → transcription pipeline ─────────────────────
+  // Registered ONCE on mount.  Uses capturingRef to read latest state
+  // without re-registering the listener (avoids async gap where events
+  // would be silently dropped during listener teardown/setup).
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -211,14 +229,27 @@ export function useSystemAudio() {
       unlisten = await tauriListen(
         "speech-detected",
         async (payload) => {
-          if (!capturing) return;
+          if (!capturingRef.current) {
+            console.debug("[STT] speech-detected ignored — not capturing");
+            return;
+          }
 
           const base64Audio = payload as string;
+          console.log(`[STT] speech-detected — audio size ${Math.round(base64Audio.length / 1024)}KB`);
           setIsProcessing(true);
 
           try {
-            // Read user's STT provider + API key from localStorage
-            const { provider, apiKey } = getSttConfig();
+            // Read user's STT provider + API key + model from localStorage
+            const { provider, apiKey, model } = getSttConfig();
+            console.log(`[STT] transcribing via ${provider} (model=${model || "default"}, hasKey=${!!apiKey})`);
+
+            if (!apiKey) {
+              const msg = `No API key for STT provider "${provider}". Configure one in Settings → STT.`;
+              console.warn(`[STT] ${msg}`);
+              setError(msg);
+              setIsProcessing(false);
+              return;
+            }
 
             // Send to backend transcription endpoint
             const result = await api.post<AudioTranscription>(
@@ -227,11 +258,13 @@ export function useSystemAudio() {
                 audio_base64: base64Audio,
                 provider,
                 api_key: apiKey || undefined,
+                model: model || undefined,
               },
             );
 
             if (result.text?.trim()) {
               const text = result.text.trim();
+              console.log(`[STT] transcription: "${text.slice(0, 80)}${text.length > 80 ? '…' : ''}"`);
               setLastTranscription(text);
               setTranscriptions((prev) => [
                 ...prev,
@@ -239,11 +272,13 @@ export function useSystemAudio() {
               ]);
               setError("");
             } else {
+              console.warn("[STT] empty transcription received");
               setError("Empty transcription received");
             }
           } catch (err) {
             const msg =
               err instanceof Error ? err.message : "Transcription failed";
+            console.error(`[STT] transcription error: ${msg}`);
             setError(msg);
           } finally {
             setIsProcessing(false);
@@ -255,13 +290,21 @@ export function useSystemAudio() {
     return () => {
       if (unlisten) unlisten();
     };
-  }, [capturing, tauriListen]);
+  }, [tauriListen, getSttConfig]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Start capture ─────────────────────────────────────────────────
 
   const startCapture = useCallback(async () => {
     try {
       setError("");
+
+      // Pre-check: is STT provider configured with an API key?
+      const { provider, apiKey } = getSttConfig();
+      if (!apiKey) {
+        console.warn(`[STT] No API key for provider "${provider}". Configure in Settings > STT.`);
+        setError(`No API key for STT provider "${provider}". Configure one in Settings > Speech-to-Text.`);
+        return;
+      }
 
       const hasAccess = await tauriInvoke<boolean>(
         "check_system_audio_access",
@@ -274,9 +317,11 @@ export function useSystemAudio() {
       }
 
       const isContinuous = !vadConfig.enabled;
+      capturingRef.current = true;
       setCapturing(true);
       setIsContinuousMode(isContinuous);
       setRecordingProgress(0);
+      console.log(`[STT] starting capture (mode=${isContinuous ? 'continuous' : 'vad'}, provider=${provider})`);
 
       if (isContinuous) {
         setIsRecordingInContinuousMode(false);
@@ -289,11 +334,15 @@ export function useSystemAudio() {
         vadConfig,
         deviceId: null,
       });
+      console.log("[STT] audio capture started successfully");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[STT] startCapture error: ${msg}`);
+      capturingRef.current = false;
+      setCapturing(false);
       setError(msg);
     }
-  }, [vadConfig, tauriInvoke]);
+  }, [vadConfig, tauriInvoke, getSttConfig]);
 
   // ── Stop capture ──────────────────────────────────────────────────
 
@@ -305,7 +354,9 @@ export function useSystemAudio() {
       }
 
       await tauriInvoke("stop_system_audio_capture");
+      console.log("[STT] audio capture stopped");
 
+      capturingRef.current = false;
       setCapturing(false);
       setIsProcessing(false);
       setIsContinuousMode(false);

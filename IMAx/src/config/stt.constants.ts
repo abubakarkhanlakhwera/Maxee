@@ -1,3 +1,33 @@
+/**
+ * Available models per STT provider.
+ * Each entry has a label for the dropdown, a value sent to the API, and whether it's the default.
+ */
+export const STT_MODELS: Record<string, { label: string; value: string; isDefault?: boolean }[]> = {
+  "openai-whisper": [
+    { label: "Whisper 1", value: "whisper-1", isDefault: true },
+  ],
+  groq: [
+    { label: "Whisper Large V3 Turbo", value: "whisper-large-v3-turbo", isDefault: true },
+    { label: "Whisper Large V3", value: "whisper-large-v3" },
+    { label: "Distil Whisper Large V3 EN", value: "distil-whisper-large-v3-en" },
+  ],
+  "elevenlabs-stt": [
+    { label: "Scribe V1", value: "scribe_v1", isDefault: true },
+  ],
+  "deepgram-stt": [
+    { label: "Nova 2", value: "nova-2", isDefault: true },
+    { label: "Nova 2 General", value: "nova-2-general" },
+    { label: "Nova", value: "nova" },
+    { label: "Enhanced", value: "enhanced" },
+    { label: "Base", value: "base" },
+  ],
+  "azure-stt": [],
+  "speechmatics-stt": [],
+  "rev-ai-stt": [],
+  "ibm-watson-stt": [],
+  "google-stt": [],
+};
+
 export const SPEECH_TO_TEXT_PROVIDERS = [
   {
     id: "openai-whisper",

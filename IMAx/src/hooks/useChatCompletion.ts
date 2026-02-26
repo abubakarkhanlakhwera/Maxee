@@ -2,7 +2,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { useApp } from "@/contexts/app.context";
 import { api, fetchConversation } from "@/lib/api";
 import { generateId } from "@/lib";
-import { MARKDOWN_FORMATTING_INSTRUCTIONS } from "@/config";
+import { MARKDOWN_FORMATTING_INSTRUCTIONS, MAX_CONTEXT_MESSAGES, ATTACHMENT_RECENCY_LIMIT } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import { useApiKeys } from "./useApiKeys";
@@ -83,23 +83,44 @@ export const useChatCompletion = (conversationId: string) => {
       setInput("");
       setAttachedFiles([]);
 
-      const allMessages = [
-        ...messages.map((msg) => ({
+      // ── Smart context window ──────────────────────────────────────
+      const total = messages.length;
+      const windowStart = Math.max(0, total - MAX_CONTEXT_MESSAGES);
+      const recentMessages = messages.slice(windowStart);
+      const droppedCount = total - recentMessages.length;
+      const contextPrefix = droppedCount > 0
+        ? `[Context: ${droppedCount} earlier messages omitted for brevity]\n\n`
+        : "";
+
+      const allMessages = recentMessages.map((msg, idx) => {
+        const isRecent = idx >= recentMessages.length - ATTACHMENT_RECENCY_LIMIT;
+        return {
           role: msg.role,
           content: msg.content,
-          attached_files: [] as any[],
+          attached_files: isRecent
+            ? (msg.attachedFiles || msg.attached_files || []).map((f: any) => ({
+                name: f.name, type: f.type, size: f.size, data: f.base64 || f.data || "",
+              }))
+            : [],
+        };
+      });
+
+      // Inject dropped-context note
+      if (contextPrefix && allMessages.length > 0) {
+        allMessages[0] = { ...allMessages[0], content: contextPrefix + allMessages[0].content };
+      }
+
+      // Append the new user message
+      allMessages.push({
+        role: "user" as const,
+        content: text,
+        attached_files: attachedFiles.map((f) => ({
+          name: f.name,
+          type: f.type,
+          size: f.size,
+          data: f.base64 || f.data || "",
         })),
-        {
-          role: "user" as const,
-          content: text,
-          attached_files: attachedFiles.map((f) => ({
-            name: f.name,
-            type: f.type,
-            size: f.size,
-            data: f.base64 || f.data || "",
-          })),
-        },
-      ];
+      });
 
       const providerKey = selectedAIProvider.provider || "openai";
       const variables = selectedAIProvider.variables || {};

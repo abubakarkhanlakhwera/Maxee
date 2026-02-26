@@ -104,6 +104,12 @@ class SyncService:
             record_id = item["record_id"]
             operation = item["operation"]
 
+            # Skip local-only observability tables (traces, spans, feedback)
+            # and remove them from the queue silently
+            if table in ("traces", "spans", "feedback"):
+                await db.remove_sync_item(item["id"])
+                continue
+
             try:
                 if operation == "DELETE":
                     # For soft-delete tables, we upsert the deleted_at field

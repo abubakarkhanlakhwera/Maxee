@@ -136,24 +136,18 @@ const Modes = () => {
     if (!editingModeId || !form.name.trim()) return;
     setSaving(true);
     try {
-      const mode = modes.find((m) => m.id === editingModeId);
-      if (mode?.is_built_in) {
-        // Built-in: only toggle active/sort
-        await updateMode(editingModeId, { is_active: mode.is_active });
-      } else {
-        await updateMode(editingModeId, {
-          name: form.name,
-          description: form.description,
-          quick_actions: form.quick_actions,
+      await updateMode(editingModeId, {
+        name: form.name,
+        description: form.description,
+        quick_actions: form.quick_actions,
+      });
+      // Save system prompt for all modes (built-in and custom)
+      try {
+        await api.put(`/api/modes/${editingModeId}/system-prompt`, {
+          prompt: form.system_prompt.trim(),
         });
-        // Save system prompt
-        try {
-          await api.put(`/api/modes/${editingModeId}/system-prompt`, {
-            prompt: form.system_prompt.trim(),
-          });
-        } catch (err) {
-          console.error("Failed to save system prompt:", err);
-        }
+      } catch (err) {
+        console.error("Failed to save system prompt:", err);
       }
       // Refresh the detail view prompt
       if (selectedMode?.id === editingModeId) {
@@ -264,7 +258,7 @@ const Modes = () => {
                       )}
                       <span className="truncate">{mode.name}</span>
                     </div>
-                    <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1">
                       {isSelected && (
                         <CheckCircle2 className="size-4 text-primary shrink-0" />
                       )}
@@ -275,21 +269,19 @@ const Modes = () => {
                             e.stopPropagation();
                             handleEditClick(mode.id);
                           }}
-                          title={mode.is_built_in ? "Toggle active" : "Edit"}
+                          title="Edit"
                         >
                           <Pencil className="size-3 text-muted-foreground" />
                         </button>
-                        {!mode.is_built_in && (
-                          <button
-                            className="p-1 rounded hover:bg-destructive/10"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeleteClick(mode.id);
-                            }}
-                          >
-                            <Trash2 className="size-3 text-destructive" />
-                          </button>
-                        )}
+                        <button
+                          className="p-1 rounded hover:bg-destructive/10"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteClick(mode.id);
+                          }}
+                        >
+                          <Trash2 className="size-3 text-destructive" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -355,21 +347,19 @@ const Modes = () => {
                   </div>
                 ) : (
                   <div className="p-3 rounded-lg border border-dashed border-border text-sm text-muted-foreground italic">
-                    No system prompt configured. {!selectedMode.is_built_in && "Click Edit to add one."}
+                    No system prompt configured. Click Edit to add one.
                   </div>
                 )}
               </div>
 
               <div className="flex gap-2 pt-2">
-                {!selectedMode.is_built_in && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleEditClick(selectedMode.id)}
-                  >
-                    <Pencil className="size-3.5 mr-1.5" /> Edit
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleEditClick(selectedMode.id)}
+                >
+                  <Pencil className="size-3.5 mr-1.5" /> Edit
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -500,15 +490,11 @@ const Modes = () => {
           <DialogHeader className="mt-4 px-6 shrink-0">
             <DialogTitle>Edit Mode</DialogTitle>
             <DialogDescription>
-              {modes.find((m) => m.id === editingModeId)?.is_built_in
-                ? "Built-in modes can only be enabled/disabled."
-                : "Update this mode's name, description, system prompt, and quick actions."}
+              Update this mode's name, description, system prompt, and quick actions.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 px-6 overflow-y-auto flex-1">
-            {!modes.find((m) => m.id === editingModeId)?.is_built_in && (
-              <>
-                <div className="space-y-2">
+            <div className="space-y-2">
                   <label className="text-sm font-medium">Name</label>
                   <Input
                     placeholder="Mode name"
@@ -580,8 +566,6 @@ const Modes = () => {
                     </div>
                   ))}
                 </div>
-              </>
-            )}
           </div>
           <DialogFooter className="px-6 pb-6 shrink-0">
             <Button

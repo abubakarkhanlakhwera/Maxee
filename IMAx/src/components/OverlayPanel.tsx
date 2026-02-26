@@ -304,23 +304,6 @@ export const OverlayPanel = ({ onClose }: OverlayPanelProps) => {
           </button>
         </div>
 
-        {/* Quick Actions */}
-        <div className="flex items-center gap-3 px-3 py-2 select-none overflow-x-auto">
-          {QUICK_ACTIONS.map((action, i) => (
-            <div key={action.label} className="flex items-center gap-3">
-              {i > 0 && <span className="text-zinc-700">·</span>}
-              <button
-                className="flex items-center gap-1.5 text-xs text-zinc-500 hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
-                onClick={() => completion.submitMessage?.(action.prompt)}
-                disabled={completion.isLoading}
-              >
-                {action.icon}
-                <span>{action.label}</span>
-              </button>
-            </div>
-          ))}
-        </div>
-
         {/* Meeting detection banner */}
         {meeting.activeMeeting && (
           <div className="flex items-center gap-2 mx-3 px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs">
@@ -350,6 +333,23 @@ export const OverlayPanel = ({ onClose }: OverlayPanelProps) => {
               </div>
             </div>
           )}
+        </div>
+
+        {/* Quick Actions — always visible above input */}
+        <div className="flex items-center gap-2 px-3 pt-1.5 pb-0.5 overflow-x-auto select-none">
+          {QUICK_ACTIONS.map((action, i) => (
+            <div key={action.label} className="flex items-center gap-2">
+              {i > 0 && <span className="text-zinc-700">·</span>}
+              <button
+                className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
+                onClick={() => completion.submitMessage?.(action.prompt)}
+                disabled={completion.isLoading}
+              >
+                {action.icon}
+                <span>{action.label}</span>
+              </button>
+            </div>
+          ))}
         </div>
 
         {/* Input Area */}

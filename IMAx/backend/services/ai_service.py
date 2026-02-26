@@ -385,19 +385,31 @@ async def stream_completion(
         yield {"type": "error", "error": f"Failed to initialize {provider}: {e}"}
         return
 
-    # Convert messages to LangChain format
-    lc_messages = _build_langchain_messages(messages, enhanced_prompt)
+    # ── Server-side context guard ──────────────────────────────────────
+    # Strip base64 attachment data from all but the last 4 user messages to
+    # keep the payload lean.  The frontend already does this, but a belt-and-
+    # suspenders approach avoids accidental context explosions from other
+    # callers (tests, curl, …).
+    _KEEP_ATTACHMENTS_LAST = 4
+    user_msg_idx = 0
+    user_msg_total = sum(1 for m in messages if m.get("role") == "user")
+    trimmed_messages = []
+    for m in messages:
+        if m.get("role") == "user":
+            user_msg_idx += 1
+            if user_msg_idx <= user_msg_total - _KEEP_ATTACHMENTS_LAST:
+                # Strip heavy file data from older user messages
+                trimmed = {**m, "attached_files": []}
+                trimmed_messages.append(trimmed)
+                continue
+        trimmed_messages.append(m)
 
-    # Estimate input tokens (tiktoken-based, pre-call)
-    input_text = " ".join(
-        m.content if isinstance(m.content, str) else str(m.content)
-        for m in lc_messages
-    )
-    input_tokens_est = count_tokens(input_text, model)
+    # Convert messages to LangChain format
+    lc_messages = _build_langchain_messages(trimmed_messages, enhanced_prompt)
 
     start_time = time.time()
     full_content = ""
-    actual_input_tokens = input_tokens_est
+    actual_input_tokens = 0
     actual_output_tokens = 0
     finish_reason = None
 
@@ -434,7 +446,15 @@ async def stream_completion(
 
     latency_ms = int((time.time() - start_time) * 1000)
 
-    # Fallback token count if usage metadata wasn't available
+    # Fallback token counts if usage metadata wasn't provided by the API
+    if actual_input_tokens == 0:
+        # Estimate input tokens lazily (AFTER streaming, not before)
+        input_text = " ".join(
+            m.content if isinstance(m.content, str) else str(m.content)
+            for m in lc_messages
+        )
+        actual_input_tokens = count_tokens(input_text, model)
+
     if actual_output_tokens == 0:
         actual_output_tokens = count_tokens(full_content, model)
 
