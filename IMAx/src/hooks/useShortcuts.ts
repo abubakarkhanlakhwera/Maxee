@@ -92,6 +92,16 @@ function getDefaultBindings(): Record<string, ShortcutBinding> {
       key: `${ctrl}+Shift+M`,
       enabled: true,
     },
+    scroll_chat_up: {
+      action: "scroll_chat_up",
+      key: "Alt+Up",
+      enabled: true,
+    },
+    scroll_chat_down: {
+      action: "scroll_chat_down",
+      key: "Alt+Down",
+      enabled: true,
+    },
   };
 }
 
@@ -101,16 +111,18 @@ export const SHORTCUT_ACTION_LABELS: Record<string, { name: string; description:
   focus_input: { name: "Focus Input", description: "Focus the overlay input field" },
   toggle_keep_engaged: { name: "Toggle Keep Engaged", description: "Toggle multi-turn conversation mode" },
   toggle_recording: { name: "Toggle Recording", description: "Start or stop audio recording" },
-  screenshot: { name: "Screenshot", description: "Start screen capture selection" },
-  screenshot_capture: { name: "Quick Screenshot", description: "Single: queue screenshot. Double (XX): capture & send all to AI" },
+  screenshot: { name: "Screenshot", description: "Capture the screen where the session window is and attach to chat" },
+  screenshot_capture: { name: "Quick Screenshot", description: "Single press: capture & attach. Double press (XX): capture, attach & send to AI" },
   toggle_system_audio: { name: "Toggle System Audio", description: "Start or stop system audio capture" },
   move_window_up: { name: "Move Window Up", description: "Move overlay window up" },
   move_window_down: { name: "Move Window Down", description: "Move overlay window down" },
   move_window_left: { name: "Move Window Left", description: "Move overlay window left" },
   move_window_right: { name: "Move Window Right", description: "Move overlay window right" },
-  increase_opacity: { name: "Increase Opacity", description: "Make session window more opaque (Ctrl+Shift+=)" },
-  decrease_opacity: { name: "Decrease Opacity", description: "Make session window more transparent (Ctrl+Shift+-)" },
-  toggle_maximize: { name: "Toggle Maximize", description: "Maximize or restore the session window (Ctrl+Shift+M)" },
+  increase_opacity: { name: "Increase Opacity", description: "Make session window more opaque" },
+  decrease_opacity: { name: "Decrease Opacity", description: "Make session window more transparent" },
+  toggle_maximize: { name: "Toggle Maximize", description: "Maximize or restore the session window" },
+  scroll_chat_up: { name: "Scroll Chat Up", description: "Scroll the session chat up (Alt+Up)" },
+  scroll_chat_down: { name: "Scroll Chat Down", description: "Scroll the session chat down (Alt+Down)" },
 };
 
 export function useShortcuts() {

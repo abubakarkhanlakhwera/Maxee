@@ -24,7 +24,7 @@ export interface UseCompletionReturn {
   currentConversationId: string | null;
   conversationHistory: ChatMessage[];
   metadata?: Record<string, unknown> | null;
-  submitMessage?: (messageText?: string) => Promise<void>;
+  submitMessage?: (messageText?: string, extraFiles?: AttachedFile[], options?: { rapid?: boolean }) => Promise<void>;
   stopGeneration?: () => void;
   clearState?: () => void;
   addFiles?: (files: File[]) => void;

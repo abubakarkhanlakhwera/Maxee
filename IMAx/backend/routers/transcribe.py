@@ -3,14 +3,18 @@
 import base64
 import io
 import logging
+import struct
 import time
 from typing import Optional
 
 import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from config.pricing import get_stt_cost
 from config.settings import settings
+from services.database_service import get_db
+from services.auth_middleware import get_current_user
 from services.tracing_service import get_tracing_service
 
 logger = logging.getLogger(__name__)
@@ -52,6 +56,29 @@ STT_DEFAULT_MODELS = {
 }
 
 
+def _estimate_audio_duration(audio_bytes: bytes) -> float:
+    """Estimate audio duration in seconds from WAV/raw audio bytes.
+
+    Parses WAV header if present (RIFF header → sample rate, channels, bits_per_sample).
+    Falls back to assuming 16kHz mono 16-bit PCM for non-WAV data.
+    """
+    try:
+        if len(audio_bytes) >= 44 and audio_bytes[:4] == b"RIFF":
+            # Standard WAV header: bytes 22-23 = num_channels, 24-27 = sample_rate, 34-35 = bits_per_sample
+            num_channels = struct.unpack_from("<H", audio_bytes, 22)[0]
+            sample_rate = struct.unpack_from("<I", audio_bytes, 24)[0]
+            bits_per_sample = struct.unpack_from("<H", audio_bytes, 34)[0]
+            bytes_per_sample = max(bits_per_sample // 8, 1)
+            data_size = len(audio_bytes) - 44  # Approximate data after header
+            if sample_rate > 0 and num_channels > 0 and bytes_per_sample > 0:
+                return data_size / (sample_rate * num_channels * bytes_per_sample)
+    except Exception:
+        pass
+
+    # Fallback: assume 16kHz mono 16-bit PCM
+    return len(audio_bytes) / (16000 * 1 * 2)
+
+
 def _get_stt_api_key(provider: str, user_key: Optional[str] = None) -> str:
     """Get STT API key — user-provided takes priority."""
     if user_key:
@@ -65,9 +92,10 @@ def _get_stt_api_key(provider: str, user_key: Optional[str] = None) -> str:
 
 
 @router.post("", response_model=TranscribeResponse)
-async def transcribe_audio(req: TranscribeRequest):
+async def transcribe_audio(req: TranscribeRequest, user: dict = Depends(get_current_user)):
     """Transcribe base64-encoded WAV audio using the specified STT provider."""
 
+    db = await get_db()
     api_key = _get_stt_api_key(req.provider, req.api_key)
     if not api_key:
         raise HTTPException(
@@ -88,6 +116,7 @@ async def transcribe_audio(req: TranscribeRequest):
 
     model = req.model or STT_DEFAULT_MODELS.get(req.provider, "whisper-1")
     audio_size_kb = len(audio_bytes) / 1024
+    audio_duration_sec = _estimate_audio_duration(audio_bytes)
 
     # ── Start tracing ───────────────────────────────────────────────
     tracer = get_tracing_service()
@@ -105,10 +134,11 @@ async def transcribe_audio(req: TranscribeRequest):
                 "provider": req.provider,
                 "model": model,
                 "audio_size_kb": round(audio_size_kb, 1),
+                "audio_duration_sec": round(audio_duration_sec, 2),
                 "language": req.language,
             },
             tags=["stt", req.provider],
-            metadata={"audio_size_kb": round(audio_size_kb, 1)},
+            metadata={"audio_size_kb": round(audio_size_kb, 1), "audio_duration_sec": round(audio_duration_sec, 2)},
         )
         stt_span_id = await tracer.start_span(
             trace_ctx,
@@ -118,6 +148,7 @@ async def transcribe_audio(req: TranscribeRequest):
                 "provider": req.provider,
                 "model": model,
                 "audio_size_kb": round(audio_size_kb, 1),
+                "audio_duration_sec": round(audio_duration_sec, 2),
             },
         )
     except Exception as e:
@@ -169,7 +200,10 @@ async def transcribe_audio(req: TranscribeRequest):
     latency_ms = int((time.monotonic() - start_time) * 1000)
     result_text = text.strip()
 
-    # ── End tracing with success ────────────────────────────────────
+    # ── Calculate cost ──────────────────────────────────────────────
+    cost_usd = get_stt_cost(req.provider, model, audio_duration_sec)
+
+    # ── End tracing with success + cost ────────────────────────────
     if trace_ctx and stt_span_id:
         try:
             await tracer.end_span(
@@ -177,25 +211,47 @@ async def transcribe_audio(req: TranscribeRequest):
                 stt_span_id,
                 status="success",
                 output={"text_length": len(result_text), "text_preview": result_text[:100]},
+                cost_usd=float(cost_usd),
             )
             await tracer.end_trace(
                 trace_ctx,
                 status="success",
                 output={"text": result_text[:200], "text_length": len(result_text)},
+                total_cost_usd=float(cost_usd),
             )
         except Exception as e:
             logger.warning(f"Failed to end STT tracing: {e}")
 
+    # ── Log cost ────────────────────────────────────────────────────
+    try:
+        await db.create_cost_log({
+            "request_type": "stt_transcription",
+            "model": model,
+            "session_mode": req.provider,
+            "provider_key": req.provider,
+            "conversation_id": req.conversation_id,
+            "audio_duration_sec": round(audio_duration_sec, 2),
+            "word_count": len(result_text.split()),
+            "cost_usd": float(cost_usd),
+            "latency_ms": latency_ms,
+            "success": True,
+            "user_id": user.get("user_id", ""),
+            "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
+        })
+    except Exception as e:
+        logger.warning(f"Failed to log STT cost: {e}")
+
     logger.info(
         f"STT transcription: provider={req.provider} model={model} "
-        f"audio={audio_size_kb:.1f}KB latency={latency_ms}ms text_len={len(result_text)}"
+        f"audio={audio_size_kb:.1f}KB duration={audio_duration_sec:.1f}s "
+        f"cost=${cost_usd:.6f} latency={latency_ms}ms text_len={len(result_text)}"
     )
 
     return TranscribeResponse(
         text=result_text,
         provider=req.provider,
         model=model,
-        duration_seconds=round(latency_ms / 1000, 2),
+        duration_seconds=round(audio_duration_sec, 2),
     )
 
 

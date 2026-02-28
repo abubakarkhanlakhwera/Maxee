@@ -21,18 +21,23 @@ async def _backfill_unsynced(db, user_id: str | None) -> int:
     if not user_id:
         return 0
 
-    # First, clear out any stale failed items so they can be retried fresh
+    # First, clear out any stale failed items for this user so they can be retried fresh
     try:
-        await db.db.execute("DELETE FROM sync_queue WHERE retry_count >= max_retries")
+        await db.db.execute(
+            "DELETE FROM sync_queue WHERE retry_count >= max_retries AND user_id = ?",
+            (user_id,),
+        )
         await db.db.commit()
     except Exception as e:
         logger.debug("Failed to clear stale sync items: %s", e)
 
-    # Get existing queue entries to skip duplicates
+    # Get existing queue entries for this user to skip duplicates
     existing = set()
     try:
         cursor = await db.db.execute(
-            "SELECT table_name || ':' || record_id || ':' || operation as key FROM sync_queue"
+            "SELECT table_name || ':' || record_id || ':' || operation as key "
+            "FROM sync_queue WHERE user_id = ?",
+            (user_id,),
         )
         rows = await cursor.fetchall()
         existing = {row[0] for row in rows}
@@ -50,7 +55,7 @@ async def _backfill_unsynced(db, user_id: str | None) -> int:
             for row in rows:
                 key = f"{table}:{row['id']}:INSERT"
                 if key not in existing:
-                    await db.enqueue_sync(table, row["id"], "INSERT")
+                    await db.enqueue_sync(table, row["id"], "INSERT", user_id=user_id)
                     existing.add(key)
                     count += 1
         except Exception as e:
@@ -123,11 +128,12 @@ async def get_sync_status(user: dict = Depends(get_current_user)):
     """Get current sync status."""
     sync = get_sync_service()
     db = get_db()
+    uid = user.get("user_id", "")
 
     queue_depth = await db.get_sync_queue_depth()
 
-    # Count pending items per table
-    pending_items = await db.get_pending_sync_items(limit=1000)
+    # Count pending items per table (scoped to current user)
+    pending_items = await db.get_pending_sync_items(limit=1000, user_id=uid)
     pending_tables = {}
     for item in pending_items:
         table = item["table_name"]

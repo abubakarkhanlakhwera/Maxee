@@ -10,7 +10,7 @@ export interface ResponseSettings {
 
 const DEFAULT_RESPONSE_SETTINGS: ResponseSettings = {
   responseLength: "auto",
-  language: "English",
+  language: "english",
   autoScroll: true,
 };
 

@@ -46,9 +46,15 @@ export const useCompletion = (sessionId?: string | null) => {
   }, []);
 
   const submitMessage = useCallback(
-    async (messageText?: string) => {
+    async (messageText?: string, extraFiles?: AttachedFile[], options?: { rapid?: boolean; reasoning_effort?: string }) => {
       const text = messageText || input;
-      if (!text.trim() && attachedFiles.length === 0) return;
+      // Merge state attachedFiles with any directly-provided extraFiles
+      const allFiles = [...attachedFiles, ...(extraFiles || [])];
+      if (!text.trim() && allFiles.length === 0) return;
+
+      // Rapid mode: screenshot-and-send (Ctrl+Shift+X) — skip history for speed
+      const isRapid = options?.rapid === true;
+      const reasoningEffort = options?.reasoning_effort;
 
       setIsLoading(true);
       setError(null);
@@ -59,7 +65,7 @@ export const useCompletion = (sessionId?: string | null) => {
         role: "user",
         content: text,
         timestamp: Date.now(),
-        attachedFiles: attachedFiles.length > 0 ? [...attachedFiles] : undefined,
+        attachedFiles: allFiles.length > 0 ? [...allFiles] : undefined,
       };
 
       setConversationHistory((prev) => [...prev, userMessage]);
@@ -67,53 +73,71 @@ export const useCompletion = (sessionId?: string | null) => {
       setAttachedFiles([]);
 
       // ── Smart context window ──────────────────────────────────────
-      // Keep only the most recent messages within budget, strip attachments
-      // from older messages to reduce payload size and API latency.
-      const history = conversationHistory;
-      const total = history.length;
-      const windowStart = Math.max(0, total - MAX_CONTEXT_MESSAGES);
-      const recentHistory = history.slice(windowStart);
+      // In rapid mode (Ctrl+Shift+X screenshots), skip history entirely —
+      // each screenshot question is independent, and sending 20 old messages
+      // with base64 images causes massive latency (17s+).
+      let messages: {
+        role: string;
+        content: string;
+        attached_files: { name: string; type: string; size: number; data: string }[];
+      }[];
 
-      // If we trimmed messages, prepend a summary of what was dropped
-      const droppedCount = total - recentHistory.length;
-      const contextPrefix = droppedCount > 0
-        ? `[Context: ${droppedCount} earlier messages omitted for brevity]\n\n`
-        : "";
+      if (isRapid) {
+        // Rapid mode: send ONLY the current message — no history, no old images
+        messages = [{
+          role: "user" as const,
+          content: text,
+          attached_files: allFiles.map((f) => ({
+            name: f.name,
+            type: f.type,
+            size: f.size,
+            data: f.base64 || f.data || "",
+          })),
+        }];
+      } else {
+        // Normal mode: full context window with smart attachment trimming
+        const history = conversationHistory;
+        const total = history.length;
+        const windowStart = Math.max(0, total - MAX_CONTEXT_MESSAGES);
+        const recentHistory = history.slice(windowStart);
 
-      const messages = recentHistory.map((msg, idx) => {
-        const files = msg.attachedFiles || msg.attached_files || [];
-        // Only keep full attachment data for the most recent N messages
-        const isRecent = idx >= recentHistory.length - ATTACHMENT_RECENCY_LIMIT;
-        return {
-          role: msg.role,
-          content: msg.content,
-          attached_files: isRecent
-            ? files.map((f) => ({
-                name: f.name,
-                type: f.type,
-                size: f.size,
-                data: f.base64 || f.data || "",
-              }))
-            : [], // strip heavy base64 data from older messages
-        };
-      });
+        const droppedCount = total - recentHistory.length;
+        const contextPrefix = droppedCount > 0
+          ? `[Context: ${droppedCount} earlier messages omitted for brevity]\n\n`
+          : "";
 
-      // Inject context-dropped note into the first message if needed
-      if (contextPrefix && messages.length > 0) {
-        messages[0] = { ...messages[0], content: contextPrefix + messages[0].content };
+        messages = recentHistory.map((msg, idx) => {
+          const files = msg.attachedFiles || msg.attached_files || [];
+          const isRecent = idx >= recentHistory.length - ATTACHMENT_RECENCY_LIMIT;
+          return {
+            role: msg.role,
+            content: msg.content,
+            attached_files: isRecent
+              ? files.map((f) => ({
+                  name: f.name,
+                  type: f.type,
+                  size: f.size,
+                  data: f.base64 || f.data || "",
+                }))
+              : [],
+          };
+        });
+
+        if (contextPrefix && messages.length > 0) {
+          messages[0] = { ...messages[0], content: contextPrefix + messages[0].content };
+        }
+
+        messages.push({
+          role: "user" as const,
+          content: text,
+          attached_files: allFiles.map((f) => ({
+            name: f.name,
+            type: f.type,
+            size: f.size,
+            data: f.base64 || f.data || "",
+          })),
+        });
       }
-
-      // Append the new user message
-      messages.push({
-        role: "user" as const,
-        content: text,
-        attached_files: attachedFiles.map((f) => ({
-          name: f.name,
-          type: f.type,
-          size: f.size,
-          data: f.base64 || f.data || "",
-        })),
-      });
 
       // Get provider config
       const providerKey = selectedAIProvider.provider || "openai";
@@ -121,12 +145,31 @@ export const useCompletion = (sessionId?: string | null) => {
       const model = variables.model || "gpt-4o";
       const apiKey = getApiKey(providerKey) || variables.api_key || "";
 
-      // Get response settings
+      // Get response settings and resolve language ID to display name
       const responseSettings = getResponseSettings();
+      const { LANGUAGES } = await import("@/lib/response-settings.constants");
+      const langOption = LANGUAGES.find((l: { id: string; name: string }) => l.id === responseSettings.language);
+      const resolvedLanguage = langOption?.name || responseSettings.language;
 
       // Build enhanced system prompt
-      let enhancedSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
-      enhancedSystemPrompt += "\n\n" + MARKDOWN_FORMATTING_INSTRUCTIONS;
+      let enhancedSystemPrompt: string;
+      if (isRapid) {
+        // Rapid screenshot mode: ultra-lean prompt — skip markdown, skip interview bloat
+        enhancedSystemPrompt =
+          "You are a fast visual analysis assistant. " +
+          "Look at the attached screenshot and answer the question directly. " +
+          "Give ONLY the answer — no explanation, no reasoning, no preamble. " +
+          "If it's a multiple choice question, state the letter and the answer. " +
+          "If it's a pattern/sequence, state the answer. " +
+          "Be extremely concise (1-3 sentences max).";
+      } else {
+        enhancedSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
+        // Skip heavy markdown formatting for interview prompts (they need plain text + speed)
+        const isInterviewMode = /interview|live.*interview|answer.*engine/i.test(enhancedSystemPrompt);
+        if (!isInterviewMode) {
+          enhancedSystemPrompt += "\n\n" + MARKDOWN_FORMATTING_INSTRUCTIONS;
+        }
+      }
 
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
@@ -143,10 +186,16 @@ export const useCompletion = (sessionId?: string | null) => {
             api_key: apiKey || undefined,
             conversation_id: currentConversationId || undefined,
             session_id: sessionId || undefined,
-            mode_id: activeMode?.id || undefined,
+            mode_id: isRapid ? undefined : activeMode?.id, // skip mode resolution in rapid
             stream: true,
-            response_length: responseSettings.responseLength,
-            language: responseSettings.language,
+            response_length: isRapid ? "short" : responseSettings.responseLength,
+            language: resolvedLanguage,
+            // Don't cap max_tokens in rapid mode — reasoning models (o1, o3, gpt-5-nano)
+            // use "reasoning tokens" that count against the budget BEFORE producing visible
+            // output. With max_tokens=300, the model exhausts its budget on reasoning and
+            // returns zero content. The "short" response_length instruction keeps output brief.
+            rapid: isRapid || undefined, // tell backend to use detail:low for images
+            reasoning_effort: reasoningEffort || undefined,
           },
           // onContent
           (content) => {

@@ -229,6 +229,7 @@ CREATE TABLE IF NOT EXISTS sync_queue (
     table_name TEXT NOT NULL,
     record_id TEXT NOT NULL,
     operation TEXT NOT NULL,
+    user_id TEXT NOT NULL DEFAULT '',
     payload TEXT,
     retry_count INTEGER NOT NULL DEFAULT 0,
     max_retries INTEGER NOT NULL DEFAULT 5,
@@ -360,7 +361,37 @@ class DatabaseService:
             if stmt:
                 await self._db.execute(stmt)
         await self._db.commit()
+
+        # ── Migrations for existing databases ──────────────────────────
+        await self._run_migrations()
+
         logger.info("SQLite database initialized successfully.")
+
+    async def _run_migrations(self):
+        """Apply schema migrations for columns added after initial release."""
+        # Migration: add user_id to sync_queue (multi-tenant scoping)
+        try:
+            cursor = await self._db.execute("PRAGMA table_info(sync_queue)")
+            cols = {row[1] for row in await cursor.fetchall()}
+            if "user_id" not in cols:
+                await self._db.execute(
+                    "ALTER TABLE sync_queue ADD COLUMN user_id TEXT NOT NULL DEFAULT ''"
+                )
+                await self._db.commit()
+                logger.info("Migration: added user_id column to sync_queue")
+        except Exception as e:
+            logger.debug("sync_queue migration check: %s", e)
+
+        # Index created here (not in SCHEMA_SQL) so it works for both
+        # fresh databases and existing ones that just got the column.
+        try:
+            await self._db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_sync_queue_user_id "
+                "ON sync_queue(user_id, retry_count, created_at)"
+            )
+            await self._db.commit()
+        except Exception as e:
+            logger.debug("sync_queue index check: %s", e)
 
     async def close(self):
         """Close the database connection."""
@@ -385,11 +416,23 @@ class DatabaseService:
 
     async def _maybe_enqueue(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
         """Conditionally enqueue a sync item if sync is enabled.
-        Traces, spans, and feedback are local-only observability data and are NEVER synced."""
+        Traces, spans, and feedback are local-only observability data and are NEVER synced.
+        Looks up user_id from the source record for multi-tenant scoping."""
         if table_name in ("traces", "spans", "feedback"):
             return  # local-only — never sync to Supabase
         if self._sync_enabled:
-            await self.enqueue_sync(table_name, record_id, operation, payload)
+            # Resolve user_id from the record being synced
+            user_id = ""
+            try:
+                cursor = await self.db.execute(
+                    f"SELECT user_id FROM {table_name} WHERE id = ?", (record_id,)
+                )
+                row = await cursor.fetchone()
+                if row:
+                    user_id = row["user_id"] or ""
+            except Exception:
+                pass  # table may not have user_id (shouldn't happen for syncable tables)
+            await self.enqueue_sync(table_name, record_id, operation, payload, user_id=user_id)
 
     # ══════════════════════════════════════════════════════════════════════
     # CONVERSATIONS
@@ -1673,16 +1716,17 @@ class DatabaseService:
     # SYNC QUEUE
     # ══════════════════════════════════════════════════════════════════════
 
-    async def enqueue_sync(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
+    async def enqueue_sync(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None, *, user_id: str = ""):
         """Add an item to the sync queue."""
         await self.db.execute(
-            """INSERT INTO sync_queue (id, table_name, record_id, operation, payload, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
+            """INSERT INTO sync_queue (id, table_name, record_id, operation, user_id, payload, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (
                 _uuid(),
                 table_name,
                 record_id,
                 operation,
+                user_id,
                 json.dumps(payload) if payload else None,
                 _now(),
             ),
@@ -1696,26 +1740,36 @@ class DatabaseService:
         row = await cursor.fetchone()
         return row["cnt"] if row else 0
 
-    async def get_pending_sync_items(self, limit: int = 50) -> list[dict]:
-        cursor = await self.db.execute(
-            """SELECT * FROM sync_queue
-               WHERE retry_count < max_retries
-               ORDER BY created_at ASC LIMIT ?""",
-            (limit,),
-        )
+    async def get_pending_sync_items(self, limit: int = 50, user_id: str = "") -> list[dict]:
+        if user_id:
+            cursor = await self.db.execute(
+                """SELECT * FROM sync_queue
+                   WHERE retry_count < max_retries AND user_id = ?
+                   ORDER BY created_at ASC LIMIT ?""",
+                (user_id, limit),
+            )
+        else:
+            cursor = await self.db.execute(
+                """SELECT * FROM sync_queue
+                   WHERE retry_count < max_retries
+                   ORDER BY created_at ASC LIMIT ?""",
+                (limit,),
+            )
         rows = await cursor.fetchall()
         return [_row_to_dict(r) for r in rows]
 
-    async def remove_sync_item(self, item_id: str):
+    async def remove_sync_item(self, item_id: str, *, commit: bool = True):
         await self.db.execute("DELETE FROM sync_queue WHERE id = ?", (item_id,))
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
 
-    async def increment_sync_retry(self, item_id: str, error_message: str):
+    async def increment_sync_retry(self, item_id: str, error_message: str, *, commit: bool = True):
         await self.db.execute(
             "UPDATE sync_queue SET retry_count = retry_count + 1, error_message = ? WHERE id = ?",
             (error_message, item_id),
         )
-        await self.db.commit()
+        if commit:
+            await self.db.commit()
 
     # ══════════════════════════════════════════════════════════════════════
     # PROFILE CRUD

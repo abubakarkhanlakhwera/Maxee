@@ -258,6 +258,8 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
             max_tokens=req.max_tokens,
             response_length=req.response_length,
             language=req.language,
+            rapid=req.rapid or False,
+            reasoning_effort=req.reasoning_effort,
         ):
             if chunk["type"] == "content":
                 full_content += chunk["content"]

@@ -119,6 +119,17 @@
   }
 }
 
+/* Apply global transparency from ThemeProvider --opacity / --backdrop-blur */
+[data-slot="card"] {
+  background-color: rgb(from var(--card) r g b / var(--opacity, 1)) !important;
+  backdrop-filter: var(--backdrop-blur, none);
+}
+
+[data-slot="popover-content"] {
+  background-color: rgb(from var(--popover) r g b / var(--opacity, 1)) !important;
+  backdrop-filter: var(--backdrop-blur, none);
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: rgb(from var(--muted-foreground) r g b / 0.2) transparent !important;

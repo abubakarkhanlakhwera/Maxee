@@ -3,11 +3,13 @@ import { ChatArea } from "./components/completion/ChatArea";
 import { CompletionInput } from "./components/completion/CompletionInput";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
 import { ThreadList } from "@/components/ThreadList";
-import { useAppOverlay, useCompletion, useSystemAudio, useThreads, useModes } from "@/hooks";
+import { useAppOverlay, useCompletion, useSystemAudio, useThreads, useModes, useShortcuts } from "@/hooks";
+import { useApp } from "@/contexts/app.context";
 import { ModeSelector } from "@/components/ModeSelector";
 import { ScreenPicker } from "@/components/ScreenPicker";
 import { AudioModePicker } from "@/components/AudioModePicker";
 import { useSession } from "@/contexts/session.context";
+import { useTheme } from "@/contexts/theme.context";
 import { isQuestion, detectTriggerPhrase, stripTriggerPhrase } from "@/lib/audioTriggers";
 import {
   SquareIcon,
@@ -26,6 +28,7 @@ import {
   ListIcon,
   Maximize2Icon,
   Minimize2Icon,
+  BrainIcon,
 } from "lucide-react";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
@@ -75,19 +78,54 @@ const formatCost = (cost: number): string => {
 
 const App = () => {
   const { isHidden } = useAppOverlay();
+  const { selectedAIProvider } = useApp();
   const { getQuickActions } = useModes();
   const { status, endSession, pauseSession, elapsed, currentSession, updateSessionMeta } = useSession();
   const completion = useCompletion(currentSession?.id);
   const systemAudio = useSystemAudio();
   const threadList = useThreads();
+  // Register global shortcuts on mount — reads bindings from localStorage
+  // and calls invoke("update_shortcuts") to register them with the OS.
+  useShortcuts();
   const [activeTab, setActiveTab] = useState<OverlayTab>("chat");
   const [useScreen, setUseScreen] = useState(false);
   const [selectedMonitor, setSelectedMonitor] = useState<number | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const [smartMode, setSmartMode] = useState(true);
   const [stealth, setStealth] = useState(true); // content-protected by default
-  const [overlayOpacity, setOverlayOpacity] = useState(0.95);
+  const [reasoningEnabled, setReasoningEnabled] = useState(true); // reasoning toggle for reasoning models
+  const { transparency, onSetTransparency } = useTheme();
+  // Compute overlay opacity from theme transparency (0–100 → 1.0–0.0)
+  const overlayOpacity = (100 - transparency) / 100;
   const [isMaximized, setIsMaximized] = useState(false);
+
+  // Detect if the current model is a reasoning model (o1, o3, o4, gpt-5*)
+  const currentModel = (completion as any)?.model || selectedAIProvider?.variables?.model || "";
+  const isReasoningModel = useMemo(() => {
+    const m = currentModel.toLowerCase();
+    return ["o1", "o3", "o4", "gpt-5"].some((p) => m.startsWith(p));
+  }, [currentModel]);
+
+  // Reasoning effort value based on toggle
+  const reasoningEffort = isReasoningModel && !reasoningEnabled ? "none" : undefined;
+
+  // Keep a ref to the latest completion object so event listeners never use stale closures
+  const completionRef = useRef(completion);
+  completionRef.current = completion;
+
+  // Refs for transparency to avoid stale closure in shortcut handlers
+  const transparencyRef = useRef(transparency);
+  transparencyRef.current = transparency;
+  const onSetTransparencyRef = useRef(onSetTransparency);
+  onSetTransparencyRef.current = onSetTransparency;
+
+  // Ref for system audio to avoid stale closure — prevents listener leaks
+  const systemAudioRef = useRef(systemAudio);
+  systemAudioRef.current = systemAudio;
+
+  // Ref for reasoning effort so event listeners use current value
+  const reasoningEffortRef = useRef(reasoningEffort);
+  reasoningEffortRef.current = reasoningEffort;
 
   // Capture the selected (or primary) monitor screenshot and attach it
   const captureScreen = useCallback(async () => {
@@ -104,8 +142,8 @@ const App = () => {
       const byteChars = atob(base64);
       const bytes = new Uint8Array(byteChars.length);
       for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
-      const blob = new Blob([bytes], { type: "image/png" });
-      const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
+      const blob = new Blob([bytes], { type: "image/jpeg" });
+      const file = new File([blob], `screenshot-${Date.now()}.jpg`, { type: "image/jpeg" });
       completion.addFiles?.([file]);
     } catch (err) {
       console.error("Screen capture failed:", err);
@@ -146,21 +184,24 @@ const App = () => {
 
   // Listen for global shortcut-action events from Rust
   useEffect(() => {
+    let cancelled = false;
     let unlisten: (() => void) | null = null;
     let unlistenScreenshot: (() => void) | null = null;
     let unlistenAudioToggle: (() => void) | null = null;
     (async () => {
       try {
         const { listen } = await import("@tauri-apps/api/event");
+        if (cancelled) return;
         const { invoke } = await import("@tauri-apps/api/core");
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        if (cancelled) return;
 
         // Listen for cross-window audio toggle request (from OverlayBar button)
         unlistenAudioToggle = await listen("system-audio-toggle", () => {
-          if (systemAudio.capturing) {
-            systemAudio.stopCapture();
+          if (systemAudioRef.current.capturing) {
+            systemAudioRef.current.stopCapture();
           } else {
-            systemAudio.startCapture();
+            systemAudioRef.current.startCapture();
           }
         });
 
@@ -171,9 +212,9 @@ const App = () => {
             const byteChars = atob(base64);
             const bytes = new Uint8Array(byteChars.length);
             for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
-            const blob = new Blob([bytes], { type: "image/png" });
-            const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
-            completion.addFiles?.([file]);
+            const blob = new Blob([bytes], { type: "image/jpeg" });
+            const file = new File([blob], `screenshot-${Date.now()}.jpg`, { type: "image/jpeg" });
+            completionRef.current.addFiles?.([file]);
           } catch (err) {
             console.error("Failed to process screenshot:", err);
           }
@@ -217,10 +258,10 @@ const App = () => {
               await invoke("move_window", { dx: 12, dy: 0 });
               break;
             case "increase_opacity":
-              setOverlayOpacity((prev) => Math.min(1.0, +(prev + 0.05).toFixed(2)));
+              onSetTransparencyRef.current(Math.max(0, transparencyRef.current - 10));
               break;
             case "decrease_opacity":
-              setOverlayOpacity((prev) => Math.max(0.15, +(prev - 0.05).toFixed(2)));
+              onSetTransparencyRef.current(Math.min(85, transparencyRef.current + 10));
               break;
             case "toggle_maximize":
               try {
@@ -229,33 +270,52 @@ const App = () => {
               } catch { /* not in tauri */ }
               break;
             case "screenshot":
+              // Ctrl+Shift+S — capture the monitor the session window is on, attach only (no send)
               try {
-                // If screen mode is active, do a stealth full-monitor capture
-                // Otherwise, launch the overlay-based area selection
-                if (useScreen) {
-                  const monitorIdx = selectedMonitor ?? 0;
-                  const base64: string = await invoke("capture_monitor_screenshot", {
-                    monitorIndex: monitorIdx,
-                  });
-                  const byteChars = atob(base64);
-                  const bytes = new Uint8Array(byteChars.length);
-                  for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
-                  const blob = new Blob([bytes], { type: "image/png" });
-                  const file = new File([blob], `screenshot-${Date.now()}.png`, { type: "image/png" });
-                  completion.addFiles?.([file]);
-                } else {
-                  await invoke("start_screen_capture");
-                }
+                const base64: string = await invoke("capture_overlay_monitor");
+                const byteChars = atob(base64);
+                const bytes = new Uint8Array(byteChars.length);
+                for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
+                const blob = new Blob([bytes], { type: "image/jpeg" });
+                const file = new File([blob], `screenshot-${Date.now()}.jpg`, { type: "image/jpeg" });
+                completionRef.current.addFiles?.([file]);
               } catch { /* capture not available */ }
               break;
+            case "screenshot_capture": {
+              // Ctrl+Shift+X — capture screenshot and send to LLM automatically
+              try {
+                const b64: string = await invoke("capture_overlay_monitor");
+                // Build AttachedFile directly from base64 to avoid async race
+                const attachedFile = {
+                  id: crypto.randomUUID(),
+                  name: `screenshot-${Date.now()}.jpg`,
+                  type: "image/jpeg",
+                  base64: b64,
+                  size: Math.round(b64.length * 0.75),
+                };
+                // Submit with files passed directly — rapid mode for speed
+                completionRef.current.submitMessage?.("Analyze this screenshot", [attachedFile], { rapid: true, reasoning_effort: reasoningEffortRef.current });
+              } catch { /* capture not available */ }
+              break;
+            }
             case "toggle_system_audio":
             case "toggle_recording":
-              if (systemAudio.capturing) {
-                systemAudio.stopCapture();
+              if (systemAudioRef.current.capturing) {
+                systemAudioRef.current.stopCapture();
               } else {
-                systemAudio.startCapture();
+                systemAudioRef.current.startCapture();
               }
               break;
+            case "scroll_chat_up": {
+              const viewport = document.querySelector("[data-radix-scroll-area-viewport]") as HTMLElement | null;
+              if (viewport) viewport.scrollTop = Math.max(0, viewport.scrollTop - 150);
+              break;
+            }
+            case "scroll_chat_down": {
+              const viewport = document.querySelector("[data-radix-scroll-area-viewport]") as HTMLElement | null;
+              if (viewport) viewport.scrollTop += 150;
+              break;
+            }
             default:
               break;
           }
@@ -264,8 +324,8 @@ const App = () => {
         // Not in Tauri context
       }
     })();
-    return () => { unlisten?.(); unlistenScreenshot?.(); unlistenAudioToggle?.(); };
-  }, [systemAudio.capturing]); // eslint-disable-line react-hooks/exhaustive-deps
+    return () => { cancelled = true; unlisten?.(); unlistenScreenshot?.(); unlistenAudioToggle?.(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Broadcast system-audio-state to other windows (OverlayBar) when capturing changes
   useEffect(() => {
@@ -385,7 +445,7 @@ const App = () => {
   const handleSmartSubmit = useCallback(
     async (messageText?: string) => {
       if (!smartMode) {
-        completion.submitMessage?.(messageText);
+        completion.submitMessage?.(messageText, undefined, { reasoning_effort: reasoningEffort });
         return;
       }
 
@@ -400,8 +460,8 @@ const App = () => {
           const byteChars = atob(base64);
           const bytes = new Uint8Array(byteChars.length);
           for (let i = 0; i < byteChars.length; i++) bytes[i] = byteChars.charCodeAt(i);
-          const blob = new Blob([bytes], { type: "image/png" });
-          const file = new File([blob], `smart-screenshot-${Date.now()}.png`, { type: "image/png" });
+          const blob = new Blob([bytes], { type: "image/jpeg" });
+          const file = new File([blob], `smart-screenshot-${Date.now()}.jpg`, { type: "image/jpeg" });
           completion.addFiles?.([file]);
         } catch (err) {
           console.error("Smart screen capture failed:", err);
@@ -425,9 +485,9 @@ const App = () => {
 
       // Small delay so addFiles state propagates before submit
       await new Promise((r) => setTimeout(r, 50));
-      completion.submitMessage?.(enrichedText);
+      completion.submitMessage?.(enrichedText, undefined, { reasoning_effort: reasoningEffort });
     },
-    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion]
+    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion, reasoningEffort]
   );
 
   // ── Auto-respond logic based on audio listen mode ─────────────────
@@ -734,6 +794,22 @@ const App = () => {
 
             {/* Mode */}
             <ModeSelector />
+
+            {/* Reasoning toggle — only visible for reasoning models */}
+            {isReasoningModel && (
+              <button
+                onClick={() => setReasoningEnabled(!reasoningEnabled)}
+                className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                  reasoningEnabled
+                    ? "bg-cyan-600 text-white"
+                    : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+                }`}
+                title={reasoningEnabled ? "Reasoning ON — deeper thinking, slower" : "Reasoning OFF — faster responses, no chain-of-thought"}
+              >
+                <BrainIcon className="size-3" />
+                <span className="hidden min-[500px]:inline">Reason</span>
+              </button>
+            )}
 
             {/* Stealth */}
             <button

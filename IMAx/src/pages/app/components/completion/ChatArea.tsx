@@ -1,11 +1,13 @@
 /**
  * ChatArea — Scrollable chat history with all messages visible.
  * Shows quick actions in empty state. Auto-scrolls on new content.
+ * Scrolls to the latest user question when streaming completes.
  */
 
-import { useRef, useEffect, type ReactNode } from "react";
+import { useRef, useEffect, useState, useCallback, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { ScrollArea, Markdown } from "@/components";
+import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import type { ChatMessage } from "@/types/completion";
 
 interface QuickAction {
@@ -33,18 +35,64 @@ export const ChatArea = ({
   onQuickAction,
 }: ChatAreaProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const prevIsLoadingRef = useRef(false);
 
-  // Auto-scroll to bottom when new content arrives
+  // Get the radix scroll viewport element
+  const getViewport = useCallback(() => {
+    return scrollRef.current?.querySelector("[data-radix-scroll-area-viewport]") as HTMLElement | null;
+  }, []);
+
+  // Read auto-scroll preference from localStorage
   useEffect(() => {
-    if (scrollRef.current) {
-      const el = scrollRef.current.querySelector(
-        "[data-radix-scroll-area-viewport]"
-      );
-      if (el) {
-        el.scrollTop = el.scrollHeight;
+    setAutoScroll(getResponseSettings().autoScroll);
+  }, []);
+
+  // Listen for storage changes (settings updated from dashboard)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key?.includes("response")) {
+        setAutoScroll(getResponseSettings().autoScroll);
       }
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  // When streaming completes, scroll to the latest user question
+  useEffect(() => {
+    const wasLoading = prevIsLoadingRef.current;
+    prevIsLoadingRef.current = isLoading;
+
+    // Detect streaming complete: was loading, now not loading, and response cleared
+    if (wasLoading && !isLoading && !response) {
+      // Use setTimeout to ensure DOM is fully updated with the new assistant message
+      setTimeout(() => {
+        const viewport = getViewport();
+        if (!viewport) return;
+        // Find the last user message element
+        const userMessages = viewport.querySelectorAll("[data-role='user']");
+        const lastUserMsg = userMessages[userMessages.length - 1] as HTMLElement | undefined;
+        if (lastUserMsg) {
+          // Calculate offset and scroll directly (scrollIntoView doesn't work well in Radix ScrollArea)
+          const containerRect = viewport.getBoundingClientRect();
+          const msgRect = lastUserMsg.getBoundingClientRect();
+          const scrollOffset = msgRect.top - containerRect.top + viewport.scrollTop - 8;
+          viewport.scrollTo({ top: Math.max(0, scrollOffset), behavior: "smooth" });
+        }
+      }, 100);
+      return;
     }
-  }, [response, conversationHistory.length]);
+  }, [isLoading, response, getViewport]);
+
+  // Auto-scroll to bottom while streaming (if enabled)
+  useEffect(() => {
+    if (!autoScroll || !response) return;
+    const el = getViewport();
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [response, autoScroll, getViewport]);
 
   const hasContent =
     response || conversationHistory.length > 0 || isLoading || error;
@@ -88,6 +136,7 @@ export const ChatArea = ({
           .map((message) => (
             <div
               key={message.id}
+              data-role={message.role}
               className={`text-sm ${
                 message.role === "user"
                   ? "text-emerald-400 border-l-2 border-emerald-500/40 pl-2 py-0.5"

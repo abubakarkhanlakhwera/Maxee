@@ -56,7 +56,7 @@ pub fn list_monitors() -> Result<Vec<MonitorInfo>, String> {
     Ok(result)
 }
 
-/// Captures a full monitor screenshot (stealth — no overlay window) and returns base64-encoded PNG.
+/// Captures a full monitor screenshot (stealth — no overlay window) and returns base64-encoded JPEG.
 /// The monitor is identified by its index (0-based).
 #[tauri::command]
 pub async fn capture_monitor_screenshot(monitor_index: u32) -> Result<String, String> {
@@ -71,22 +71,89 @@ pub async fn capture_monitor_screenshot(monitor_index: u32) -> Result<String, St
 
     let dynamic_img = DynamicImage::ImageRgba8(img);
 
-    // Resize to max 1920px on longest side for network efficiency
+    // Resize to max 1280px on longest side for fast API transmission
     let (w, h) = (dynamic_img.width(), dynamic_img.height());
-    let max_dim = 1920u32;
+    let max_dim = 1280u32;
     let resized = if w > max_dim || h > max_dim {
         let scale = max_dim as f64 / w.max(h) as f64;
         let nw = (w as f64 * scale).round() as u32;
         let nh = (h as f64 * scale).round() as u32;
-        dynamic_img.resize(nw, nh, image::imageops::FilterType::Lanczos3)
+        dynamic_img.resize(nw, nh, image::imageops::FilterType::CatmullRom)
     } else {
         dynamic_img
     };
 
+    // Encode as JPEG (quality 85) for smaller payload
     let mut buf = Cursor::new(Vec::new());
-    resized
-        .write_to(&mut buf, image::ImageFormat::Png)
-        .map_err(|e| format!("Failed to encode PNG: {}", e))?;
+    let rgb = resized.to_rgb8();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 85);
+    rgb.write_with_encoder(encoder)
+        .map_err(|e| format!("Failed to encode JPEG: {}", e))?;
+
+    let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
+    Ok(b64)
+}
+
+/// Captures the monitor that the overlay (session) window is currently on.
+/// Detects which monitor by matching the overlay window's position against monitor bounds.
+/// Returns base64-encoded JPEG.
+#[tauri::command]
+pub async fn capture_overlay_monitor(app: AppHandle) -> Result<String, String> {
+    let window = app
+        .get_webview_window("overlay")
+        .ok_or_else(|| "Overlay window not found".to_string())?;
+
+    // Get the center point of the overlay window
+    let pos = window
+        .outer_position()
+        .map_err(|e| format!("Failed to get window position: {}", e))?;
+    let size = window
+        .outer_size()
+        .map_err(|e| format!("Failed to get window size: {}", e))?;
+
+    let center_x = pos.x + (size.width as i32 / 2);
+    let center_y = pos.y + (size.height as i32 / 2);
+
+    let monitors = xcap::Monitor::all()
+        .map_err(|e| format!("Failed to enumerate monitors: {}", e))?;
+
+    // Find the monitor whose bounds contain the center of the overlay window
+    let monitor = monitors
+        .iter()
+        .find(|m| {
+            let mx = m.x();
+            let my = m.y();
+            let mw = m.width() as i32;
+            let mh = m.height() as i32;
+            center_x >= mx && center_x < mx + mw && center_y >= my && center_y < my + mh
+        })
+        .or_else(|| monitors.first()) // fallback to first monitor
+        .ok_or_else(|| "No monitors found".to_string())?;
+
+    let img = monitor
+        .capture_image()
+        .map_err(|e| format!("Failed to capture monitor: {}", e))?;
+
+    let dynamic_img = DynamicImage::ImageRgba8(img);
+
+    // Resize to max 1280px on longest side for fast API transmission
+    let (w, h) = (dynamic_img.width(), dynamic_img.height());
+    let max_dim = 1280u32;
+    let resized = if w > max_dim || h > max_dim {
+        let scale = max_dim as f64 / w.max(h) as f64;
+        let nw = (w as f64 * scale).round() as u32;
+        let nh = (h as f64 * scale).round() as u32;
+        dynamic_img.resize(nw, nh, image::imageops::FilterType::CatmullRom)
+    } else {
+        dynamic_img
+    };
+
+    // Encode as JPEG (quality 85) for smaller payload — ~5x smaller than PNG
+    let mut buf = Cursor::new(Vec::new());
+    let rgb = resized.to_rgb8();
+    let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 85);
+    rgb.write_with_encoder(encoder)
+        .map_err(|e| format!("Failed to encode JPEG: {}", e))?;
 
     let b64 = base64::engine::general_purpose::STANDARD.encode(buf.into_inner());
     Ok(b64)

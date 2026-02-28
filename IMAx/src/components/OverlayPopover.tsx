@@ -4,6 +4,7 @@
 import { useRef, useEffect, useState } from "react";
 import { AlertCircle, RotateCcw, ChevronDown } from "lucide-react";
 import { Markdown } from "./Markdown";
+import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import type { ChatMessage } from "@/types/completion";
 
 interface OverlayPopoverProps {
@@ -27,9 +28,16 @@ export function OverlayPopover({
 }: OverlayPopoverProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
+  const [autoScroll, setAutoScroll] = useState(true);
 
-  // Auto-scroll to bottom on new content
+  // Read auto-scroll preference
   useEffect(() => {
+    setAutoScroll(getResponseSettings().autoScroll);
+  }, []);
+
+  // Auto-scroll to bottom on new content (if enabled)
+  useEffect(() => {
+    if (!autoScroll) return;
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }

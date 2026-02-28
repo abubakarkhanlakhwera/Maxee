@@ -129,7 +129,11 @@ export const useChatCompletion = (conversationId: string) => {
       const responseSettings = getResponseSettings();
 
       let enhancedSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
-      enhancedSystemPrompt += "\n\n" + MARKDOWN_FORMATTING_INSTRUCTIONS;
+      // Skip heavy markdown formatting for interview prompts (they need plain text + speed)
+      const isInterviewMode = /interview|live.*interview|answer.*engine/i.test(enhancedSystemPrompt);
+      if (!isInterviewMode) {
+        enhancedSystemPrompt += "\n\n" + MARKDOWN_FORMATTING_INSTRUCTIONS;
+      }
 
       const abortController = new AbortController();
       abortControllerRef.current = abortController;

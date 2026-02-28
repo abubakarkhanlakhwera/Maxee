@@ -78,12 +78,27 @@ def _build_system_prompt(
     if language and language != "English":
         parts.append(f"Respond in {language}.")
 
-    parts.append(
-        "Format your response using markdown when appropriate. "
-        "Use code blocks with language identifiers for code snippets."
+    # Skip markdown formatting for interview prompts (they need plain text + speed)
+    is_interview = base_prompt and any(
+        kw in base_prompt.lower()
+        for kw in ("interview", "live interview", "answer engine")
     )
+    if not is_interview:
+        parts.append(
+            "Format your response using markdown when appropriate. "
+            "Use code blocks with language identifiers for code snippets."
+        )
 
     return "\n\n".join(parts) if parts else "You are a helpful AI assistant."
+
+
+# ── Reasoning model detection ────────────────────────────────────────────
+_REASONING_MODEL_PREFIXES = ("o1", "o3", "o4", "gpt-5")
+
+def _is_reasoning_model(model: str) -> bool:
+    """Detect OpenAI reasoning models that use max_completion_tokens."""
+    m = model.lower()
+    return any(m.startswith(p) for p in _REASONING_MODEL_PREFIXES)
 
 
 # ── LangChain model factory ─────────────────────────────────────────────
@@ -95,11 +110,23 @@ def _create_chat_model(
     temperature: float,
     max_tokens: Optional[int],
     base_url: Optional[str],
+    reasoning_effort: Optional[str] = None,
 ):
     """Create the appropriate LangChain ChatModel for the given provider."""
 
     if provider == "openai":
         from langchain_openai import ChatOpenAI
+        # Reasoning models (o1, o3, gpt-5*) use max_completion_tokens, not max_tokens.
+        # max_completion_tokens caps the TOTAL output (reasoning + visible content).
+        # reasoning_effort: "none" disables reasoning for speed, "low"/"medium"/"high".
+        if _is_reasoning_model(model):
+            return ChatOpenAI(
+                model=model, api_key=api_key,
+                temperature=temperature,
+                max_completion_tokens=max_tokens,
+                reasoning_effort=reasoning_effort or None,
+                streaming=True, stream_usage=True,
+            )
         return ChatOpenAI(
             model=model, api_key=api_key,
             temperature=temperature, max_tokens=max_tokens,
@@ -297,6 +324,7 @@ def _extract_file_text(name: str, mime: str, b64_data: str) -> str:
 def _build_langchain_messages(
     messages: list[dict],
     system_prompt: str,
+    image_detail: str = "auto",
 ) -> list:
     """Convert raw message dicts to LangChain message objects."""
     lc_messages = [SystemMessage(content=system_prompt)]
@@ -324,7 +352,7 @@ def _build_langchain_messages(
                             "type": "image_url",
                             "image_url": {
                                 "url": data_url,
-                                "detail": "auto",
+                                "detail": image_detail,
                             },
                         })
                     else:
@@ -358,6 +386,8 @@ async def stream_completion(
     max_tokens: Optional[int] = None,
     response_length: Optional[str] = None,
     language: Optional[str] = None,
+    rapid: bool = False,
+    reasoning_effort: Optional[str] = None,
 ) -> AsyncGenerator[dict, None]:
     """
     Universal streaming completion via LangChain.
@@ -380,6 +410,7 @@ async def stream_completion(
     try:
         chat_model = _create_chat_model(
             canonical, model, resolved_key, temperature, max_tokens, base_url,
+            reasoning_effort=reasoning_effort,
         )
     except Exception as e:
         yield {"type": "error", "error": f"Failed to initialize {provider}: {e}"}
@@ -390,7 +421,7 @@ async def stream_completion(
     # keep the payload lean.  The frontend already does this, but a belt-and-
     # suspenders approach avoids accidental context explosions from other
     # callers (tests, curl, …).
-    _KEEP_ATTACHMENTS_LAST = 4
+    _KEEP_ATTACHMENTS_LAST = 2
     user_msg_idx = 0
     user_msg_total = sum(1 for m in messages if m.get("role") == "user")
     trimmed_messages = []
@@ -405,18 +436,23 @@ async def stream_completion(
         trimmed_messages.append(m)
 
     # Convert messages to LangChain format
-    lc_messages = _build_langchain_messages(trimmed_messages, enhanced_prompt)
-
+    image_detail = "low" if rapid else "auto"
+    lc_messages = _build_langchain_messages(trimmed_messages, enhanced_prompt, image_detail)
     start_time = time.time()
     full_content = ""
     actual_input_tokens = 0
     actual_output_tokens = 0
+    reasoning_tokens = 0
     finish_reason = None
+    chunk_count = 0
 
     try:
         async for chunk in chat_model.astream(lc_messages):
+            chunk_count += 1
             # Extract text content from chunk
-            content = chunk.content if isinstance(chunk.content, str) else ""
+            raw_content = chunk.content
+            content = raw_content if isinstance(raw_content, str) else ""
+            
             if content:
                 full_content += content
                 yield {"type": "content", "content": content}
@@ -432,6 +468,9 @@ async def stream_completion(
                     "output_tokens",
                     usage.get("completion_tokens", actual_output_tokens),
                 )
+                # Track reasoning tokens for reasoning models (o1, o3, gpt-5-nano, etc.)
+                output_details = usage.get("output_token_details") or {}
+                reasoning_tokens = output_details.get("reasoning", 0)
 
             # Extract finish reason
             meta = getattr(chunk, "response_metadata", None) or {}
@@ -445,6 +484,43 @@ async def stream_completion(
         return
 
     latency_ms = int((time.time() - start_time) * 1000)
+
+    # ── Reasoning model guard ────────────────────────────────────────
+    # Reasoning models (o1, o3, gpt-5-nano) consume "reasoning tokens" before
+    # producing visible output. If the model exhausted its budget on reasoning
+    # (finish_reason=length, full_content empty), retry without token cap.
+    if not full_content and finish_reason == "length" and reasoning_tokens > 0:
+        logger.warning(
+            f"[stream] Reasoning model exhausted token budget on reasoning "
+            f"(reasoning_tokens={reasoning_tokens}, max_tokens={max_tokens}). "
+            f"Retrying without token cap."
+        )
+        # Retry without max_tokens limit
+        try:
+            retry_model = _create_chat_model(
+                canonical, model, resolved_key, temperature, None, base_url,
+            )
+            start_time = time.time()
+            async for chunk in retry_model.astream(lc_messages):
+                raw_content = chunk.content
+                content = raw_content if isinstance(raw_content, str) else ""
+                if content:
+                    full_content += content
+                    yield {"type": "content", "content": content}
+                usage = getattr(chunk, "usage_metadata", None)
+                if usage:
+                    actual_input_tokens = usage.get("input_tokens", actual_input_tokens)
+                    actual_output_tokens = usage.get("output_tokens", actual_output_tokens)
+                meta = getattr(chunk, "response_metadata", None) or {}
+                fr = meta.get("finish_reason") or meta.get("stop_reason")
+                if fr:
+                    finish_reason = fr
+            latency_ms += int((time.time() - start_time) * 1000)
+        except Exception as e:
+            logger.error(f"Retry stream error: {e}", exc_info=True)
+            if not full_content:
+                yield {"type": "error", "error": f"{provider} retry error: {e}"}
+                return
 
     # Fallback token counts if usage metadata wasn't provided by the API
     if actual_input_tokens == 0:

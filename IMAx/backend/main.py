@@ -106,6 +106,9 @@ app.include_router(meetings_router)
 from routers.transcribe import router as transcribe_router
 app.include_router(transcribe_router)
 
+from routers.tts import router as tts_router
+app.include_router(tts_router)
+
 from routers.traces import router as traces_router
 app.include_router(traces_router)
 

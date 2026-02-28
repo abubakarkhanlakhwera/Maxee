@@ -226,6 +226,7 @@ pub fn run() {
             capture::close_overlay_window,
             capture::list_monitors,
             capture::capture_monitor_screenshot,
+            capture::capture_overlay_monitor,
             // Speaker commands
             speaker::start_system_audio_capture,
             speaker::stop_system_audio_capture,

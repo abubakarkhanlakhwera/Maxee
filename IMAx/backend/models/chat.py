@@ -41,6 +41,8 @@ class ChatCompletionRequest(BaseModel):
     stream: bool = Field(True, description="Whether to stream the response")
     response_length: Optional[str] = Field(None, description="short/medium/auto")
     language: Optional[str] = Field(None, description="Response language")
+    rapid: Optional[bool] = Field(None, description="Rapid screenshot mode — use detail:low for images, skip heavy processing")
+    reasoning_effort: Optional[str] = Field(None, description="Reasoning effort for reasoning models: none, low, medium, high")
 
     # Custom provider fields
     curl_template: Optional[str] = Field(None, description="cURL template for custom providers")

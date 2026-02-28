@@ -1,5 +1,5 @@
 export interface ResponseLengthOption {
-  id: "short" | "medium" | "auto";
+  id: "short" | "medium" | "long" | "auto";
   title: string;
   description: string;
   prompt: string;
@@ -27,6 +27,14 @@ export const RESPONSE_LENGTHS: ResponseLengthOption[] = [
     description: "Balanced responses with adequate explanations for most tasks",
     prompt:
       "IMPORTANT: Provide responses with moderate length - not too brief, not too lengthy. Keep your answer to 1-2 paragraphs (approximately 4-8 sentences). Include key explanations and relevant details, but avoid being overly verbose or adding unnecessary elaboration. Stay focused and well-organized. This is a strict requirement.",
+  },
+  {
+    id: "long",
+    title: "Long",
+    description:
+      "Comprehensive and detailed responses with thorough explanations",
+    prompt:
+      "IMPORTANT: Provide a comprehensive and detailed response. Be thorough, cover edge cases, and include examples where helpful. Use multiple paragraphs, code blocks, and structured formatting as needed. Aim for in-depth coverage of the topic. This is a strict requirement.",
   },
   {
     id: "auto",

@@ -32,6 +32,20 @@ SYNCABLE_TABLES = [
     "modes",
 ]
 
+# Push order: parent tables before children to satisfy FK constraints.
+# conversations must be pushed before messages and cost_logs.
+# system_prompts must be pushed before modes (FK system_prompt_id).
+_PUSH_ORDER = {t: i for i, t in enumerate([
+    "conversations",     # parent — referenced by messages, cost_logs
+    "system_prompts",    # parent — referenced by modes
+    "messages",          # child of conversations
+    "cost_logs",         # child of conversations
+    "provider_configs",
+    "user_settings",
+    "api_key_pool",
+    "modes",             # child of system_prompts
+])}
+
 # Columns to exclude from Supabase upsert (local-only metadata)
 EXCLUDED_COLUMNS = {"sync_status"}
 
@@ -86,6 +100,7 @@ class SyncService:
     async def push(self, client: Optional[Client] = None) -> dict:
         """
         Dequeue pending sync items and upsert/delete in Supabase.
+        Only processes items belonging to the current user.
         Returns: {"pushed": int, "errors": list[str]}
         """
         from services.database_service import get_db
@@ -94,8 +109,11 @@ class SyncService:
         if not sb:
             return {"pushed": 0, "errors": ["Supabase not configured"]}
 
+        user_id = self._user_id or ""
         db = get_db()
-        items = await db.get_pending_sync_items(limit=100)
+        items = await db.get_pending_sync_items(limit=100, user_id=user_id)
+        # Sort by FK dependency order so parent rows are pushed before children
+        items.sort(key=lambda it: _PUSH_ORDER.get(it["table_name"], 999))
         pushed = 0
         errors = []
 
@@ -107,7 +125,7 @@ class SyncService:
             # Skip local-only observability tables (traces, spans, feedback)
             # and remove them from the queue silently
             if table in ("traces", "spans", "feedback"):
-                await db.remove_sync_item(item["id"])
+                await db.remove_sync_item(item["id"], commit=False)
                 continue
 
             try:
@@ -139,7 +157,7 @@ class SyncService:
                         data = dict(row)
                         data.pop("sync_status", None)
                         # Parse JSON columns back for Supabase
-                        for col in ("attached_files", "variables", "metadata"):
+                        for col in ("attached_files", "variables", "metadata", "quick_actions"):
                             if col in data and isinstance(data[col], str):
                                 try:
                                     data[col] = json.loads(data[col])
@@ -149,7 +167,7 @@ class SyncService:
                         for col in (
                             "pinned", "archived", "is_default", "supports_streaming",
                             "supports_images", "is_active", "success", "auto_scroll",
-                            "autostart", "always_on_top", "app_icon_visible",
+                            "autostart", "always_on_top", "app_icon_visible", "is_built_in",
                         ):
                             if col in data and isinstance(data[col], int):
                                 data[col] = bool(data[col])
@@ -159,28 +177,23 @@ class SyncService:
                         ).execute()
 
                         # Mark as synced locally
-                        if table not in ("cost_logs", "spans", "feedback"):
-                            await db.db.execute(
-                                f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
-                                (record_id,),
-                            )
-                        else:
-                            await db.db.execute(
-                                f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
-                                (record_id,),
-                            )
+                        await db.db.execute(
+                            f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
+                            (record_id,),
+                        )
 
                 # Remove from sync queue on success
-                await db.remove_sync_item(item["id"])
+                await db.remove_sync_item(item["id"], commit=False)
                 pushed += 1
 
             except Exception as e:
                 error_msg = f"Push {operation} {table}/{record_id}: {e}"
                 logger.warning(error_msg)
                 errors.append(error_msg)
-                await db.increment_sync_retry(item["id"], str(e))
+                await db.increment_sync_retry(item["id"], str(e), commit=False)
 
-        if pushed:
+        # Single commit for all push changes (queue removals + sync_status updates)
+        if items:
             await db.db.commit()
 
         return {"pushed": pushed, "errors": errors}
@@ -206,18 +219,19 @@ class SyncService:
         conflicts = 0
         errors = []
         since = self._last_sync_at or "2020-01-01T00:00:00+00:00"
+        user_id = self._user_id
 
         for table in SYNCABLE_TABLES:
             try:
-                # Fetch remote records updated since last sync
+                # Fetch remote records updated since last sync, scoped to current user
                 query = sb.table(table).select("*")
 
+                # Scope to current user (multi-tenant isolation)
+                if user_id:
+                    query = query.eq("user_id", user_id)
+
                 # Use updated_at for tables that have it, created_at for others
-                if table in ("cost_logs", "spans", "feedback"):
-                    query = query.gte("created_at", since)
-                elif table in ("messages",):
-                    query = query.gte("created_at", since)
-                elif table in ("traces",):
+                if table in ("cost_logs", "messages"):
                     query = query.gte("created_at", since)
                 else:
                     query = query.gte("updated_at", since)
@@ -274,7 +288,7 @@ class SyncService:
         Uses last-write-wins strategy.
         """
         # Determine timestamp field
-        if table in ("cost_logs", "messages", "spans", "feedback"):
+        if table in ("cost_logs", "messages"):
             ts_field = "created_at"
         else:
             ts_field = "updated_at"
@@ -298,7 +312,13 @@ class SyncService:
         return "skip"
 
     async def _upsert_local(self, db, table: str, remote_row: dict):
-        """Insert or replace a remote record into local SQLite."""
+        """Upsert a remote record into local SQLite.
+
+        Uses INSERT … ON CONFLICT(id) DO UPDATE instead of INSERT OR REPLACE
+        so that existing rows are updated in-place.  INSERT OR REPLACE performs
+        a DELETE+INSERT which triggers FK constraint checks (and, with CASCADE,
+        would delete child rows like messages when a conversation is replaced).
+        """
         # Get column names from the row
         columns = list(remote_row.keys())
         # Add sync_status as 'synced'
@@ -309,7 +329,7 @@ class SyncService:
             remote_row["sync_status"] = "synced"
 
         # Serialize JSON columns
-        for col in ("attached_files", "variables", "metadata"):
+        for col in ("attached_files", "variables", "metadata", "quick_actions"):
             if col in remote_row and isinstance(remote_row[col], (dict, list)):
                 remote_row[col] = json.dumps(remote_row[col])
 
@@ -317,7 +337,7 @@ class SyncService:
         for col in (
             "pinned", "archived", "is_default", "supports_streaming",
             "supports_images", "is_active", "success", "auto_scroll",
-            "autostart", "always_on_top", "app_icon_visible",
+            "autostart", "always_on_top", "app_icon_visible", "is_built_in",
         ):
             if col in remote_row and isinstance(remote_row[col], bool):
                 remote_row[col] = 1 if remote_row[col] else 0
@@ -326,8 +346,13 @@ class SyncService:
         col_names = ", ".join(columns)
         values = [remote_row.get(c) for c in columns]
 
+        # Build ON CONFLICT … DO UPDATE SET for all non-PK columns
+        update_cols = [c for c in columns if c != "id"]
+        update_clause = ", ".join(f"{c} = excluded.{c}" for c in update_cols)
+
         await db.db.execute(
-            f"INSERT OR REPLACE INTO {table} ({col_names}) VALUES ({placeholders})",
+            f"INSERT INTO {table} ({col_names}) VALUES ({placeholders}) "
+            f"ON CONFLICT(id) DO UPDATE SET {update_clause}",
             values,
         )
 

@@ -1,6 +1,9 @@
 """
-AI Provider pricing data - cost per 1M tokens (input/output).
-Sourced from cloudprice.net. All prices in USD.
+AI Provider pricing data.
+
+LLM pricing: cost per 1M tokens (input/output).
+Audio pricing: STT cost per minute, TTS cost per 1M characters.
+Sourced from official provider pricing pages. All prices in USD.
 """
 
 PROVIDER_PRICING: dict[str, dict[str, dict[str, float]]] = {
@@ -107,6 +110,54 @@ PROVIDER_PRICING: dict[str, dict[str, dict[str, float]]] = {
 DEFAULT_PRICING = {"input": 1.00, "output": 3.00}
 
 
+# ── Audio pricing ────────────────────────────────────────────────────
+
+# STT (Speech-to-Text) pricing: cost per minute of audio
+STT_PRICING: dict[str, dict[str, float]] = {
+    "openai": {
+        "whisper-1": 0.006,                  # $0.006/min
+        "gpt-4o-transcribe": 0.006,          # $0.006/min
+        "gpt-4o-transcribe-diarize": 0.006,  # $0.006/min
+        "gpt-4o-mini-transcribe": 0.003,     # $0.003/min
+    },
+    "groq": {
+        "whisper-large-v3": 0.00185,          # $0.111/hr = $0.00185/min
+        "whisper-large-v3-turbo": 0.000667,   # $0.04/hr  = $0.000667/min
+    },
+    "deepgram": {
+        "nova-2": 0.0058,          # $0.0058/min
+        "nova-3": 0.0077,          # $0.0077/min (monolingual)
+        "nova-3-multilingual": 0.0092,  # $0.0092/min
+        "nova-1": 0.0058,          # $0.0058/min (same as nova-2)
+        "enhanced": 0.0165,        # $0.0165/min
+        "base": 0.0145,            # $0.0145/min
+    },
+}
+
+# Default STT pricing for unknown models (per minute)
+DEFAULT_STT_PRICING = 0.006  # $0.006/min (OpenAI Whisper rate)
+
+# TTS (Text-to-Speech) pricing: cost per 1M characters
+TTS_PRICING: dict[str, dict[str, float]] = {
+    "openai": {
+        "tts-1": 15.00,            # $15.00/1M chars
+        "tts-1-hd": 30.00,         # $30.00/1M chars
+        "gpt-4o-mini-tts": 15.00,  # ~$0.015/min, approx $15/1M chars
+    },
+    "groq": {
+        "orpheus-english": 22.00,        # $22.00/1M chars
+        "orpheus-arabic-saudi": 40.00,   # $40.00/1M chars
+    },
+    "deepgram": {
+        "aura-2": 30.00,           # $0.030/1k chars = $30/1M chars
+        "aura-1": 15.00,           # $0.015/1k chars = $15/1M chars
+    },
+}
+
+# Default TTS pricing for unknown models (per 1M characters)
+DEFAULT_TTS_PRICING = 15.00  # $15/1M chars (OpenAI TTS rate)
+
+
 def get_cost(
     provider: str,
     model: str,
@@ -121,3 +172,44 @@ def get_cost(
     output_cost = (output_tokens / 1_000_000) * model_prices["output"]
 
     return round(input_cost + output_cost, 8)
+
+
+def get_stt_cost(
+    provider: str,
+    model: str,
+    duration_seconds: float,
+) -> float:
+    """Calculate STT cost in USD for a given audio duration.
+
+    Args:
+        provider: STT provider name (openai, groq, deepgram)
+        model: Model name (e.g. whisper-1, nova-2)
+        duration_seconds: Audio duration in seconds
+
+    Returns:
+        Cost in USD, rounded to 8 decimal places.
+    """
+    duration_minutes = duration_seconds / 60.0
+    provider_prices = STT_PRICING.get(provider, {})
+    cost_per_minute = provider_prices.get(model, DEFAULT_STT_PRICING)
+    return round(duration_minutes * cost_per_minute, 8)
+
+
+def get_tts_cost(
+    provider: str,
+    model: str,
+    character_count: int,
+) -> float:
+    """Calculate TTS cost in USD for a given character count.
+
+    Args:
+        provider: TTS provider name (openai, groq, deepgram)
+        model: Model name (e.g. tts-1, aura-2)
+        character_count: Number of characters in the text
+
+    Returns:
+        Cost in USD, rounded to 8 decimal places.
+    """
+    provider_prices = TTS_PRICING.get(provider, {})
+    cost_per_million = provider_prices.get(model, DEFAULT_TTS_PRICING)
+    return round((character_count / 1_000_000) * cost_per_million, 8)
