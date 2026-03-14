@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+/* Include streamdown's Tailwind classes so code blocks render properly */
+@source "../node_modules/streamdown/dist/**/*.{js,ts,jsx,tsx}";
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -174,41 +177,58 @@ body {
 }
 
 /* ── Code block & inline code visibility ────────────────────────── */
-/* Force light text in code blocks since overlay always has dark bg */
+/* Streamdown code block styling — match pluely's proven approach */
 [data-streamdown="code-block"] code {
-  color: #e4e4e7 !important;
-}
-
-[data-streamdown="code-block"] code span {
-  color: var(--shiki-dark, #e4e4e7) !important;
+  color: inherit !important;
 }
 
 .dark [data-streamdown="code-block"] code span {
-  color: var(--shiki-dark, #f4f4f5) !important;
+  color: var(--shiki-dark) !important;
+}
+
+.dark [data-streamdown="code-block"] code {
+  color: oklch(0.985 0 0) !important;
+}
+
+/* Fix viewport overflow for markdown content */
+[data-streamdown="code-block"],
+[data-streamdown="table"] {
+  max-width: 100% !important;
+  overflow-x: auto !important;
+}
+
+[data-streamdown="code-block"] pre,
+[data-streamdown="code-block"] code {
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  word-wrap: break-word !important;
+  white-space: pre-wrap !important;
 }
 
 /* ── Overlay-transparent code visibility override ───────────────── */
 /* The session overlay has a dark bg regardless of theme, force bright code text */
 html.overlay-transparent [data-streamdown="code-block"] {
-  background: rgba(39, 39, 42, 0.85) !important;
-  border: 1px solid rgba(63, 63, 70, 0.5) !important;
-  border-radius: 0.5rem !important;
+  background: rgba(24, 24, 27, 0.9) !important;
+  border: 1px solid rgba(63, 63, 70, 0.6) !important;
+  border-radius: 0.75rem !important;
+}
+
+html.overlay-transparent [data-streamdown="code-block-header"] {
+  background: rgba(39, 39, 42, 0.8) !important;
+  color: #a1a1aa !important;
+  border-bottom: 1px solid rgba(63, 63, 70, 0.4) !important;
+}
+
+html.overlay-transparent [data-streamdown="code-block-body"] {
+  background: transparent !important;
 }
 
 html.overlay-transparent [data-streamdown="code-block"] pre {
   background: transparent !important;
 }
 
-html.overlay-transparent [data-streamdown="code-block"] code {
-  color: #f4f4f5 !important;
-}
-
-html.overlay-transparent [data-streamdown="code-block"] code span {
-  color: var(--shiki-dark, #f4f4f5) !important;
-}
-
 /* Inline code in overlay */
-html.overlay-transparent code:not([data-streamdown] code) {
+html.overlay-transparent :not(pre) > code:not([data-streamdown]) {
   color: #f4f4f5 !important;
   background: rgba(63, 63, 70, 0.6) !important;
   padding: 0.15em 0.35em !important;
@@ -239,26 +259,24 @@ html.overlay-transparent .prose th {
   color: #e4e4e7 !important;
 }
 
+/* Preserve newlines in overlay paragraphs — prevents code without fences 
+   from collapsing into a single line (standard markdown collapses \n to spaces) */
+html.overlay-transparent .prose p {
+  white-space: pre-line !important;
+}
+
 html.overlay-transparent .prose a {
   color: #93c5fd !important;
 }
 
-.dark [data-streamdown="code-block"] code {
-  color: #f4f4f5 !important;
-}
-
-/* Inline code (backtick) — always high-contrast white */
-code:not([data-streamdown]) {
+/* Inline code (backtick) — always high-contrast white.
+   Use :not(pre) > to exclude <code> inside fenced code blocks. */
+:not(pre) > code:not([data-streamdown]) {
   color: #f4f4f5 !important;
   background: rgba(63, 63, 70, 0.5) !important;
   padding: 0.125rem 0.375rem !important;
   border-radius: 0.25rem !important;
   font-size: 0.85em !important;
-}
-
-pre code {
-  background: transparent !important;
-  padding: 0 !important;
 }
 
 /* ── Eye-friendly overlay response typography ───────────────────── */

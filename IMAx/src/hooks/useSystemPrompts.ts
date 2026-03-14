@@ -8,6 +8,7 @@ import {
 import { STORAGE_KEYS, DEFAULT_SYSTEM_PROMPT } from "@/config";
 import { safeLocalStorage } from "@/lib";
 import { useApp } from "@/contexts/app.context";
+import { scheduleSyncToBackend } from "@/lib/storage/settings-sync";
 import type { SystemPrompt } from "@/types/system-prompts";
 
 export const useSystemPrompts = () => {
@@ -91,6 +92,7 @@ export const useSystemPrompts = () => {
         safeLocalStorage.removeItem(STORAGE_KEYS.SELECTED_SYSTEM_PROMPT_ID);
         setSystemPrompt(DEFAULT_SYSTEM_PROMPT);
       }
+      scheduleSyncToBackend();
     },
     [prompts, setSystemPrompt]
   );

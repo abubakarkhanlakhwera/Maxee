@@ -7,6 +7,10 @@ import {
 import { safeLocalStorage } from "@/lib";
 import { checkHealth } from "@/lib/api";
 import {
+  scheduleSyncToBackend,
+  loadSettingsFromBackend,
+} from "@/lib/storage/settings-sync";
+import {
   getCustomizableState,
   updateAppIconVisibility,
   updateAlwaysOnTop,
@@ -89,6 +93,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const setSupportsImages = (value: boolean) => {
     setSupportsImagesState(value);
     safeLocalStorage.setItem(STORAGE_KEYS.SUPPORTS_IMAGES, String(value));
+    scheduleSyncToBackend();
   };
 
   const loadData = () => {
@@ -138,7 +143,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     setCustomizable(customizableState);
   };
 
-  // Check backend health on mount
+  // Check backend health on mount + load synced settings
   useEffect(() => {
     const checkBackend = async () => {
       try {
@@ -150,28 +155,35 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     };
     loadData();
     checkBackend();
+    // Load settings from backend (synced from Supabase) on first mount
+    loadSettingsFromBackend().then(() => {
+      // Re-read localStorage after backend values are applied
+      loadData();
+    }).catch(() => { /* backend may not be up yet */ });
     // Re-check every 30 seconds
     const interval = setInterval(checkBackend, 30000);
     return () => clearInterval(interval);
   }, []);
 
-  // Sync selected AI to localStorage
+  // Sync selected AI to localStorage + backend
   useEffect(() => {
     if (selectedAIProvider.provider) {
       safeLocalStorage.setItem(
         STORAGE_KEYS.SELECTED_AI_PROVIDER,
         JSON.stringify(selectedAIProvider)
       );
+      scheduleSyncToBackend();
     }
   }, [selectedAIProvider]);
 
-  // Sync selected STT to localStorage
+  // Sync selected STT to localStorage + backend
   useEffect(() => {
     if (selectedSttProvider.provider) {
       safeLocalStorage.setItem(
         "imax_selected_stt_provider",
         JSON.stringify(selectedSttProvider)
       );
+      scheduleSyncToBackend();
     }
   }, [selectedSttProvider]);
 

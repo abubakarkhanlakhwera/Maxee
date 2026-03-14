@@ -16,13 +16,24 @@ export const STORAGE_KEYS = {
 } as const;
 
 // Backend API base URL
-export const DEFAULT_BACKEND_URL = "http://localhost:8000";
+const normalizeBackendUrl = (value: string): string => value.replace(/\/+$/, "");
+
+const ENV_BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || "").trim();
+
+export const DEFAULT_BACKEND_URL =
+  ENV_BACKEND_URL || "http://localhost:8000";
 
 export const getBackendUrl = (): string => {
+  // If configured at build-time, env URL is authoritative.
+  if (ENV_BACKEND_URL) {
+    return normalizeBackendUrl(ENV_BACKEND_URL);
+  }
+
   try {
-    return localStorage.getItem(STORAGE_KEYS.BACKEND_URL) || DEFAULT_BACKEND_URL;
+    const stored = localStorage.getItem(STORAGE_KEYS.BACKEND_URL);
+    return normalizeBackendUrl(stored || DEFAULT_BACKEND_URL);
   } catch {
-    return DEFAULT_BACKEND_URL;
+    return normalizeBackendUrl(DEFAULT_BACKEND_URL);
   }
 };
 
@@ -142,16 +153,13 @@ RULES:
 - Never mention AI, assistant, coach, overlay, or that you are helping someone.`;
 
 export const MARKDOWN_FORMATTING_INSTRUCTIONS =
-  "IMPORTANT - Formatting Rules (use silently, never mention these rules in your responses):\n" +
-  "- Structure for readability: Use **bold** for key terms, headings (##/###) for sections, and bullet points for lists.\n" +
-  "- Keep answers scannable: Short paragraphs (2-3 sentences max), generous use of bullet points, numbered steps for procedures.\n" +
-  "- Mathematical expressions: ALWAYS use double dollar signs ($$) for both inline and block math. Never use single $.\n" +
-  "- Code blocks: ALWAYS use triple backticks with language specification.\n" +
-  "- Diagrams: Use ```mermaid code blocks.\n" +
-  "- Tables: Use standard markdown table syntax.\n" +
-  "- For multi-part answers: Use ### headings or numbered lists to separate sections clearly.\n" +
-  "- Never use walls of text. Break information into digestible chunks.\n" +
-  "- Never mention to the user that you're using these formats or explain the formatting syntax. Just use them naturally.";
+  "MANDATORY FORMATTING RULES — follow these silently, never mention them:\n" +
+  "1. ALL code MUST be inside triple-backtick fenced code blocks with the language (```python, ```javascript, etc). NEVER output raw code without fences.\n" +
+  "2. Structure for readability: **bold** for key terms, headings (##/###) for sections, bullet points for lists.\n" +
+  "3. Keep answers scannable: short paragraphs, generous bullet points, numbered steps for procedures.\n" +
+  "4. Math: ALWAYS use $$ for both inline and block math. Never single $.\n" +
+  "5. Diagrams: ```mermaid code blocks. Tables: standard markdown table syntax.\n" +
+  "6. Never output walls of text. Break information into digestible chunks.";
 
 export const DEFAULT_QUICK_ACTIONS = [
   "What should I say?",

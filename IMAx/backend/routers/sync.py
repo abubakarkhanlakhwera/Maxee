@@ -17,9 +17,21 @@ router = APIRouter(prefix="/api/sync", tags=["sync"])
 
 async def _backfill_unsynced(db, user_id: str | None) -> int:
     """Enqueue any 'local_only' records so they get pushed on the first sync cycle.
-    Deduplicates against existing sync_queue entries to avoid bloat."""
+    Deduplicates against existing sync_queue entries to avoid bloat.
+    Also claims orphaned user_settings rows (user_id IS NULL) for this user."""
     if not user_id:
         return 0
+
+    # Claim orphaned user_settings (created before auth) so they get synced
+    try:
+        await db.db.execute(
+            "UPDATE user_settings SET user_id = ?, updated_at = datetime('now') "
+            "WHERE (user_id IS NULL OR user_id = '') AND user_id != ?",
+            (user_id, user_id),
+        )
+        await db.db.commit()
+    except Exception as e:
+        logger.debug("Orphan claim during backfill: %s", e)
 
     # First, clear out any stale failed items for this user so they can be retried fresh
     try:

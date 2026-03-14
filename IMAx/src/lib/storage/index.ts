@@ -1,10 +1,12 @@
 // Customizable state storage
 import { STORAGE_KEYS } from "@/config/constants";
 import { safeLocalStorage } from "@/lib";
+import { scheduleSyncToBackend } from "./settings-sync";
 
 export * from "./ai-providers";
 export * from "./shortcuts.storage";
 export * from "./response-settings.storage";
+export * from "./settings-sync";
 
 export type CursorType = "default" | "invisible" | "auto";
 
@@ -34,6 +36,7 @@ export const getCustomizableState = (): CustomizableState => {
 
 export const setCustomizableState = (state: CustomizableState): void => {
   safeLocalStorage.setItem(STORAGE_KEYS.CUSTOMIZABLE, JSON.stringify(state));
+  scheduleSyncToBackend();
 };
 
 export const updateAppIconVisibility = (isVisible: boolean): CustomizableState => {

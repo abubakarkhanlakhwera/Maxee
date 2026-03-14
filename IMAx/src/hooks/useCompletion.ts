@@ -15,6 +15,9 @@ export const useCompletion = (sessionId?: string | null) => {
 
   const [input, setInput] = useState("");
   const [response, setResponse] = useState("");
+  const [reasoningContent, setReasoningContent] = useState("");
+  const [sources, setSources] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
@@ -29,6 +32,9 @@ export const useCompletion = (sessionId?: string | null) => {
   const clearState = useCallback(() => {
     setInput("");
     setResponse("");
+    setReasoningContent("");
+    setSources([]);
+    setSearchQuery("");
     setError(null);
     setAttachedFiles([]);
     setCurrentConversationId(null);
@@ -46,7 +52,7 @@ export const useCompletion = (sessionId?: string | null) => {
   }, []);
 
   const submitMessage = useCallback(
-    async (messageText?: string, extraFiles?: AttachedFile[], options?: { rapid?: boolean; reasoning_effort?: string }) => {
+    async (messageText?: string, extraFiles?: AttachedFile[], options?: { rapid?: boolean; reasoning_effort?: string; web_search?: boolean }) => {
       const text = messageText || input;
       // Merge state attachedFiles with any directly-provided extraFiles
       const allFiles = [...attachedFiles, ...(extraFiles || [])];
@@ -55,10 +61,14 @@ export const useCompletion = (sessionId?: string | null) => {
       // Rapid mode: screenshot-and-send (Ctrl+Shift+X) — skip history for speed
       const isRapid = options?.rapid === true;
       const reasoningEffort = options?.reasoning_effort;
+      const webSearch = options?.web_search;
 
       setIsLoading(true);
       setError(null);
       setResponse("");
+      setReasoningContent("");
+      setSources([]);
+      setSearchQuery("");
 
       const userMessage: ChatMessage = {
         id: generateId(),
@@ -196,6 +206,7 @@ export const useCompletion = (sessionId?: string | null) => {
             // returns zero content. The "short" response_length instruction keeps output brief.
             rapid: isRapid || undefined, // tell backend to use detail:low for images
             reasoning_effort: reasoningEffort || undefined,
+            web_search: webSearch || undefined,
           },
           // onContent
           (content) => {
@@ -215,6 +226,13 @@ export const useCompletion = (sessionId?: string | null) => {
           },
           // onDone
           (doneData) => {
+            // Debug: log final response to check for code fences and newlines
+            const hasFence = fullResponse.includes("```");
+            const lines = fullResponse.split("\n").length;
+            console.log(
+              `[useCompletion] done: len=${fullResponse.length} lines=${lines} fences=${hasFence}`,
+              fullResponse.substring(0, 300)
+            );
             const convId = (doneData.conversation_id as string) || currentConversationId;
             if (doneData.conversation_id) {
               setCurrentConversationId(doneData.conversation_id as string);
@@ -271,9 +289,30 @@ export const useCompletion = (sessionId?: string | null) => {
             });
             setMetadata(doneData);
             setResponse(""); // Clear streaming buffer — history now owns this message
+            setReasoningContent(""); // Clear reasoning display after completion
+            setSearchQuery(""); // Clear web search indicator
             setIsLoading(false);
           },
-          abortController.signal
+          abortController.signal,
+          // onReasoning
+          (reasoning) => {
+            setReasoningContent((prev) => prev + reasoning);
+          },
+          // onSources
+          (newSources) => {
+            setSources((prev) => {
+              const combined = [...prev, ...newSources];
+              return [...new Set(combined)]; // deduplicate
+            });
+          },
+          // onSearching
+          (query, status) => {
+            if (status === "completed") {
+              setSearchQuery("");
+            } else if (query) {
+              setSearchQuery(query);
+            }
+          },
         );
       } catch (err: any) {
         if (err.name !== "AbortError") {
@@ -420,6 +459,9 @@ export const useCompletion = (sessionId?: string | null) => {
     setConversationHistory([]);
     setConversationTitle(null);
     setResponse("");
+    setReasoningContent("");
+    setSources([]);
+    setSearchQuery("");
     setError(null);
     setInput("");
     setAttachedFiles([]);
@@ -431,6 +473,9 @@ export const useCompletion = (sessionId?: string | null) => {
     input,
     setInput,
     response,
+    reasoningContent,
+    sources,
+    searchQuery,
     isLoading,
     error,
     attachedFiles,

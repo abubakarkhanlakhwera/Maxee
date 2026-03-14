@@ -1,6 +1,7 @@
 // Response settings storage
 import { STORAGE_KEYS } from "@/config/constants";
 import { safeLocalStorage } from "@/lib";
+import { scheduleSyncToBackend } from "./settings-sync";
 
 export interface ResponseSettings {
   responseLength: "short" | "medium" | "long" | "auto";
@@ -28,6 +29,7 @@ export const setResponseSettings = (settings: Partial<ResponseSettings>): Respon
   const current = getResponseSettings();
   const updated = { ...current, ...settings };
   safeLocalStorage.setItem(STORAGE_KEYS.RESPONSE_SETTINGS, JSON.stringify(updated));
+  scheduleSyncToBackend();
   return updated;
 };
 

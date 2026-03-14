@@ -1,23 +1,30 @@
+import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
-import {
-  Dashboard,
-  App,
-  ViewChat,
-  Settings,
-  DevSpace,
-  Shortcuts,
-  Chats,
-  Responses,
-  AuthPage,
-  AuthCallback,
-  ApiKeys,
-  Modes,
-  Traces,
-  Profile,
-} from "@/pages";
 import { DashboardLayout } from "@/layouts";
 import { useAuthContext } from "@/contexts/auth.context";
 import { Loader2 } from "lucide-react";
+
+// Eager-loaded: critical entry points
+import { App, AuthPage, AuthCallback } from "@/pages";
+
+// Lazy-loaded: dashboard pages (code-split per route)
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const Chats = lazy(() => import("@/pages/chats"));
+const ViewChat = lazy(() => import("@/pages/chats/components/View"));
+const Settings = lazy(() => import("@/pages/settings"));
+const DevSpace = lazy(() => import("@/pages/dev"));
+const Shortcuts = lazy(() => import("@/pages/shortcuts"));
+const Responses = lazy(() => import("@/pages/responses"));
+const ApiKeys = lazy(() => import("@/pages/api-keys"));
+const Modes = lazy(() => import("@/pages/modes"));
+const Traces = lazy(() => import("@/pages/traces"));
+const Profile = lazy(() => import("@/pages/profile"));
+
+const PageLoader = () => (
+  <div className="flex h-full w-full items-center justify-center py-24">
+    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+  </div>
+);
 
 /** Redirects to /auth if not authenticated */
 const RequireAuth = ({ children }: { children: React.ReactNode }) => {
@@ -81,7 +88,7 @@ export default function AppRoutes() {
         }
       />
 
-      {/* Protected dashboard routes */}
+      {/* Protected dashboard routes — lazy-loaded with Suspense */}
       <Route
         element={
           <RequireAuth>
@@ -89,17 +96,17 @@ export default function AppRoutes() {
           </RequireAuth>
         }
       >
-        <Route path="/dashboard" element={<Dashboard />} />
-        <Route path="/chats" element={<Chats />} />
-        <Route path="/chats/view/:conversationId" element={<ViewChat />} />
-        <Route path="/shortcuts" element={<Shortcuts />} />
-        <Route path="/settings" element={<Settings />} />
-        <Route path="/responses" element={<Responses />} />
-        <Route path="/api-keys" element={<ApiKeys />} />
-        <Route path="/modes" element={<Modes />} />
-        <Route path="/traces" element={<Traces />} />
-        <Route path="/profile" element={<Profile />} />
-        <Route path="/dev-space" element={<DevSpace />} />
+        <Route path="/dashboard" element={<Suspense fallback={<PageLoader />}><Dashboard /></Suspense>} />
+        <Route path="/chats" element={<Suspense fallback={<PageLoader />}><Chats /></Suspense>} />
+        <Route path="/chats/view/:conversationId" element={<Suspense fallback={<PageLoader />}><ViewChat /></Suspense>} />
+        <Route path="/shortcuts" element={<Suspense fallback={<PageLoader />}><Shortcuts /></Suspense>} />
+        <Route path="/settings" element={<Suspense fallback={<PageLoader />}><Settings /></Suspense>} />
+        <Route path="/responses" element={<Suspense fallback={<PageLoader />}><Responses /></Suspense>} />
+        <Route path="/api-keys" element={<Suspense fallback={<PageLoader />}><ApiKeys /></Suspense>} />
+        <Route path="/modes" element={<Suspense fallback={<PageLoader />}><Modes /></Suspense>} />
+        <Route path="/traces" element={<Suspense fallback={<PageLoader />}><Traces /></Suspense>} />
+        <Route path="/profile" element={<Suspense fallback={<PageLoader />}><Profile /></Suspense>} />
+        <Route path="/dev-space" element={<Suspense fallback={<PageLoader />}><DevSpace /></Suspense>} />
       </Route>
 
       {/* Default: redirect to auth or dashboard */}

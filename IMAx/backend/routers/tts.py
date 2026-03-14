@@ -4,6 +4,7 @@ import base64
 import io
 import logging
 import time
+import uuid
 from typing import Optional
 
 import httpx
@@ -80,7 +81,7 @@ def _get_tts_api_key(provider: str, user_key: Optional[str] = None) -> str:
 async def text_to_speech(req: TTSRequest, user: dict = Depends(get_current_user)):
     """Convert text to speech audio using the specified TTS provider."""
 
-    db = await get_db()
+    db = get_db()
     api_key = _get_tts_api_key(req.provider, req.api_key)
     if not api_key:
         raise HTTPException(
@@ -181,28 +182,11 @@ async def text_to_speech(req: TTSRequest, user: dict = Depends(get_current_user)
     # ── Calculate cost ──────────────────────────────────────────────
     cost_usd = get_tts_cost(req.provider, model, character_count)
 
-    # ── End tracing with success + cost ────────────────────────────
-    if trace_ctx and tts_span_id:
-        try:
-            await tracer.end_span(
-                trace_ctx,
-                tts_span_id,
-                status="success",
-                output={"audio_size_kb": round(audio_size_kb, 1), "content_type": content_type},
-                cost_usd=float(cost_usd),
-            )
-            await tracer.end_trace(
-                trace_ctx,
-                status="success",
-                output={"audio_size_kb": round(audio_size_kb, 1), "content_type": content_type},
-                total_cost_usd=float(cost_usd),
-            )
-        except Exception as e:
-            logger.warning(f"Failed to end TTS tracing: {e}")
-
     # ── Log cost ────────────────────────────────────────────────────
+    cost_log_id = str(uuid.uuid4())
     try:
         await db.create_cost_log({
+            "id": cost_log_id,
             "request_type": "tts_synthesis",
             "model": model,
             "session_mode": req.provider,
@@ -221,6 +205,26 @@ async def text_to_speech(req: TTSRequest, user: dict = Depends(get_current_user)
         })
     except Exception as e:
         logger.warning(f"Failed to log TTS cost: {e}")
+        cost_log_id = None
+
+    # ── End tracing with success + cost_log link ───────────────────
+    if trace_ctx and tts_span_id:
+        try:
+            await tracer.end_span(
+                trace_ctx,
+                tts_span_id,
+                status="success",
+                output={"audio_size_kb": round(audio_size_kb, 1), "content_type": content_type},
+                cost_usd=float(cost_usd),
+            )
+            await tracer.end_trace(
+                trace_ctx,
+                status="success",
+                output={"audio_size_kb": round(audio_size_kb, 1), "content_type": content_type},
+                cost_log_id=cost_log_id,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to end TTS tracing: {e}")
 
     logger.info(
         f"TTS synthesis: provider={req.provider} model={model} voice={voice} "

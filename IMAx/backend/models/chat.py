@@ -43,6 +43,7 @@ class ChatCompletionRequest(BaseModel):
     language: Optional[str] = Field(None, description="Response language")
     rapid: Optional[bool] = Field(None, description="Rapid screenshot mode — use detail:low for images, skip heavy processing")
     reasoning_effort: Optional[str] = Field(None, description="Reasoning effort for reasoning models: none, low, medium, high")
+    web_search: Optional[bool] = Field(None, description="Enable web search (OpenAI Responses API)")
 
     # Custom provider fields
     curl_template: Optional[str] = Field(None, description="cURL template for custom providers")

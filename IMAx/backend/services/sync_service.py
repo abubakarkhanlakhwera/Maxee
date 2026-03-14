@@ -19,8 +19,6 @@ from supabase import Client
 logger = logging.getLogger(__name__)
 
 # Tables that participate in sync (order matters for FK constraints).
-# traces, spans, and feedback are intentionally excluded — they are local-only
-# observability data and should NOT be pushed to Supabase.
 SYNCABLE_TABLES = [
     "conversations",
     "messages",
@@ -30,6 +28,9 @@ SYNCABLE_TABLES = [
     "api_key_pool",
     "cost_logs",
     "modes",
+    "traces",
+    "spans",
+    "feedback",
 ]
 
 # Push order: parent tables before children to satisfy FK constraints.
@@ -44,10 +45,21 @@ _PUSH_ORDER = {t: i for i, t in enumerate([
     "user_settings",
     "api_key_pool",
     "modes",             # child of system_prompts
+    "traces",            # observability — synced to Supabase
+    "spans",             # child of traces
+    "feedback",          # child of traces
 ])}
 
-# Columns to exclude from Supabase upsert (local-only metadata)
-EXCLUDED_COLUMNS = {"sync_status"}
+# Columns to exclude from Supabase upsert (local-only metadata or SQLite-only).
+# supabase_url / supabase_anon_key / supabase_sync_interval_sec exist only in
+# the local SQLite user_settings table and must NOT be sent to Supabase.
+EXCLUDED_COLUMNS = {
+    "sync_status",
+    "supabase_url",
+    "supabase_anon_key",
+    "supabase_sync_interval_sec",
+    "supabase_sync_enabled",        # legacy column in old SQLite DBs
+}
 
 # Tables whose remote 404 (PGRST205 — table not found) we've already warned about.
 # Avoids log-spam when a migration hasn't been applied to Supabase yet.
@@ -122,12 +134,6 @@ class SyncService:
             record_id = item["record_id"]
             operation = item["operation"]
 
-            # Skip local-only observability tables (traces, spans, feedback)
-            # and remove them from the queue silently
-            if table in ("traces", "spans", "feedback"):
-                await db.remove_sync_item(item["id"], commit=False)
-                continue
-
             try:
                 if operation == "DELETE":
                     # For soft-delete tables, we upsert the deleted_at field
@@ -138,7 +144,8 @@ class SyncService:
                         row = await cursor.fetchone()
                         if row:
                             data = dict(row)
-                            data.pop("sync_status", None)
+                            for excl in EXCLUDED_COLUMNS:
+                                data.pop(excl, None)
                             sb.table(table).upsert(
                                 data, on_conflict="id"
                             ).execute()
@@ -155,9 +162,11 @@ class SyncService:
                     row = await cursor.fetchone()
                     if row:
                         data = dict(row)
-                        data.pop("sync_status", None)
+                        for excl in EXCLUDED_COLUMNS:
+                            data.pop(excl, None)
                         # Parse JSON columns back for Supabase
-                        for col in ("attached_files", "variables", "metadata", "quick_actions"):
+                        for col in ("attached_files", "variables", "metadata", "quick_actions",
+                                    "input", "output", "tags", "events", "extra_settings"):
                             if col in data and isinstance(data[col], str):
                                 try:
                                     data[col] = json.loads(data[col])
@@ -171,6 +180,16 @@ class SyncService:
                         ):
                             if col in data and isinstance(data[col], int):
                                 data[col] = bool(data[col])
+
+                        # Convert empty strings to None for UUID/nullable columns
+                        # (Postgres rejects '' for uuid type)
+                        for col in (
+                            "user_id", "conversation_id", "session_id",
+                            "selected_system_prompt_id", "system_prompt_id",
+                            "cost_log_id", "trace_id", "parent_span_id",
+                        ):
+                            if col in data and data[col] == "":
+                                data[col] = None
 
                         sb.table(table).upsert(
                             data, on_conflict="id"
@@ -387,8 +406,11 @@ class SyncService:
 
         # Process child tables before parent tables (FK safety).
         delete_order = [
+            "feedback",           # FK → traces (child first)
+            "spans",              # FK → traces (child first)
             "messages",           # FK → conversations
             "cost_logs",
+            "traces",
             "conversations",
             "system_prompts",
             "provider_configs",

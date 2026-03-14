@@ -1,6 +1,7 @@
 """Modes CRUD router — manage built-in and custom AI modes."""
 
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,6 +10,7 @@ from typing import Optional
 from models.modes import ModeCreate, ModeUpdate, ModeResponse
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
+from services.tracing_service import get_tracing_service
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +40,29 @@ async def create_mode(body: ModeCreate, user: dict = Depends(get_current_user)):
     """Create a new custom mode."""
     db = get_db()
     user_id = user["user_id"]
+    t0 = time.perf_counter()
 
     data = body.model_dump()
     data["quick_actions"] = [qa.model_dump() for qa in body.quick_actions]
     mode = await db.create_mode(user_id, data)
     if mode is None:
         raise HTTPException(status_code=500, detail="Failed to create mode")
+
+    # Non-blocking tracing — fire-and-forget, never slows/blocks the response
+    try:
+        tracer = get_tracing_service()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        ctx = await tracer.start_trace(
+            name="mode_create",
+            run_type="chain",
+            input_data={"mode_name": data.get("name"), "is_built_in": False},
+            tags=["modes", "create"],
+            metadata={"mode_id": mode.get("id"), "latency_ms": elapsed_ms},
+        )
+        await tracer.end_trace(ctx, output_data={"mode_id": mode.get("id"), "latency_ms": elapsed_ms})
+    except Exception:
+        logger.debug("Tracing failed for mode_create", exc_info=True)
+
     return mode
 
 
@@ -52,6 +71,7 @@ async def update_mode(mode_id: str, body: ModeUpdate, user: dict = Depends(get_c
     """Update a mode. All modes (including built-in) are fully editable."""
     db = get_db()
     user_id = user["user_id"]
+    t0 = time.perf_counter()
 
     data = body.model_dump(exclude_none=True)
     if "quick_actions" in data and data["quick_actions"] is not None:
@@ -60,6 +80,23 @@ async def update_mode(mode_id: str, body: ModeUpdate, user: dict = Depends(get_c
     mode = await db.update_mode(user_id, mode_id, data)
     if mode is None:
         raise HTTPException(status_code=404, detail="Mode not found")
+
+    # Non-blocking tracing
+    try:
+        tracer = get_tracing_service()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        fields_updated = list(data.keys())
+        ctx = await tracer.start_trace(
+            name="mode_update",
+            run_type="chain",
+            input_data={"mode_id": mode_id, "fields_updated": fields_updated},
+            tags=["modes", "update"],
+            metadata={"mode_id": mode_id, "latency_ms": elapsed_ms},
+        )
+        await tracer.end_trace(ctx, output_data={"mode_id": mode_id, "fields_updated": fields_updated, "latency_ms": elapsed_ms})
+    except Exception:
+        logger.debug("Tracing failed for mode_update", exc_info=True)
+
     return mode
 
 
@@ -68,6 +105,7 @@ async def delete_mode(mode_id: str, user: dict = Depends(get_current_user)):
     """Delete any mode (including built-in)."""
     db = get_db()
     user_id = user["user_id"]
+    t0 = time.perf_counter()
 
     existing = await db.get_mode(mode_id, user_id)
     if existing is None:
@@ -76,6 +114,21 @@ async def delete_mode(mode_id: str, user: dict = Depends(get_current_user)):
     deleted = await db.delete_mode(user_id, mode_id)
     if not deleted:
         raise HTTPException(status_code=500, detail="Failed to delete mode")
+
+    # Non-blocking tracing
+    try:
+        tracer = get_tracing_service()
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        ctx = await tracer.start_trace(
+            name="mode_delete",
+            run_type="chain",
+            input_data={"mode_id": mode_id, "mode_name": existing.get("name")},
+            tags=["modes", "delete"],
+            metadata={"mode_id": mode_id, "was_built_in": existing.get("is_built_in", False), "latency_ms": elapsed_ms},
+        )
+        await tracer.end_trace(ctx, output_data={"mode_id": mode_id, "deleted": True, "latency_ms": elapsed_ms})
+    except Exception:
+        logger.debug("Tracing failed for mode_delete", exc_info=True)
 
 
 # ── Built-in mode system prompts (read-only display) ─────────────────────

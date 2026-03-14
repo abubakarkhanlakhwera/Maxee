@@ -5,7 +5,7 @@
  */
 
 import { useRef, useEffect, useState, useCallback, type ReactNode } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, BrainIcon, GlobeIcon, SearchIcon, ChevronDown, ChevronRight } from "lucide-react";
 import { ScrollArea, Markdown } from "@/components";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import type { ChatMessage } from "@/types/completion";
@@ -24,6 +24,12 @@ interface ChatAreaProps {
   /** Quick actions shown only when conversation is empty */
   quickActions?: QuickAction[];
   onQuickAction?: (prompt: string) => void;
+  /** Real-time reasoning summary from reasoning models */
+  reasoningContent?: string;
+  /** Web search sources/citations */
+  sources?: string[];
+  /** Live web search query indicator */
+  searchQuery?: string;
 }
 
 export const ChatArea = ({
@@ -33,10 +39,14 @@ export const ChatArea = ({
   error,
   quickActions,
   onQuickAction,
+  reasoningContent,
+  sources,
+  searchQuery,
 }: ChatAreaProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const prevIsLoadingRef = useRef(false);
+  const [reasoningExpanded, setReasoningExpanded] = useState(true);
 
   // Get the radix scroll viewport element
   const getViewport = useCallback(() => {
@@ -161,17 +171,82 @@ export const ChatArea = ({
         )}
 
         {/* Loading */}
-        {isLoading && !response && (
+        {isLoading && !response && !reasoningContent && !searchQuery && (
           <div className="flex items-center gap-2 text-zinc-400 animate-pulse select-none py-1">
             <Loader2 className="size-3 animate-spin" />
             <span className="text-xs">Thinking...</span>
           </div>
         )}
 
+        {/* Live web search indicator */}
+        {searchQuery && (
+          <div className="flex items-center gap-2 py-1.5 px-2 rounded-md border border-blue-500/20 bg-blue-500/5 animate-pulse">
+            <SearchIcon className="size-3 text-blue-400 flex-shrink-0" />
+            <span className="text-[11px] text-blue-300">
+              Searching for: <span className="text-blue-200 italic">"{searchQuery}"</span>
+            </span>
+            <Loader2 className="size-2.5 animate-spin text-blue-400 ml-auto" />
+          </div>
+        )}
+
+        {/* Reasoning summary (collapsible, streams in real-time) */}
+        {reasoningContent && (
+          <div className="rounded-md border border-cyan-500/20 bg-cyan-500/5 overflow-hidden">
+            <button
+              className="flex items-center gap-1.5 w-full px-2 py-1.5 text-[11px] text-cyan-400 hover:bg-cyan-500/10 transition-colors"
+              onClick={() => setReasoningExpanded(!reasoningExpanded)}
+            >
+              <BrainIcon className="size-3 flex-shrink-0" />
+              <span className="font-medium">Reasoning</span>
+              {isLoading && !response && (
+                <Loader2 className="size-2.5 animate-spin ml-1" />
+              )}
+              {reasoningExpanded ? (
+                <ChevronDown className="size-3 ml-auto" />
+              ) : (
+                <ChevronRight className="size-3 ml-auto" />
+              )}
+            </button>
+            {reasoningExpanded && (
+              <div className="px-2 pb-2 text-[11px] text-cyan-300/70 leading-relaxed whitespace-pre-wrap">
+                {reasoningContent}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Streaming response */}
         {response && (
           <div className="overlay-response prose prose-invert prose-sm max-w-none">
-            <Markdown>{response}</Markdown>
+            <Markdown isStreaming={isLoading}>{response}</Markdown>
+          </div>
+        )}
+
+        {/* Web sources / citations */}
+        {sources && sources.length > 0 && (
+          <div className="rounded-md border border-blue-500/20 bg-blue-500/5 px-2 py-1.5">
+            <div className="flex items-center gap-1.5 mb-1">
+              <GlobeIcon className="size-3 text-blue-400" />
+              <span className="text-[11px] font-medium text-blue-400">Sources</span>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {sources.map((url, i) => {
+                let hostname = url;
+                try { hostname = new URL(url).hostname.replace("www.", ""); } catch {}
+                return (
+                  <a
+                    key={i}
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 rounded transition-colors"
+                    title={url}
+                  >
+                    <span className="truncate max-w-[120px]">{hostname}</span>
+                  </a>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

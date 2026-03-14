@@ -7,6 +7,7 @@ import {
   ShortcutAction,
 } from "@/types";
 import { getPlatform } from "@/lib/platform";
+import { scheduleSyncToBackend } from "./settings-sync";
 
 /**
  * Get platform-specific default key for a shortcut action
@@ -73,6 +74,7 @@ export const getShortcutsConfig = (): ShortcutsConfig => {
 export const setShortcutsConfig = (config: ShortcutsConfig): void => {
   try {
     localStorage.setItem(STORAGE_KEYS.SHORTCUTS, JSON.stringify(config));
+    scheduleSyncToBackend();
   } catch (error) {
     console.error("Failed to save shortcuts config:", error);
   }

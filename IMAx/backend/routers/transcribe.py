@@ -5,6 +5,7 @@ import io
 import logging
 import struct
 import time
+import uuid
 from typing import Optional
 
 import httpx
@@ -95,7 +96,7 @@ def _get_stt_api_key(provider: str, user_key: Optional[str] = None) -> str:
 async def transcribe_audio(req: TranscribeRequest, user: dict = Depends(get_current_user)):
     """Transcribe base64-encoded WAV audio using the specified STT provider."""
 
-    db = await get_db()
+    db = get_db()
     api_key = _get_stt_api_key(req.provider, req.api_key)
     if not api_key:
         raise HTTPException(
@@ -203,28 +204,11 @@ async def transcribe_audio(req: TranscribeRequest, user: dict = Depends(get_curr
     # ── Calculate cost ──────────────────────────────────────────────
     cost_usd = get_stt_cost(req.provider, model, audio_duration_sec)
 
-    # ── End tracing with success + cost ────────────────────────────
-    if trace_ctx and stt_span_id:
-        try:
-            await tracer.end_span(
-                trace_ctx,
-                stt_span_id,
-                status="success",
-                output={"text_length": len(result_text), "text_preview": result_text[:100]},
-                cost_usd=float(cost_usd),
-            )
-            await tracer.end_trace(
-                trace_ctx,
-                status="success",
-                output={"text": result_text[:200], "text_length": len(result_text)},
-                total_cost_usd=float(cost_usd),
-            )
-        except Exception as e:
-            logger.warning(f"Failed to end STT tracing: {e}")
-
     # ── Log cost ────────────────────────────────────────────────────
+    cost_log_id = str(uuid.uuid4())
     try:
         await db.create_cost_log({
+            "id": cost_log_id,
             "request_type": "stt_transcription",
             "model": model,
             "session_mode": req.provider,
@@ -240,6 +224,26 @@ async def transcribe_audio(req: TranscribeRequest, user: dict = Depends(get_curr
         })
     except Exception as e:
         logger.warning(f"Failed to log STT cost: {e}")
+        cost_log_id = None
+
+    # ── End tracing with success + cost_log link ───────────────────
+    if trace_ctx and stt_span_id:
+        try:
+            await tracer.end_span(
+                trace_ctx,
+                stt_span_id,
+                status="success",
+                output={"text_length": len(result_text), "text_preview": result_text[:100]},
+                cost_usd=float(cost_usd),
+            )
+            await tracer.end_trace(
+                trace_ctx,
+                status="success",
+                output={"text": result_text[:200], "text_length": len(result_text)},
+                cost_log_id=cost_log_id,
+            )
+        except Exception as e:
+            logger.warning(f"Failed to end STT tracing: {e}")
 
     logger.info(
         f"STT transcription: provider={req.provider} model={model} "

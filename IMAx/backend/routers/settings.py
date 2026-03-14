@@ -1,5 +1,6 @@
 """User settings router — SQLite-first."""
 
+import json
 import logging
 from fastapi import APIRouter, Depends
 from services.database_service import get_db
@@ -15,6 +16,12 @@ async def get_settings(user: dict = Depends(get_current_user)):
     """Get user settings (creates defaults on first access)."""
     db = get_db()
     settings = await db.get_or_create_settings(user_id=user["user_id"])
+    # Parse extra_settings JSON string → dict for the frontend
+    if "extra_settings" in settings and isinstance(settings["extra_settings"], str):
+        try:
+            settings["extra_settings"] = json.loads(settings["extra_settings"])
+        except (json.JSONDecodeError, TypeError):
+            settings["extra_settings"] = {}
     return settings
 
 

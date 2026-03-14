@@ -1,5 +1,6 @@
 import { STORAGE_KEYS } from "@/config";
 import { TYPE_PROVIDER } from "@/types";
+import { scheduleSyncToBackend } from "./settings-sync";
 
 export function getCustomAiProviders(): TYPE_PROVIDER[] {
   try {
@@ -24,6 +25,7 @@ export function setCustomAiProviders(providers: TYPE_PROVIDER[]): void {
       STORAGE_KEYS.CUSTOM_AI_PROVIDERS,
       JSON.stringify(providers)
     );
+    scheduleSyncToBackend();
   } catch (error) {
     console.error("Error setting custom AI providers:", error);
   }

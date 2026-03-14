@@ -694,7 +694,7 @@ const Traces = () => {
   const { sessions } = useSession();
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState("");
-  const [period, setPeriod] = useState("7d");
+  const [period, setPeriod] = useState("all");
   const [viewMode, setViewMode] = useState<"sessions" | "all">("sessions");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
@@ -733,8 +733,11 @@ const Traces = () => {
       if (sessionTraces[sessionId]) return; // already loaded
       setLoadingSessionId(sessionId);
       try {
+        // Find the session's conversationId to query cost_logs by conversation
+        const session = sessions.find((s) => s.id === sessionId);
+        const convId = session?.conversationId;
         const data = await fetchTraces({
-          session_id: sessionId,
+          ...(convId ? { conversation_id: convId } : { session_id: sessionId }),
           limit: 200,
         });
         setSessionTraces((prev) => ({
@@ -748,7 +751,7 @@ const Traces = () => {
         setLoadingSessionId(null);
       }
     },
-    [sessionTraces],
+    [sessionTraces, sessions],
   );
 
   const loadAllTraces = useCallback(async () => {

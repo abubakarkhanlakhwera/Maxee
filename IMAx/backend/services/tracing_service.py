@@ -118,8 +118,7 @@ class TracingService:
         status: str = "success",
         output: Optional[dict] = None,
         error: Optional[str] = None,
-        total_tokens: int = 0,
-        total_cost_usd: float = 0.0,
+        cost_log_id: Optional[str] = None,
     ):
         """Complete a trace with final results."""
         from services.database_service import get_db
@@ -127,19 +126,21 @@ class TracingService:
         db = get_db()
         latency_ms = ctx.elapsed_ms()
 
-        await db.update_trace(ctx.trace_id, {
+        update_data: dict = {
             "status": status,
             "output": output or {},
             "error": error,
-            "total_tokens": total_tokens,
-            "total_cost_usd": total_cost_usd,
             "latency_ms": latency_ms,
             "end_time": _now(),
-        })
+        }
+        if cost_log_id:
+            update_data["cost_log_id"] = cost_log_id
+
+        await db.update_trace(ctx.trace_id, update_data)
 
         logger.debug(
             f"Trace ended: {ctx.trace_id} status={status} "
-            f"tokens={total_tokens} cost=${total_cost_usd:.6f} latency={latency_ms}ms"
+            f"cost_log={cost_log_id} latency={latency_ms}ms"
         )
 
     async def start_span(

@@ -14,6 +14,9 @@ export const useChatCompletion = (conversationId: string) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [response, setResponse] = useState("");
+  const [reasoningContent, setReasoningContent] = useState("");
+  const [sources, setSources] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
@@ -63,13 +66,18 @@ export const useChatCompletion = (conversationId: string) => {
   }, []);
 
   const submitMessage = useCallback(
-    async (messageText?: string) => {
+    async (messageText?: string, options?: { reasoning_effort?: string; web_search?: boolean }) => {
       const text = messageText || input;
+      const reasoningEffort = options?.reasoning_effort;
+      const webSearch = options?.web_search;
       if (!text.trim() && attachedFiles.length === 0) return;
 
       setIsLoading(true);
       setError(null);
       setResponse("");
+      setReasoningContent("");
+      setSources([]);
+      setSearchQuery("");
 
       const userMessage: ChatMessage = {
         id: generateId(),
@@ -152,6 +160,8 @@ export const useChatCompletion = (conversationId: string) => {
             stream: true,
             response_length: responseSettings.responseLength,
             language: responseSettings.language,
+            reasoning_effort: reasoningEffort || undefined,
+            web_search: webSearch || undefined,
           },
           (content) => {
             fullResponse += content;
@@ -177,9 +187,30 @@ export const useChatCompletion = (conversationId: string) => {
             };
             setMessages((prev) => [...prev, assistantMessage]);
             setResponse("");
+            setReasoningContent("");
+            setSearchQuery("");
             setIsLoading(false);
           },
-          abortController.signal
+          abortController.signal,
+          // onReasoning
+          (reasoning) => {
+            setReasoningContent((prev) => prev + reasoning);
+          },
+          // onSources
+          (newSources) => {
+            setSources((prev) => {
+              const combined = [...prev, ...newSources];
+              return [...new Set(combined)];
+            });
+          },
+          // onSearching
+          (query, status) => {
+            if (status === "completed") {
+              setSearchQuery("");
+            } else if (query) {
+              setSearchQuery(query);
+            }
+          },
         );
       } catch (err: any) {
         if (err.name !== "AbortError") {
@@ -224,6 +255,9 @@ export const useChatCompletion = (conversationId: string) => {
     input,
     setInput,
     response,
+    reasoningContent,
+    sources,
+    searchQuery,
     isLoading,
     error,
     attachedFiles,

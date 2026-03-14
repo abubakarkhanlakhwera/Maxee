@@ -20,7 +20,7 @@ class UserSettingsResponse(BaseModel):
     autostart: bool = False
     always_on_top: bool = True
     app_icon_visible: bool = True
-    backend_url: Optional[str] = "http://localhost:8000"
+    backend_url: Optional[str] = None
     selected_provider_key: Optional[str] = None
     selected_model: Optional[str] = None
     selected_system_prompt_id: Optional[str] = None

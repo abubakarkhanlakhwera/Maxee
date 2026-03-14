@@ -3,6 +3,7 @@ import { useApp } from "@/contexts";
 import { extractVariables, safeLocalStorage } from "@/lib";
 import { STORAGE_KEYS } from "@/config";
 import { deleteAllConversations } from "@/lib/api";
+import { scheduleSyncToBackend } from "@/lib/storage/settings-sync";
 
 export const useSettings = () => {
   const {
@@ -31,6 +32,7 @@ export const useSettings = () => {
       STORAGE_KEYS.SCREENSHOT_CONFIG,
       JSON.stringify(newConfig)
     );
+    scheduleSyncToBackend();
   };
 
   const handleScreenshotPromptChange = (value: string) => {
@@ -40,6 +42,7 @@ export const useSettings = () => {
       STORAGE_KEYS.SCREENSHOT_CONFIG,
       JSON.stringify(newConfig)
     );
+    scheduleSyncToBackend();
   };
 
   const handleScreenshotEnabledChange = (enabled: boolean) => {
@@ -49,6 +52,7 @@ export const useSettings = () => {
       STORAGE_KEYS.SCREENSHOT_CONFIG,
       JSON.stringify(newConfig)
     );
+    scheduleSyncToBackend();
   };
 
   useEffect(() => {

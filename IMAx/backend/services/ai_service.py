@@ -85,8 +85,14 @@ def _build_system_prompt(
     )
     if not is_interview:
         parts.append(
-            "Format your response using markdown when appropriate. "
-            "Use code blocks with language identifiers for code snippets."
+            "MANDATORY FORMATTING RULES — follow these silently, never mention them:\n"
+            "1. ALL code MUST be wrapped in fenced code blocks using triple backticks "
+            "with the language identifier. Example:\n"
+            "```python\nprint('hello')\n```\n"
+            "2. NEVER output raw code outside of triple-backtick fenced blocks.\n"
+            "3. Use **bold**, headings (##/###), and bullet points for readability.\n"
+            "4. Use standard markdown tables and ```mermaid for diagrams.\n"
+            "5. Math: use $$ for both inline and block math expressions."
         )
 
     return "\n\n".join(parts) if parts else "You are a helpful AI assistant."
@@ -111,27 +117,72 @@ def _create_chat_model(
     max_tokens: Optional[int],
     base_url: Optional[str],
     reasoning_effort: Optional[str] = None,
+    web_search: bool = False,
 ):
     """Create the appropriate LangChain ChatModel for the given provider."""
 
     if provider == "openai":
         from langchain_openai import ChatOpenAI
+        # o1 models do NOT support tools (web_search) — silently disable
+        if web_search and model.lower().startswith("o1"):
+            web_search = False
         # Reasoning models (o1, o3, gpt-5*) use max_completion_tokens, not max_tokens.
         # max_completion_tokens caps the TOTAL output (reasoning + visible content).
         # reasoning_effort: "none" disables reasoning for speed, "low"/"medium"/"high".
         if _is_reasoning_model(model):
-            return ChatOpenAI(
-                model=model, api_key=api_key,
-                temperature=temperature,
-                max_completion_tokens=max_tokens,
-                reasoning_effort=reasoning_effort or None,
-                streaming=True, stream_usage=True,
-            )
-        return ChatOpenAI(
+            # ── Reasoning model parameter strategy ────────────────────
+            #
+            # Two OpenAI APIs handle reasoning differently:
+            #   Chat Completions API → top-level `reasoning_effort`
+            #   Responses API        → `reasoning: { effort, summary }`
+            #
+            # bind_tools([web_search]) forces the Responses API, where
+            # `reasoning_effort` is INVALID (causes the error).
+            # 
+            # Solution: always use the `reasoning` dict — it works for
+            # both APIs. Only fall back to `reasoning_effort` for plain
+            # Chat Completions (no web_search, no summary needed).
+            #
+            # Effort mapping:
+            #   "none" from frontend → "minimal" (lowest valid value)
+            #   "minimal" + web_search → "low" (minimal can't use tools)
+            effort = reasoning_effort or "medium"
+            wants_reasoning = effort != "none"
+            api_effort = "minimal" if effort == "none" else effort
+            if web_search and api_effort == "minimal":
+                api_effort = "low"
+
+            # When web_search is ON or reasoning is ON (wants summary),
+            # use the `reasoning` dict → auto-enables Responses API.
+            # Otherwise use plain `reasoning_effort` for Chat Completions.
+            use_responses_api = web_search or wants_reasoning
+
+            if use_responses_api:
+                reasoning_config = {"effort": api_effort}
+                if wants_reasoning:
+                    reasoning_config["summary"] = "auto"
+                chat = ChatOpenAI(
+                    model=model, api_key=api_key,
+                    temperature=temperature,
+                    max_completion_tokens=max_tokens,
+                    reasoning=reasoning_config,
+                    streaming=True, stream_usage=True,
+                )
+            else:
+                chat = ChatOpenAI(
+                    model=model, api_key=api_key,
+                    temperature=temperature,
+                    max_completion_tokens=max_tokens,
+                    reasoning_effort=api_effort,
+                    streaming=True, stream_usage=True,
+                )
+            return chat.bind_tools([{"type": "web_search"}]) if web_search else chat
+        chat = ChatOpenAI(
             model=model, api_key=api_key,
             temperature=temperature, max_tokens=max_tokens,
             streaming=True, stream_usage=True,
         )
+        return chat.bind_tools([{"type": "web_search"}]) if web_search else chat
 
     if provider == "anthropic":
         from langchain_anthropic import ChatAnthropic
@@ -388,6 +439,7 @@ async def stream_completion(
     language: Optional[str] = None,
     rapid: bool = False,
     reasoning_effort: Optional[str] = None,
+    web_search: bool = False,
 ) -> AsyncGenerator[dict, None]:
     """
     Universal streaming completion via LangChain.
@@ -411,6 +463,7 @@ async def stream_completion(
         chat_model = _create_chat_model(
             canonical, model, resolved_key, temperature, max_tokens, base_url,
             reasoning_effort=reasoning_effort,
+            web_search=(web_search and canonical == "openai"),
         )
     except Exception as e:
         yield {"type": "error", "error": f"Failed to initialize {provider}: {e}"}
@@ -449,13 +502,63 @@ async def stream_completion(
     try:
         async for chunk in chat_model.astream(lc_messages):
             chunk_count += 1
-            # Extract text content from chunk
+
+            # ── Extract content: may be str (Chat Completions API) or list
+            #    of content blocks (Responses API with reasoning) ──────────
             raw_content = chunk.content
-            content = raw_content if isinstance(raw_content, str) else ""
+            content = ""
+            reasoning_summary = ""
+
+            if isinstance(raw_content, str):
+                content = raw_content
+            elif isinstance(raw_content, list):
+                # Responses API returns a list of content blocks
+                for block in raw_content:
+                    if not isinstance(block, dict):
+                        continue
+                    btype = block.get("type", "")
+                    if btype == "text":
+                        content += block.get("text", "")
+                    elif btype == "reasoning":
+                        # Extract reasoning summary text from summary blocks
+                        for summary_part in block.get("summary", []):
+                            if isinstance(summary_part, dict):
+                                reasoning_summary += summary_part.get("text", "")
+                    elif btype == "web_search_call":
+                        # Extract the live search query so frontend can show
+                        # "Searching for: ..." in real-time like ChatGPT.
+                        action = block.get("action") or {}
+                        query = action.get("query", "")
+                        status = block.get("status", "")
+                        if query or status:
+                            yield {"type": "searching", "query": query, "status": status}
+
+            # Extract web search URL citations from text block annotations
+            if isinstance(raw_content, list):
+                url_sources = []
+                for block in raw_content:
+                    if isinstance(block, dict) and block.get("type") == "text":
+                        for ann in block.get("annotations", []):
+                            if isinstance(ann, dict) and ann.get("type") == "url_citation":
+                                url_sources.append({
+                                    "url": ann.get("url", ""),
+                                    "title": ann.get("title", ""),
+                                })
+                if url_sources:
+                    yield {"type": "sources", "sources": url_sources}
             
             if content:
                 full_content += content
                 yield {"type": "content", "content": content}
+
+            if reasoning_summary:
+                yield {"type": "reasoning", "content": reasoning_summary}
+
+            # ── Extract citations (Perplexity and similar providers) ─────
+            extra = getattr(chunk, "additional_kwargs", None) or {}
+            citations = extra.get("citations")
+            if citations and isinstance(citations, list):
+                yield {"type": "sources", "sources": citations}
 
             # Extract token usage from chunk metadata (provider-dependent)
             usage = getattr(chunk, "usage_metadata", None)

@@ -236,6 +236,9 @@ class ApiClient {
     onError: (error: string) => void,
     onDone: (data: Record<string, unknown>) => void,
     signal?: AbortSignal,
+    onReasoning?: (content: string) => void,
+    onSources?: (sources: string[]) => void,
+    onSearching?: (query: string, status: string) => void,
   ): Promise<void> {
     const chatPath = "/api/chat/completions";
     const res = await fetch(`${this.getBaseUrl()}${chatPath}`, {
@@ -291,6 +294,15 @@ class ApiClient {
           switch (currentEvent) {
             case "content":
               if (parsed.content !== undefined) onContent(parsed.content);
+              break;
+            case "reasoning":
+              if (parsed.content !== undefined && onReasoning) onReasoning(parsed.content);
+              break;
+            case "sources":
+              if (parsed.sources && onSources) onSources(parsed.sources);
+              break;
+            case "searching":
+              if (onSearching) onSearching(parsed.query || "", parsed.status || "");
               break;
             case "metadata":
               if (parsed.conversation_id) {

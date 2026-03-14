@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { STORAGE_KEYS } from "@/config/";
+import { scheduleSyncToBackend } from "@/lib/storage/settings-sync";
 
 type Theme = "dark" | "light" | "system";
 
@@ -103,6 +104,7 @@ export function ThemeProvider({
   const onSetTransparency = (transparency: number) => {
     localStorage.setItem(STORAGE_KEYS.TRANSPARENCY, transparency.toString());
     setTransparency(transparency);
+    scheduleSyncToBackend();
   };
 
   const value = {
@@ -110,6 +112,7 @@ export function ThemeProvider({
     setTheme: (newTheme: Theme) => {
       localStorage.setItem(storageKey, newTheme);
       setTheme(newTheme);
+      scheduleSyncToBackend();
     },
     isSystemThemeDark,
     transparency,

@@ -1,7 +1,9 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings
+from pydantic import field_validator
 from typing import Optional
 import os
+import json
 
 # Resolve the backend directory so env_file works regardless of CWD
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -25,6 +27,7 @@ class Settings(BaseSettings):
         "tauri://localhost",
         "http://tauri.localhost",
     ]
+    cors_origin_regex: Optional[str] = r"^https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?$"
 
     # Encryption
     encryption_key: str = ""
@@ -48,6 +51,28 @@ class Settings(BaseSettings):
     class Config:
         env_file = str(_BACKEND_DIR / ".env")
         env_file_encoding = "utf-8"
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, value):
+        """Accept CORS_ORIGINS as JSON array or comma-separated string."""
+        if value is None:
+            return value
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            v = value.strip()
+            if not v:
+                return []
+            if v.startswith("["):
+                try:
+                    parsed = json.loads(v)
+                    if isinstance(parsed, list):
+                        return [str(item).strip() for item in parsed if str(item).strip()]
+                except json.JSONDecodeError:
+                    pass
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return value
 
 
 settings = Settings()

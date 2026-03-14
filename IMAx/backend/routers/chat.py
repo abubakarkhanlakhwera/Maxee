@@ -260,12 +260,31 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
             language=req.language,
             rapid=req.rapid or False,
             reasoning_effort=req.reasoning_effort,
+            web_search=req.web_search or False,
         ):
             if chunk["type"] == "content":
                 full_content += chunk["content"]
                 yield {
                     "event": "content",
                     "data": json.dumps({"content": chunk["content"]}),
+                }
+
+            elif chunk["type"] == "reasoning":
+                yield {
+                    "event": "reasoning",
+                    "data": json.dumps({"content": chunk["content"]}),
+                }
+
+            elif chunk["type"] == "searching":
+                yield {
+                    "event": "searching",
+                    "data": json.dumps({"query": chunk.get("query", ""), "status": chunk.get("status", "")}),
+                }
+
+            elif chunk["type"] == "sources":
+                yield {
+                    "event": "sources",
+                    "data": json.dumps({"sources": chunk["sources"]}),
                 }
 
             elif chunk["type"] == "error":
@@ -326,6 +345,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
 
         # Save assistant message + cost log + end tracing in parallel
         assistant_msg_id = str(uuid.uuid4())
+        cost_log_id = str(uuid.uuid4())
 
         async def _save_assistant_msg():
             try:
@@ -349,6 +369,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         async def _log_cost():
             try:
                 await db.create_cost_log({
+                    "id": cost_log_id,
                     "request_type": "ai_completion",
                     "model": req.model,
                     "session_mode": req.provider_key,
@@ -383,8 +404,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                     await tracer.end_trace(
                         trace_ctx, status="success",
                         output={"content_length": len(full_content), "finish_reason": metadata.get("finish_reason"), "message_id": assistant_msg_id},
-                        total_tokens=total_tokens,
-                        total_cost_usd=float(cost_usd),
+                        cost_log_id=cost_log_id,
                     )
                 except Exception:
                     pass

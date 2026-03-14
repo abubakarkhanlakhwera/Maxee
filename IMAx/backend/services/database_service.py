@@ -144,13 +144,14 @@ CREATE TABLE IF NOT EXISTS user_settings (
     autostart INTEGER NOT NULL DEFAULT 0,
     always_on_top INTEGER NOT NULL DEFAULT 1,
     app_icon_visible INTEGER NOT NULL DEFAULT 1,
-    backend_url TEXT DEFAULT 'http://localhost:8000',
+    backend_url TEXT,
     selected_provider_key TEXT,
     selected_model TEXT,
     selected_system_prompt_id TEXT,
     supabase_url TEXT,
     supabase_anon_key TEXT,
     supabase_sync_interval_sec INTEGER NOT NULL DEFAULT 30,
+    extra_settings TEXT DEFAULT '{}',
     sync_status TEXT NOT NULL DEFAULT 'local_only',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
@@ -167,8 +168,6 @@ CREATE TABLE IF NOT EXISTS traces (
     input TEXT DEFAULT '{}',
     output TEXT DEFAULT '{}',
     error TEXT,
-    total_tokens INTEGER NOT NULL DEFAULT 0,
-    total_cost_usd REAL NOT NULL DEFAULT 0.0,
     latency_ms INTEGER NOT NULL DEFAULT 0,
     provider_key TEXT,
     model TEXT,
@@ -177,6 +176,7 @@ CREATE TABLE IF NOT EXISTS traces (
     feedback_score REAL,
     feedback_comment TEXT,
     parent_trace_id TEXT,
+    cost_log_id TEXT,
     sync_status TEXT NOT NULL DEFAULT 'local_only',
     start_time TEXT NOT NULL,
     end_time TEXT,
@@ -393,6 +393,32 @@ class DatabaseService:
         except Exception as e:
             logger.debug("sync_queue index check: %s", e)
 
+        # Migration: add cost_log_id to traces (replaces total_tokens/total_cost_usd)
+        try:
+            cursor = await self._db.execute("PRAGMA table_info(traces)")
+            cols = {row[1] for row in await cursor.fetchall()}
+            if "cost_log_id" not in cols:
+                await self._db.execute(
+                    "ALTER TABLE traces ADD COLUMN cost_log_id TEXT"
+                )
+                await self._db.commit()
+                logger.info("Migration: added cost_log_id column to traces")
+        except Exception as e:
+            logger.debug("traces cost_log_id migration check: %s", e)
+
+        # Migration: add extra_settings JSON column to user_settings
+        try:
+            cursor = await self._db.execute("PRAGMA table_info(user_settings)")
+            cols = {row[1] for row in await cursor.fetchall()}
+            if "extra_settings" not in cols:
+                await self._db.execute(
+                    "ALTER TABLE user_settings ADD COLUMN extra_settings TEXT DEFAULT '{}'"
+                )
+                await self._db.commit()
+                logger.info("Migration: added extra_settings column to user_settings")
+        except Exception as e:
+            logger.debug("user_settings extra_settings migration check: %s", e)
+
     async def close(self):
         """Close the database connection."""
         if self._db:
@@ -416,10 +442,7 @@ class DatabaseService:
 
     async def _maybe_enqueue(self, table_name: str, record_id: str, operation: str, payload: Optional[dict] = None):
         """Conditionally enqueue a sync item if sync is enabled.
-        Traces, spans, and feedback are local-only observability data and are NEVER synced.
         Looks up user_id from the source record for multi-tenant scoping."""
-        if table_name in ("traces", "spans", "feedback"):
-            return  # local-only — never sync to Supabase
         if self._sync_enabled:
             # Resolve user_id from the record being synced
             user_id = ""
@@ -921,16 +944,46 @@ class DatabaseService:
     # ══════════════════════════════════════════════════════════════════════
 
     async def get_or_create_settings(self, user_id: Optional[str] = None) -> dict:
-        """Get the user settings row, creating a default one if none exists."""
+        """Get the user settings row, creating a default one if none exists.
+        
+        If a user_id is given but no matching row exists, tries to claim an
+        orphaned row (user_id IS NULL or '') before creating a fresh one.
+        """
         if user_id:
             cursor = await self.db.execute(
                 "SELECT * FROM user_settings WHERE user_id = ? LIMIT 1", (user_id,)
             )
+            row = await cursor.fetchone()
+            if row:
+                return _row_to_dict(row)
+
+            # Claim an orphaned row (created before auth was available)
+            cursor = await self.db.execute(
+                "SELECT * FROM user_settings WHERE user_id IS NULL OR user_id = '' LIMIT 1"
+            )
+            orphan = await cursor.fetchone()
+            if orphan:
+                orphan_id = orphan["id"] if isinstance(orphan, dict) else orphan[0]
+                await self.db.execute(
+                    "UPDATE user_settings SET user_id = ?, updated_at = ?, "
+                    "sync_status = CASE WHEN sync_status = 'synced' THEN 'pending' ELSE sync_status END "
+                    "WHERE id = ?",
+                    (user_id, _now(), orphan_id),
+                )
+                await self.db.commit()
+                await self._maybe_enqueue("user_settings", orphan_id, "UPDATE")
+                logger.info("Claimed orphaned user_settings row %s for user %s", orphan_id, user_id)
+                cursor = await self.db.execute(
+                    "SELECT * FROM user_settings WHERE id = ?", (orphan_id,)
+                )
+                row = await cursor.fetchone()
+                return _row_to_dict(row)
         else:
             cursor = await self.db.execute("SELECT * FROM user_settings LIMIT 1")
-        row = await cursor.fetchone()
-        if row:
-            return _row_to_dict(row)
+            row = await cursor.fetchone()
+            if row:
+                return _row_to_dict(row)
+
         # Create default
         now = _now()
         settings_id = _uuid()
@@ -941,6 +994,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM user_settings WHERE id = ?", (settings_id,))
         row = await cursor.fetchone()
+        await self._maybe_enqueue("user_settings", settings_id, "INSERT")
         return _row_to_dict(row)
 
     async def update_settings(self, data: dict, user_id: Optional[str] = None) -> dict:
@@ -954,12 +1008,14 @@ class DatabaseService:
             "always_on_top", "app_icon_visible", "backend_url",
             "selected_provider_key", "selected_model", "selected_system_prompt_id",
             "supabase_url", "supabase_anon_key",
-            "supabase_sync_interval_sec", "user_id",
+            "supabase_sync_interval_sec", "extra_settings", "user_id",
         }
         for key, value in data.items():
             if key in allowed:
                 if key in ("auto_scroll", "autostart", "always_on_top", "app_icon_visible"):
                     value = 1 if value else 0
+                if key == "extra_settings" and isinstance(value, dict):
+                    value = json.dumps(value)
                 sets.append(f"{key} = ?")
                 params.append(value)
         if not sets:
@@ -1279,10 +1335,10 @@ class DatabaseService:
         await self.db.execute(
             """INSERT INTO traces
                (id, user_id, conversation_id, session_id, name, run_type, status,
-                input, output, error, total_tokens, total_cost_usd, latency_ms,
+                input, output, error, latency_ms,
                 provider_key, model, tags, metadata, feedback_score, feedback_comment,
-                parent_trace_id, sync_status, start_time, end_time, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                parent_trace_id, cost_log_id, sync_status, start_time, end_time, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 trace_id,
                 data.get("user_id", ""),
@@ -1294,8 +1350,6 @@ class DatabaseService:
                 input_data,
                 output_data,
                 data.get("error"),
-                data.get("total_tokens", 0),
-                data.get("total_cost_usd", 0.0),
                 data.get("latency_ms", 0),
                 data.get("provider_key"),
                 data.get("model"),
@@ -1304,6 +1358,7 @@ class DatabaseService:
                 data.get("feedback_score"),
                 data.get("feedback_comment"),
                 data.get("parent_trace_id"),
+                data.get("cost_log_id"),
                 data.get("sync_status", "local_only"),
                 data.get("start_time", now),
                 data.get("end_time"),
@@ -1313,7 +1368,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
         row = await cursor.fetchone()
-        # Traces are local-only observability data — do NOT enqueue for Supabase sync
+        await self._maybe_enqueue("traces", trace_id, "INSERT")
         return _row_to_dict(row) if row else {"id": trace_id}
 
     async def update_trace(self, trace_id: str, data: dict) -> Optional[dict]:
@@ -1321,9 +1376,9 @@ class DatabaseService:
         sets = []
         params = []
         for key in (
-            "status", "output", "error", "total_tokens", "total_cost_usd",
+            "status", "output", "error",
             "latency_ms", "end_time", "feedback_score", "feedback_comment",
-            "tags", "metadata",
+            "tags", "metadata", "cost_log_id",
         ):
             if key in data:
                 val = data[key]
@@ -1344,16 +1399,44 @@ class DatabaseService:
 
         cursor = await self.db.execute("SELECT * FROM traces WHERE id = ?", (trace_id,))
         row = await cursor.fetchone()
-        # Traces are local-only — no sync enqueue
+        await self._maybe_enqueue("traces", trace_id, "UPDATE")
         return _row_to_dict(row) if row else None
 
     async def get_trace(self, trace_id: str, user_id: Optional[str] = None) -> Optional[dict]:
+        """Get a single trace by ID. Checks traces table first, then falls back to cost_logs."""
+        # Try traces table first
         query = "SELECT * FROM traces WHERE id = ?"
         params: list = [trace_id]
         if user_id:
             query += " AND user_id = ?"
             params.append(user_id)
         cursor = await self.db.execute(query, params)
+        row = await cursor.fetchone()
+        if row:
+            return _row_to_dict(row)
+
+        # Fall back to cost_logs — shape it like a trace
+        cl_query = """
+            SELECT
+                c.id, c.user_id, c.conversation_id, c.session_id,
+                c.request_type AS name, 'chain' AS run_type,
+                CASE WHEN c.success = 1 THEN 'success' ELSE 'error' END AS status,
+                c.provider_key, c.model,
+                COALESCE(c.input_tokens, 0) + COALESCE(c.output_tokens, 0) AS total_tokens,
+                COALESCE(c.cost_usd, 0.0) AS total_cost_usd,
+                COALESCE(c.latency_ms, 0) AS latency_ms,
+                c.input_tokens, c.output_tokens,
+                c.error_message AS error,
+                NULL AS feedback_score,
+                c.created_at, c.created_at AS start_time, NULL AS end_time,
+                NULL AS tags, c.id AS cost_log_id
+            FROM cost_logs c WHERE c.id = ?
+        """
+        cl_params: list = [trace_id]
+        if user_id:
+            cl_query += " AND c.user_id = ?"
+            cl_params.append(user_id)
+        cursor = await self.db.execute(cl_query, cl_params)
         row = await cursor.fetchone()
         return _row_to_dict(row) if row else None
 
@@ -1369,32 +1452,68 @@ class DatabaseService:
         limit: int = 100,
         offset: int = 0,
     ) -> list[dict]:
-        query = "SELECT * FROM traces WHERE 1=1"
+        """List traces derived from cost_logs (primary), enriched with traces table when available."""
+        query = """
+            SELECT
+                COALESCE(t.id, c.id) AS id,
+                c.user_id,
+                c.conversation_id,
+                COALESCE(t.session_id, c.session_id) AS session_id,
+                COALESCE(t.name, c.request_type) AS name,
+                COALESCE(t.run_type, 'chain') AS run_type,
+                CASE
+                    WHEN t.status IS NOT NULL THEN t.status
+                    WHEN c.success = 1 THEN 'success'
+                    ELSE 'error'
+                END AS status,
+                c.provider_key,
+                c.model,
+                COALESCE(c.input_tokens, 0) + COALESCE(c.output_tokens, 0) AS total_tokens,
+                COALESCE(c.cost_usd, 0.0) AS total_cost_usd,
+                COALESCE(t.latency_ms, c.latency_ms, 0) AS latency_ms,
+                c.input_tokens,
+                c.output_tokens,
+                c.error_message AS error,
+                COALESCE(t.feedback_score, NULL) AS feedback_score,
+                c.created_at,
+                COALESCE(t.start_time, c.created_at) AS start_time,
+                t.end_time,
+                t.tags,
+                c.id AS cost_log_id
+            FROM cost_logs c
+            LEFT JOIN traces t ON t.cost_log_id = c.id
+            WHERE 1=1
+        """
         params: list = []
 
         if user_id:
-            query += " AND user_id = ?"
+            query += " AND c.user_id = ?"
             params.append(user_id)
         if conversation_id:
-            query += " AND conversation_id = ?"
+            query += " AND c.conversation_id = ?"
             params.append(conversation_id)
         if session_id:
-            query += " AND session_id = ?"
-            params.append(session_id)
+            query += " AND (c.session_id = ? OR t.session_id = ?)"
+            params.extend([session_id, session_id])
         if status:
-            query += " AND status = ?"
-            params.append(status)
+            if status == 'success':
+                query += " AND (t.status = 'success' OR (t.id IS NULL AND c.success = 1))"
+            elif status == 'error':
+                query += " AND (t.status = 'error' OR (t.id IS NULL AND c.success = 0))"
+            else:
+                query += " AND t.status = ?"
+                params.append(status)
         if name:
-            query += " AND name = ?"
-            params.append(name)
+            query += " AND (t.name = ? OR c.request_type = ?)"
+            params.extend([name, name])
         if from_date:
-            query += " AND created_at >= ?"
+            query += " AND c.created_at >= ?"
             params.append(from_date)
         if to_date:
-            query += " AND created_at <= ?"
+            query += " AND c.created_at <= ?"
             params.append(to_date)
 
-        query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
+        query += " ORDER BY c.created_at DESC LIMIT ? OFFSET ?"
         params.extend([limit, offset])
 
         cursor = await self.db.execute(query, params)
@@ -1427,24 +1546,23 @@ class DatabaseService:
     async def get_trace_summary(
         self, from_date: str, user_id: Optional[str] = None
     ) -> dict:
-        """Aggregated trace stats for analytics dashboard."""
+        """Aggregated stats from cost_logs (primary source) for analytics dashboard."""
         query = """
             SELECT
                 COUNT(*) AS total_traces,
-                COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success_count,
-                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
-                COALESCE(SUM(total_tokens), 0) AS total_tokens,
-                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
-                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms,
-                COALESCE(MIN(latency_ms), 0) AS min_latency_ms,
-                COALESCE(MAX(latency_ms), 0) AS max_latency_ms,
-                COALESCE(AVG(feedback_score), 0.0) AS avg_feedback_score
-            FROM traces
-            WHERE created_at >= ?
+                COALESCE(SUM(CASE WHEN c.success = 1 THEN 1 ELSE 0 END), 0) AS success_count,
+                COALESCE(SUM(CASE WHEN c.success = 0 THEN 1 ELSE 0 END), 0) AS error_count,
+                COALESCE(SUM(COALESCE(c.input_tokens, 0) + COALESCE(c.output_tokens, 0)), 0) AS total_tokens,
+                COALESCE(SUM(c.cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(AVG(c.latency_ms), 0.0) AS avg_latency_ms,
+                COALESCE(MIN(c.latency_ms), 0) AS min_latency_ms,
+                COALESCE(MAX(c.latency_ms), 0) AS max_latency_ms
+            FROM cost_logs c
+            WHERE c.created_at >= ?
         """
         params: list = [from_date]
         if user_id:
-            query += " AND user_id = ?"
+            query += " AND c.user_id = ?"
             params.append(user_id)
 
         cursor = await self.db.execute(query, params)
@@ -1458,16 +1576,16 @@ class DatabaseService:
         d = _row_to_dict(row)
         d["total_cost_usd"] = round(float(d.get("total_cost_usd", 0)), 6)
         d["avg_latency_ms"] = round(float(d.get("avg_latency_ms", 0)), 1)
-        d["avg_feedback_score"] = round(float(d.get("avg_feedback_score", 0)), 2)
+        d["avg_feedback_score"] = 0.0
         return d
 
     async def get_latency_percentiles(
         self, from_date: str, user_id: Optional[str] = None
     ) -> dict:
-        """Get p50, p90, p95, p99 latency from successful traces."""
+        """Get p50, p90, p95, p99 latency from successful cost_logs."""
         query = """
-            SELECT latency_ms FROM traces
-            WHERE status = 'success' AND created_at >= ?
+            SELECT latency_ms FROM cost_logs
+            WHERE success = 1 AND latency_ms > 0 AND created_at >= ?
         """
         params: list = [from_date]
         if user_id:
@@ -1494,20 +1612,20 @@ class DatabaseService:
     async def get_trace_timeline(
         self, from_date: str, user_id: Optional[str] = None
     ) -> list[dict]:
-        """Hourly trace count & avg latency for timeline charts."""
+        """Hourly trace count & avg latency from cost_logs."""
         query = """
             SELECT
-                strftime('%Y-%m-%dT%H:00:00', created_at) AS hour,
+                strftime('%Y-%m-%dT%H:00:00', c.created_at) AS hour,
                 COUNT(*) AS trace_count,
-                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms,
-                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
-                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count
-            FROM traces
-            WHERE created_at >= ?
+                COALESCE(AVG(c.latency_ms), 0.0) AS avg_latency_ms,
+                COALESCE(SUM(c.cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(SUM(CASE WHEN c.success = 0 THEN 1 ELSE 0 END), 0) AS error_count
+            FROM cost_logs c
+            WHERE c.created_at >= ?
         """
         params: list = [from_date]
         if user_id:
-            query += " AND user_id = ?"
+            query += " AND c.user_id = ?"
             params.append(user_id)
         query += " GROUP BY hour ORDER BY hour ASC"
 
@@ -1518,25 +1636,25 @@ class DatabaseService:
     async def get_trace_model_breakdown(
         self, from_date: str, user_id: Optional[str] = None
     ) -> list[dict]:
-        """Breakdown by provider+model with success/error rates."""
+        """Breakdown by provider+model with success/error rates from cost_logs."""
         query = """
             SELECT
-                COALESCE(provider_key, 'unknown') AS provider,
-                COALESCE(model, 'unknown') AS model,
+                COALESCE(c.provider_key, 'unknown') AS provider,
+                COALESCE(c.model, 'unknown') AS model,
                 COUNT(*) AS total_traces,
-                COALESCE(SUM(CASE WHEN status = 'success' THEN 1 ELSE 0 END), 0) AS success_count,
-                COALESCE(SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END), 0) AS error_count,
-                COALESCE(SUM(total_tokens), 0) AS total_tokens,
-                COALESCE(SUM(total_cost_usd), 0.0) AS total_cost_usd,
-                COALESCE(AVG(latency_ms), 0.0) AS avg_latency_ms
-            FROM traces
-            WHERE created_at >= ?
+                COALESCE(SUM(CASE WHEN c.success = 1 THEN 1 ELSE 0 END), 0) AS success_count,
+                COALESCE(SUM(CASE WHEN c.success = 0 THEN 1 ELSE 0 END), 0) AS error_count,
+                COALESCE(SUM(COALESCE(c.input_tokens, 0) + COALESCE(c.output_tokens, 0)), 0) AS total_tokens,
+                COALESCE(SUM(c.cost_usd), 0.0) AS total_cost_usd,
+                COALESCE(AVG(c.latency_ms), 0.0) AS avg_latency_ms
+            FROM cost_logs c
+            WHERE c.created_at >= ?
         """
         params: list = [from_date]
         if user_id:
-            query += " AND user_id = ?"
+            query += " AND c.user_id = ?"
             params.append(user_id)
-        query += " GROUP BY provider_key, model ORDER BY total_traces DESC"
+        query += " GROUP BY c.provider_key, c.model ORDER BY total_traces DESC"
 
         cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
@@ -1599,7 +1717,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
         row = await cursor.fetchone()
-        # Spans are local-only observability data — do NOT enqueue for Supabase sync
+        await self._maybe_enqueue("spans", span_id, "INSERT")
         return _row_to_dict(row) if row else {"id": span_id}
 
     async def update_span(self, span_id: str, data: dict) -> Optional[dict]:
@@ -1629,7 +1747,7 @@ class DatabaseService:
 
         cursor = await self.db.execute("SELECT * FROM spans WHERE id = ?", (span_id,))
         row = await cursor.fetchone()
-        # Spans are local-only — no sync enqueue
+        await self._maybe_enqueue("spans", span_id, "UPDATE")
         return _row_to_dict(row) if row else None
 
     async def get_spans_for_trace(self, trace_id: str) -> list[dict]:
@@ -1674,7 +1792,7 @@ class DatabaseService:
         await self.db.commit()
         cursor = await self.db.execute("SELECT * FROM feedback WHERE id = ?", (fb_id,))
         row = await cursor.fetchone()
-        # Feedback is local-only observability data — do NOT enqueue for Supabase sync
+        await self._maybe_enqueue("feedback", fb_id, "INSERT")
 
         # Update trace's feedback_score if trace_id provided
         if data.get("trace_id") and data.get("score") is not None:

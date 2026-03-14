@@ -29,6 +29,8 @@ import {
   Maximize2Icon,
   Minimize2Icon,
   BrainIcon,
+  GlobeIcon,
+  ChevronDown,
 } from "lucide-react";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
@@ -94,20 +96,50 @@ const App = () => {
   const [smartMode, setSmartMode] = useState(true);
   const [stealth, setStealth] = useState(true); // content-protected by default
   const [reasoningEnabled, setReasoningEnabled] = useState(true); // reasoning toggle for reasoning models
+  const [webSearchEnabled, setWebSearchEnabled] = useState(false); // web search toggle for OpenAI models
+  const [selectedEffort, setSelectedEffort] = useState<"low" | "medium" | "high">("medium"); // reasoning effort level
+  const [showEffortDropdown, setShowEffortDropdown] = useState(false); // dropdown visibility
+
+  // Close effort dropdown on any click outside
+  useEffect(() => {
+    if (!showEffortDropdown) return;
+    const close = () => setShowEffortDropdown(false);
+    const timer = setTimeout(() => document.addEventListener("click", close), 0);
+    return () => { clearTimeout(timer); document.removeEventListener("click", close); };
+  }, [showEffortDropdown]);
+
   const { transparency, onSetTransparency } = useTheme();
   // Compute overlay opacity from theme transparency (0–100 → 1.0–0.0)
   const overlayOpacity = (100 - transparency) / 100;
   const [isMaximized, setIsMaximized] = useState(false);
 
-  // Detect if the current model is a reasoning model (o1, o3, o4, gpt-5*)
+  // ── Model capability detection ──────────────────────────────────────
+  // Based on official OpenAI docs per model family:
+  //   o1*          → reasoning: yes, web search: NO (doesn't support tools)
+  //   o3*, o4*     → reasoning: yes, web search: yes (not at "minimal" effort)
+  //   gpt-5*       → reasoning: yes, web search: yes (not at "minimal" effort)
+  //   gpt-4o/4.1/* → reasoning: no,  web search: yes
+  //   Non-OpenAI   → neither toggle shown
   const currentModel = (completion as any)?.model || selectedAIProvider?.variables?.model || "";
-  const isReasoningModel = useMemo(() => {
+  const modelCapabilities = useMemo(() => {
+    const provider = (selectedAIProvider?.provider || "").toLowerCase();
     const m = currentModel.toLowerCase();
-    return ["o1", "o3", "o4", "gpt-5"].some((p) => m.startsWith(p));
-  }, [currentModel]);
+    if (provider !== "openai") return { reasoning: false, webSearch: false };
+    const isO1 = m.startsWith("o1");
+    const isReasoning = ["o1", "o3", "o4", "gpt-5"].some((p) => m.startsWith(p));
+    return { reasoning: isReasoning, webSearch: !isO1 };
+  }, [selectedAIProvider?.provider, currentModel]);
 
-  // Reasoning effort value based on toggle
-  const reasoningEffort = isReasoningModel && !reasoningEnabled ? "none" : undefined;
+  // Reasoning effort value based on toggle and selected level
+  const reasoningEffort = modelCapabilities.reasoning && !reasoningEnabled ? "none" : modelCapabilities.reasoning && reasoningEnabled ? selectedEffort : undefined;
+
+  // Auto-reset toggles when switching to a model that doesn't support them
+  useEffect(() => {
+    if (!modelCapabilities.webSearch && webSearchEnabled) setWebSearchEnabled(false);
+  }, [modelCapabilities.webSearch]);
+  useEffect(() => {
+    if (!modelCapabilities.reasoning && !reasoningEnabled) setReasoningEnabled(true);
+  }, [modelCapabilities.reasoning]);
 
   // Keep a ref to the latest completion object so event listeners never use stale closures
   const completionRef = useRef(completion);
@@ -126,6 +158,10 @@ const App = () => {
   // Ref for reasoning effort so event listeners use current value
   const reasoningEffortRef = useRef(reasoningEffort);
   reasoningEffortRef.current = reasoningEffort;
+
+  // Ref for web search so event listeners use current value
+  const webSearchRef = useRef(webSearchEnabled);
+  webSearchRef.current = webSearchEnabled;
 
   // Capture the selected (or primary) monitor screenshot and attach it
   const captureScreen = useCallback(async () => {
@@ -294,7 +330,7 @@ const App = () => {
                   size: Math.round(b64.length * 0.75),
                 };
                 // Submit with files passed directly — rapid mode for speed
-                completionRef.current.submitMessage?.("Analyze this screenshot", [attachedFile], { rapid: true, reasoning_effort: reasoningEffortRef.current });
+                completionRef.current.submitMessage?.("Analyze this screenshot", [attachedFile], { rapid: true, reasoning_effort: reasoningEffortRef.current, web_search: webSearchRef.current || undefined });
               } catch { /* capture not available */ }
               break;
             }
@@ -445,7 +481,7 @@ const App = () => {
   const handleSmartSubmit = useCallback(
     async (messageText?: string) => {
       if (!smartMode) {
-        completion.submitMessage?.(messageText, undefined, { reasoning_effort: reasoningEffort });
+        completion.submitMessage?.(messageText, undefined, { reasoning_effort: reasoningEffort, web_search: webSearchEnabled || undefined });
         return;
       }
 
@@ -485,9 +521,9 @@ const App = () => {
 
       // Small delay so addFiles state propagates before submit
       await new Promise((r) => setTimeout(r, 50));
-      completion.submitMessage?.(enrichedText, undefined, { reasoning_effort: reasoningEffort });
+      completion.submitMessage?.(enrichedText, undefined, { reasoning_effort: reasoningEffort, web_search: webSearchEnabled || undefined });
     },
-    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion, reasoningEffort]
+    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion, reasoningEffort, webSearchEnabled]
   );
 
   // ── Auto-respond logic based on audio listen mode ─────────────────
@@ -678,6 +714,9 @@ const App = () => {
               conversationHistory={completion.conversationHistory}
               isLoading={completion.isLoading}
               error={completion.error}
+              reasoningContent={completion.reasoningContent}
+              sources={completion.sources}
+              searchQuery={completion.searchQuery}
             />
           )}
           {activeTab === "threads" && (
@@ -795,19 +834,97 @@ const App = () => {
             {/* Mode */}
             <ModeSelector />
 
-            {/* Reasoning toggle — only visible for reasoning models */}
-            {isReasoningModel && (
+            {/* Reasoning toggle with effort dropdown — shown for OpenAI, blurred if model lacks reasoning */}
+            {selectedAIProvider?.provider?.toLowerCase() === "openai" && (
+              <div className="relative">
+                <button
+                  onClick={() => {
+                    if (!modelCapabilities.reasoning) return;
+                    if (reasoningEnabled) {
+                      setShowEffortDropdown(!showEffortDropdown);
+                    } else {
+                      setReasoningEnabled(true);
+                    }
+                  }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (modelCapabilities.reasoning && reasoningEnabled) {
+                      setReasoningEnabled(false);
+                      setShowEffortDropdown(false);
+                    }
+                  }}
+                  disabled={!modelCapabilities.reasoning}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all ${
+                    !modelCapabilities.reasoning
+                      ? "opacity-30 cursor-not-allowed"
+                      : reasoningEnabled
+                        ? "bg-cyan-600 text-white cursor-pointer"
+                        : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                  }`}
+                  title={
+                    !modelCapabilities.reasoning
+                      ? "Reasoning not available for this model"
+                      : reasoningEnabled
+                        ? `Reasoning: ${selectedEffort} — click to change, right-click to turn off`
+                        : "Click to enable reasoning"
+                  }
+                >
+                  <BrainIcon className="size-3" />
+                  <span className="hidden min-[500px]:inline">
+                    {reasoningEnabled ? selectedEffort.charAt(0).toUpperCase() + selectedEffort.slice(1) : "Reason"}
+                  </span>
+                  {reasoningEnabled && <ChevronDown className="size-2.5 opacity-60" />}
+                </button>
+                {showEffortDropdown && reasoningEnabled && (
+                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-800 border border-zinc-700 rounded-md shadow-xl z-50 min-w-[100px] py-0.5">
+                    {(["low", "medium", "high"] as const).map((level) => (
+                      <button
+                        key={level}
+                        onClick={() => { setSelectedEffort(level); setShowEffortDropdown(false); }}
+                        className={`w-full text-left px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                          selectedEffort === level
+                            ? "text-cyan-300 bg-cyan-600/20"
+                            : "text-zinc-300 hover:bg-zinc-700"
+                        }`}
+                      >
+                        {level === "low" && "Low — Fast"}
+                        {level === "medium" && "Medium — Balanced"}
+                        {level === "high" && "High — Thorough"}
+                      </button>
+                    ))}
+                    <div className="border-t border-zinc-700 mt-0.5 pt-0.5">
+                      <button
+                        onClick={() => { setReasoningEnabled(false); setShowEffortDropdown(false); }}
+                        className="w-full text-left px-2.5 py-1 text-[11px] text-red-400 hover:bg-zinc-700 transition-colors cursor-pointer"
+                      >
+                        Turn Off
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Web Search toggle — shown for OpenAI, blurred if model lacks web search */}
+            {selectedAIProvider?.provider?.toLowerCase() === "openai" && (
               <button
-                onClick={() => setReasoningEnabled(!reasoningEnabled)}
-                className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
-                  reasoningEnabled
-                    ? "bg-cyan-600 text-white"
-                    : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+                onClick={() => modelCapabilities.webSearch && setWebSearchEnabled(!webSearchEnabled)}
+                disabled={!modelCapabilities.webSearch}
+                className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all ${
+                  !modelCapabilities.webSearch
+                    ? "opacity-30 cursor-not-allowed"
+                    : webSearchEnabled
+                      ? "bg-blue-600 text-white cursor-pointer"
+                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 cursor-pointer"
                 }`}
-                title={reasoningEnabled ? "Reasoning ON — deeper thinking, slower" : "Reasoning OFF — faster responses, no chain-of-thought"}
+                title={
+                  !modelCapabilities.webSearch
+                    ? "Web search not available for this model"
+                    : webSearchEnabled ? "Web Search ON — model can search the web" : "Web Search OFF"
+                }
               >
-                <BrainIcon className="size-3" />
-                <span className="hidden min-[500px]:inline">Reason</span>
+                <GlobeIcon className="size-3" />
+                <span className="hidden min-[500px]:inline">Search</span>
               </button>
             )}
 
