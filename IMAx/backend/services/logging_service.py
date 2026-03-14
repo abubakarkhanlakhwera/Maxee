@@ -41,25 +41,29 @@ def setup_logging() -> None:
     db_dir = os.path.dirname(os.path.abspath(settings.sqlite_path))
     log_path = os.path.join(db_dir, "imax.log")
 
-    # Ensure directory exists
-    os.makedirs(db_dir, exist_ok=True)
-
     root_logger = logging.getLogger()
     root_logger.setLevel(logging.INFO)
 
     # Remove any existing handlers to avoid duplicate output
     root_logger.handlers.clear()
 
-    # File handler — structured JSON, rotating
-    file_handler = RotatingFileHandler(
-        log_path,
-        maxBytes=10 * 1024 * 1024,  # 10 MB
-        backupCount=5,
-        encoding="utf-8",
-    )
-    file_handler.setLevel(logging.INFO)
-    file_handler.setFormatter(JSONFormatter())
-    root_logger.addHandler(file_handler)
+    # File handler — structured JSON, rotating.
+    # In serverless/read-only environments this can fail, so degrade gracefully.
+    file_logging_enabled = False
+    try:
+        os.makedirs(db_dir, exist_ok=True)
+        file_handler = RotatingFileHandler(
+            log_path,
+            maxBytes=10 * 1024 * 1024,  # 10 MB
+            backupCount=5,
+            encoding="utf-8",
+        )
+        file_handler.setLevel(logging.INFO)
+        file_handler.setFormatter(JSONFormatter())
+        root_logger.addHandler(file_handler)
+        file_logging_enabled = True
+    except Exception:
+        file_logging_enabled = False
 
     # Console handler — human-readable format for development
     console_handler = logging.StreamHandler()
@@ -69,4 +73,7 @@ def setup_logging() -> None:
     )
     root_logger.addHandler(console_handler)
 
-    logging.getLogger(__name__).info("Structured logging initialized — log file: %s", log_path)
+    if file_logging_enabled:
+        logging.getLogger(__name__).info("Structured logging initialized — log file: %s", log_path)
+    else:
+        logging.getLogger(__name__).info("Structured logging initialized — console-only mode")

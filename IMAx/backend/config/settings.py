@@ -74,5 +74,14 @@ class Settings(BaseSettings):
             return [item.strip() for item in v.split(",") if item.strip()]
         return value
 
+    @field_validator("sqlite_path", mode="before")
+    @classmethod
+    def _serverless_sqlite_path(cls, value):
+        """Use writable /tmp path on Vercel serverless when path is default/local."""
+        raw = (str(value).strip() if value is not None else "") or "imax.db"
+        if os.getenv("VERCEL") and raw in {"imax.db", "./imax.db"}:
+            return "/tmp/imax.db"
+        return raw
+
 
 settings = Settings()
