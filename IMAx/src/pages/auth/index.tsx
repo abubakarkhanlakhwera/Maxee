@@ -25,12 +25,16 @@ const AuthPage = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [forgotLoading, setForgotLoading] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const codeVerifierRef = useRef<string>("");
 
-  // Clean up polling on unmount
+  // Clean up OAuth deep-link listener on unmount
   useEffect(() => {
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+      if (cleanupRef.current) {
+        cleanupRef.current();
+        cleanupRef.current = null;
+      }
     };
   }, []);
 
@@ -105,7 +109,7 @@ const AuthPage = () => {
 
     try {
       if (isTauri()) {
-        // ── Tauri desktop: open OAuth in system browser, poll for result ──
+        // ── Tauri desktop: RFC 8252 deep-link PKCE OAuth ──
         const backendUrl = getBackendUrl();
         const res = await fetch(`${backendUrl}/api/auth/google/start`, {
           method: "POST",
@@ -117,38 +121,58 @@ const AuthPage = () => {
           setGoogleLoading(false);
           return;
         }
-        const { url, state } = await res.json();
+        const { url, codeVerifier } = await res.json();
+
+        codeVerifierRef.current = codeVerifier ?? "";
 
         // Open OAuth URL in the system's default browser
         const { openUrl } = await import("@tauri-apps/plugin-opener");
         await openUrl(url);
 
-        // Poll the backend every 2 seconds for auth completion
-        pollRef.current = setInterval(async () => {
-          try {
-            const pollRes = await fetch(
-              `${backendUrl}/api/auth/google/poll?state=${encodeURIComponent(state)}`
-            );
-            if (!pollRes.ok) return;
-            const data = await pollRes.json();
-            if (data.status === "complete" && data.session) {
-              // Auth completed — store session and reload
-              if (pollRef.current) clearInterval(pollRef.current);
-              pollRef.current = null;
-              localStorage.setItem("imax_auth_session", JSON.stringify(data.session));
-              setGoogleLoading(false);
-              window.location.replace("/dashboard");
-            }
-          } catch {
-            // Polling error — just keep trying
-          }
-        }, 2000);
+        // Wait for the imax://auth/callback deep link — Rust emits "deep-link-received"
+        const { listen } = await import("@tauri-apps/api/event");
+        const unlisten = await listen<string[]>("deep-link-received", async (event) => {
+          for (const deepLinkUrl of event.payload) {
+            try {
+              const parsed = new URL(deepLinkUrl);
+              const code = parsed.searchParams.get("code");
+              if (!code) continue;
 
-        // Stop polling after 5 minutes (timeout)
+              unlisten();
+              cleanupRef.current = null;
+
+              const exchangeRes = await fetch(`${backendUrl}/api/auth/google/exchange`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code, code_verifier: codeVerifierRef.current }),
+              });
+              if (exchangeRes.ok) {
+                const session = await exchangeRes.json();
+                localStorage.setItem("imax_auth_session", JSON.stringify(session));
+                setGoogleLoading(false);
+                window.location.replace("/dashboard");
+              } else {
+                const errData = await exchangeRes.json().catch(() => ({}));
+                setLocalError(errData.detail || "Authentication failed. Please try again.");
+                setGoogleLoading(false);
+              }
+              return;
+            } catch {
+              unlisten();
+              cleanupRef.current = null;
+              setLocalError("Authentication error. Please try again.");
+              setGoogleLoading(false);
+              return;
+            }
+          }
+        });
+        cleanupRef.current = unlisten;
+
+        // Timeout after 5 minutes
         setTimeout(() => {
-          if (pollRef.current) {
-            clearInterval(pollRef.current);
-            pollRef.current = null;
+          if (cleanupRef.current) {
+            unlisten();
+            cleanupRef.current = null;
             setGoogleLoading(false);
             setLocalError("Google sign-in timed out. Please try again.");
           }

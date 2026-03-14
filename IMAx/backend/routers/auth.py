@@ -24,6 +24,21 @@ _pending_oauth: dict[str, dict] = {}
 _OAUTH_TTL_SEC = 600
 
 
+def _resolve_backend_base_url(request: Request) -> str:
+    """Resolve public backend base URL for OAuth callbacks."""
+    if settings.backend_public_url:
+        return settings.backend_public_url.rstrip("/")
+
+    forwarded_proto = request.headers.get("x-forwarded-proto")
+    forwarded_host = request.headers.get("x-forwarded-host")
+    host = forwarded_host or request.headers.get("host")
+    scheme = forwarded_proto or request.url.scheme or "http"
+    if host:
+        return f"{scheme}://{host}".rstrip("/")
+
+    return f"http://localhost:{settings.port}"
+
+
 def _cleanup_stale_oauth() -> None:
     """Remove OAuth entries older than _OAUTH_TTL_SEC."""
     now = time.time()
@@ -169,32 +184,77 @@ async def google_oauth(body: GoogleOAuthRequest):
 
 @router.post("/google/start")
 async def google_oauth_start():
-    """Start Google OAuth for desktop (Tauri) apps.
+    """Start Google OAuth for desktop (Tauri) apps — RFC 8252 native-app flow.
 
-    Returns an OAuth URL that redirects to the backend callback,
-    plus a state token the frontend uses to poll for completion.
+    Uses `imax://auth/callback` as the redirect URI so the OS opens the Tauri
+    app directly after authentication (no server-side session state needed).
+    Returns the OAuth URL and the PKCE code_verifier; the frontend exchanges
+    the auth code via POST /google/exchange after receiving the deep link.
     """
-    state = secrets.token_urlsafe(32)
-
-    callback_url = f"http://localhost:{settings.port}/api/auth/google/callback?state={state}"
     try:
         client = _get_client()
         result = client.auth.sign_in_with_oauth({
             "provider": "google",
-            "options": {"redirect_to": callback_url},
+            "options": {"redirect_to": "imax://auth/callback"},
         })
 
         # Capture the PKCE code_verifier the SDK stored during sign_in_with_oauth
         storage_key = client.auth._storage_key
         code_verifier = client.auth._storage.get_item(f"{storage_key}-code-verifier") or ""
 
-        _cleanup_stale_oauth()
-        _pending_oauth[state] = {"session": None, "code_verifier": code_verifier, "created_at": time.time()}
-        return {"url": result.url, "state": state}
+        return {"url": result.url, "codeVerifier": code_verifier}
     except Exception as e:
-        _pending_oauth.pop(state, None)
         logger.warning("Google OAuth desktop start failed: %s", e)
         raise HTTPException(500, f"Google OAuth failed: {e}")
+
+
+class ExchangeCodeRequest(BaseModel):
+    code: str
+    code_verifier: str
+
+
+@router.post("/google/exchange")
+async def google_oauth_exchange(body: ExchangeCodeRequest):
+    """Exchange an OAuth authorization code for session tokens (PKCE, RFC 8252).
+
+    Called by the Tauri app immediately after receiving the imax://auth/callback
+    deep link. Stateless — no server-side session required.
+    """
+    if not body.code or not body.code_verifier:
+        raise HTTPException(400, "code and code_verifier are required")
+    try:
+        token_url = f"{settings.supabase_url}/auth/v1/token?grant_type=pkce"
+        async with httpx.AsyncClient() as http:
+            resp = await http.post(
+                token_url,
+                json={"auth_code": body.code, "code_verifier": body.code_verifier},
+                headers={
+                    "apikey": settings.supabase_anon_key,
+                    "Content-Type": "application/json",
+                },
+                timeout=15.0,
+            )
+        if resp.status_code == 200:
+            token_data = resp.json()
+            user_data = token_data.get("user", {})
+            meta = user_data.get("user_metadata", {}) or {}
+            return {
+                "userId": user_data.get("id", ""),
+                "email": user_data.get("email", ""),
+                "accessToken": token_data.get("access_token", ""),
+                "refreshToken": token_data.get("refresh_token", ""),
+                "expiresAt": token_data.get("expires_at", 0),
+                "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+                "fullName": meta.get("full_name") or meta.get("name") or "",
+            }
+        else:
+            logger.warning("Token exchange failed: %s %s", resp.status_code, resp.text)
+            raise HTTPException(400, f"Code exchange failed (status {resp.status_code})")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("Google OAuth exchange failed: %s", e)
+        raise HTTPException(500, f"Code exchange failed: {e}")
 
 
 @router.get("/google/callback", response_class=HTMLResponse)

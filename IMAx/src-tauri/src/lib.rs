@@ -153,8 +153,10 @@ fn exit_app(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    // Build in stages so the single-instance plugin can be added conditionally.
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
@@ -163,7 +165,19 @@ pub fn run() {
                     }
                 })
                 .build(),
-        )
+        );
+
+    // Single-instance: ensures OS-triggered deep links are forwarded to the
+    // already-running process instead of spawning a second instance.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        if let Some(win) = app.get_webview_window("dashboard") {
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    }));
+
+    builder
         .setup(|app| {
             // Dashboard is the initial window (label "dashboard", from tauri.conf.json).
             // It opens centered and the user authenticates here first.
@@ -198,6 +212,28 @@ pub fn run() {
                     }
                 }
             });
+
+            // ── Deep link: register imax:// scheme and forward to frontend ──
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                // Register at runtime (required on Windows/Linux; macOS uses Info.plist)
+                #[cfg(any(windows, target_os = "linux"))]
+                if let Err(e) = app.deep_link().register_all() {
+                    eprintln!("[IMAx] Deep link register_all failed: {e}");
+                }
+
+                let dl_handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    let urls: Vec<String> = event.urls().iter().map(|u| u.to_string()).collect();
+                    eprintln!("[IMAx] Deep link received: {:?}", urls);
+                    if let Some(win) = dl_handle.get_webview_window("dashboard") {
+                        let _ = win.show();
+                        let _ = win.set_focus();
+                        let _ = win.emit("deep-link-received", &urls);
+                    }
+                });
+            }
 
             Ok(())
         })

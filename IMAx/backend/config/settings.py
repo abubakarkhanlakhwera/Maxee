@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     # Server
     host: str = "127.0.0.1"
     port: int = 8000
+    backend_public_url: Optional[str] = None
     cors_origins: list[str] = [
         "http://localhost:1420",
         "http://localhost:5173",
