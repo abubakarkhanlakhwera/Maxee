@@ -16,6 +16,26 @@ import type { AuthSession } from "@/types/sync";
 
 const AUTH_STORAGE_KEY = "imax_auth_session";
 
+const toIsoExpiresAt = (value: unknown): string => {
+  if (typeof value === "number") {
+    return new Date(value * 1000).toISOString();
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  return "";
+};
+
+const normalizeSession = (session: AuthSession | null): AuthSession | null => {
+  if (!session) return null;
+  return {
+    ...session,
+    expiresAt: toIsoExpiresAt(session.expiresAt),
+    avatarUrl: session.avatarUrl || "",
+    fullName: session.fullName || "",
+  };
+};
+
 interface AuthContextType {
   session: AuthSession | null;
   isAuthenticated: boolean;
@@ -37,12 +57,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [error, setError] = useState<string | null>(null);
 
   const persistSession = useCallback((s: AuthSession | null) => {
-    if (s) {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(s));
+    const normalized = normalizeSession(s);
+    if (normalized) {
+      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(normalized));
     } else {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     }
-    setSession(s);
+    setSession(normalized);
   }, []);
 
   // Restore session from localStorage on mount
@@ -51,14 +72,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       try {
         const stored = localStorage.getItem(AUTH_STORAGE_KEY);
         if (stored) {
-          const parsed: AuthSession = JSON.parse(stored);
+          const parsed = normalizeSession(JSON.parse(stored) as AuthSession);
+          if (!parsed) {
+            localStorage.removeItem(AUTH_STORAGE_KEY);
+            return;
+          }
           if (parsed.expiresAt && new Date(parsed.expiresAt) > new Date()) {
             // Token still valid
             setSession(parsed);
           } else if (parsed.refreshToken) {
             // Token expired — attempt silent refresh
             try {
-              const result = await apiRefresh(parsed.refreshToken);
+              const result = normalizeSession(await apiRefresh(parsed.refreshToken));
               persistSession(result);
             } catch {
               // Refresh failed (likely offline) — use cached session for offline access.
@@ -90,7 +115,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         new Date(session.expiresAt) <= new Date()
       ) {
         try {
-          const result = await apiRefresh(session.refreshToken);
+          const result = normalizeSession(await apiRefresh(session.refreshToken));
           persistSession(result);
         } catch {
           // Refresh still failing — keep cached session
@@ -106,9 +131,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setLoading(true);
       setError(null);
       try {
-        const result = await apiLogin(email, password);
+        const result = normalizeSession(await apiLogin(email, password));
         persistSession(result);
-        return result;
+        return result as AuthSession;
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Login failed";
         setError(msg);
@@ -125,9 +150,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setLoading(true);
       setError(null);
       try {
-        const result = await apiSignup(email, password);
+        const result = normalizeSession(await apiSignup(email, password));
         persistSession(result);
-        return result;
+        return result as AuthSession;
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Signup failed";
         setError(msg);
@@ -145,12 +170,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (!rt) return;
       setLoading(true);
       try {
-        const result = await apiRefresh(rt);
+        const result = normalizeSession(await apiRefresh(rt));
         // Merge: preserve avatarUrl/fullName from existing session if not returned
         const merged: AuthSession = {
-          ...result,
-          avatarUrl: result.avatarUrl || session?.avatarUrl || "",
-          fullName: result.fullName || session?.fullName || "",
+          ...(result as AuthSession),
+          avatarUrl: result?.avatarUrl || session?.avatarUrl || "",
+          fullName: result?.fullName || session?.fullName || "",
         };
         persistSession(merged);
       } catch {

@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -69,6 +70,42 @@ def _get_client():
     return create_supabase_client(settings.supabase_url, settings.supabase_anon_key)
 
 
+def _to_iso_datetime(value) -> str:
+    """Normalize Supabase expires_at values to ISO-8601 strings."""
+    if isinstance(value, (int, float)):
+        return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+    if isinstance(value, str):
+        return value
+    return ""
+
+
+def _expires_from_token_data(token_data: dict) -> str:
+    """Normalize token payload expiration fields to ISO-8601."""
+    expires_at = token_data.get("expires_at")
+    if expires_at is not None:
+        return _to_iso_datetime(expires_at)
+
+    expires_in = token_data.get("expires_in")
+    if isinstance(expires_in, (int, float)):
+        return datetime.fromtimestamp(time.time() + expires_in, tz=timezone.utc).isoformat()
+
+    return ""
+
+
+def _auth_response(user, session) -> dict:
+    """Create a stable auth payload for the frontend."""
+    meta = (getattr(user, "user_metadata", {}) or {}) if user else {}
+    return {
+        "userId": user.id if user else "",
+        "email": getattr(user, "email", "") if user else "",
+        "accessToken": session.access_token if session else "",
+        "refreshToken": session.refresh_token if session else "",
+        "expiresAt": _to_iso_datetime(getattr(session, "expires_at", "")),
+        "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
+        "fullName": meta.get("full_name") or meta.get("name") or "",
+    }
+
+
 # ── Request / response models ──────────────────────────────────────────
 
 class LoginRequest(BaseModel):
@@ -104,16 +141,7 @@ async def login(body: LoginRequest):
         user = result.user
         if not session or not user:
             raise HTTPException(401, "Authentication failed")
-        meta = getattr(user, "user_metadata", {}) or {}
-        return {
-            "userId": user.id,
-            "email": user.email,
-            "accessToken": session.access_token,
-            "refreshToken": session.refresh_token,
-            "expiresAt": session.expires_at,
-            "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
-            "fullName": meta.get("full_name") or meta.get("name") or "",
-        }
+        return _auth_response(user, session)
     except HTTPException:
         raise
     except Exception as e:
@@ -155,7 +183,7 @@ async def signup(body: SignupRequest):
             resp.update({
                 "accessToken": session.access_token,
                 "refreshToken": session.refresh_token,
-                "expiresAt": session.expires_at,
+                "expiresAt": _to_iso_datetime(session.expires_at),
             })
         else:
             resp["message"] = "Please check your email to confirm your account before signing in."
@@ -243,7 +271,7 @@ async def google_oauth_exchange(body: ExchangeCodeRequest):
                 "email": user_data.get("email", ""),
                 "accessToken": token_data.get("access_token", ""),
                 "refreshToken": token_data.get("refresh_token", ""),
-                "expiresAt": token_data.get("expires_at", 0),
+                "expiresAt": _expires_from_token_data(token_data),
                 "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
                 "fullName": meta.get("full_name") or meta.get("name") or "",
             }
@@ -416,16 +444,7 @@ async def refresh_token(body: RefreshRequest):
         user = result.user
         if not session:
             raise HTTPException(401, "Token refresh failed")
-        meta = (getattr(user, "user_metadata", {}) or {}) if user else {}
-        return {
-            "userId": user.id if user else "",
-            "email": getattr(user, "email", "") if user else "",
-            "accessToken": session.access_token,
-            "refreshToken": session.refresh_token,
-            "expiresAt": session.expires_at,
-            "avatarUrl": meta.get("avatar_url") or meta.get("picture") or "",
-            "fullName": meta.get("full_name") or meta.get("name") or "",
-        }
+        return _auth_response(user, session)
     except HTTPException:
         raise
     except Exception as e:

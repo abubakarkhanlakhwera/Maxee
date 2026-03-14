@@ -11,10 +11,16 @@ from models.chat import (
 )
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
+from services.supabase_read_service import select_rows, SupabaseReadError
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+def _supabase_reads_enabled() -> bool:
+    return bool(settings.supabase_url and settings.supabase_anon_key)
 
 
 @router.get("")
@@ -27,6 +33,31 @@ async def list_conversations(
     user: dict = Depends(get_current_user),
 ):
     """List all conversations, optionally filtered (excludes soft-deleted)."""
+    if _supabase_reads_enabled():
+        try:
+            params = {
+                "select": "*",
+                "user_id": f"eq.{user['user_id']}",
+                "deleted_at": "is.null",
+                "order": "updated_at.desc",
+                "limit": str(limit),
+                "offset": str(offset),
+            }
+            if pinned is not None:
+                params["pinned"] = f"eq.{str(pinned).lower()}"
+            if archived is not None:
+                params["archived"] = f"eq.{str(archived).lower()}"
+            if search:
+                params["title"] = f"ilike.*{search}*"
+            conversations = await select_rows(
+                "conversations",
+                access_token=user["access_token"],
+                params=params,
+            )
+            return {"conversations": conversations, "count": len(conversations)}
+        except SupabaseReadError as e:
+            logger.warning("Supabase list_conversations failed, falling back to SQLite: %s", e)
+
     db = get_db()
     conversations = await db.list_conversations(
         user_id=user["user_id"],
@@ -52,6 +83,38 @@ async def create_conversation(body: ConversationCreate, user: dict = Depends(get
 @router.get("/{conversation_id}")
 async def get_conversation(conversation_id: str, user: dict = Depends(get_current_user)):
     """Get a specific conversation with its messages."""
+    if _supabase_reads_enabled():
+        try:
+            conv_rows = await select_rows(
+                "conversations",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "id": f"eq.{conversation_id}",
+                    "user_id": f"eq.{user['user_id']}",
+                    "deleted_at": "is.null",
+                    "limit": "1",
+                },
+            )
+            if not conv_rows:
+                raise HTTPException(404, "Conversation not found")
+            messages = await select_rows(
+                "messages",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "conversation_id": f"eq.{conversation_id}",
+                    "user_id": f"eq.{user['user_id']}",
+                    "deleted_at": "is.null",
+                    "order": "created_at.asc",
+                },
+            )
+            return {"conversation": conv_rows[0], "messages": messages}
+        except HTTPException:
+            raise
+        except SupabaseReadError as e:
+            logger.warning("Supabase get_conversation failed, falling back to SQLite: %s", e)
+
     db = get_db()
     conv = await db.get_conversation(conversation_id, user_id=user["user_id"])
     if not conv:
@@ -91,6 +154,25 @@ async def get_messages(
     user: dict = Depends(get_current_user),
 ):
     """Get messages for a conversation."""
+    if _supabase_reads_enabled():
+        try:
+            messages = await select_rows(
+                "messages",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "conversation_id": f"eq.{conversation_id}",
+                    "user_id": f"eq.{user['user_id']}",
+                    "deleted_at": "is.null",
+                    "order": "created_at.asc",
+                    "limit": str(limit),
+                    "offset": str(offset),
+                },
+            )
+            return {"messages": messages}
+        except SupabaseReadError as e:
+            logger.warning("Supabase get_messages failed, falling back to SQLite: %s", e)
+
     db = get_db()
     messages = await db.list_messages(conversation_id, user_id=user["user_id"])
     # Apply pagination in-memory since list_messages returns all

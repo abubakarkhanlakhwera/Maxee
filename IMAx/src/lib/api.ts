@@ -9,6 +9,14 @@ import type {
 } from "@/types/sync";
 
 class ApiClient {
+  private normalizeSessionExpiry(session: Record<string, unknown>): Record<string, unknown> {
+    const expiresAt = session.expiresAt;
+    if (typeof expiresAt === "number") {
+      return { ...session, expiresAt: new Date(expiresAt * 1000).toISOString() };
+    }
+    return session;
+  }
+
   private getBaseUrl(): string {
     return getBackendUrl();
   }
@@ -94,8 +102,14 @@ class ApiClient {
       });
       if (!res.ok) return false;
 
-      const refreshed = await res.json();
-      localStorage.setItem("imax_auth_session", JSON.stringify(refreshed));
+      const refreshed = this.normalizeSessionExpiry(await res.json());
+      const merged = {
+        ...session,
+        ...refreshed,
+        avatarUrl: (refreshed.avatarUrl as string) || session?.avatarUrl || "",
+        fullName: (refreshed.fullName as string) || session?.fullName || "",
+      };
+      localStorage.setItem("imax_auth_session", JSON.stringify(merged));
       return true;
     } catch {
       return false;

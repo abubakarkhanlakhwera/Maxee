@@ -125,48 +125,62 @@ const AuthPage = () => {
 
         codeVerifierRef.current = codeVerifier ?? "";
 
-        // Open OAuth URL in the system's default browser
-        const { openUrl } = await import("@tauri-apps/plugin-opener");
-        await openUrl(url);
+        const tryCompleteFromDeepLink = async (deepLinkUrl: string): Promise<boolean> => {
+          try {
+            const parsed = new URL(deepLinkUrl);
+            const code = parsed.searchParams.get("code");
+            if (!code) return false;
 
-        // Wait for the imax://auth/callback deep link — Rust emits "deep-link-received"
+            const exchangeRes = await fetch(`${backendUrl}/api/auth/google/exchange`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code, code_verifier: codeVerifierRef.current }),
+            });
+            if (exchangeRes.ok) {
+              const session = await exchangeRes.json();
+              localStorage.setItem("imax_auth_session", JSON.stringify(session));
+              setGoogleLoading(false);
+              window.location.replace("/dashboard");
+              return true;
+            }
+
+            const errData = await exchangeRes.json().catch(() => ({}));
+            setLocalError(errData.detail || "Authentication failed. Please try again.");
+            setGoogleLoading(false);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+
+        // Listen before opening browser to avoid a race with fast redirects.
         const { listen } = await import("@tauri-apps/api/event");
         const unlisten = await listen<string[]>("deep-link-received", async (event) => {
           for (const deepLinkUrl of event.payload) {
-            try {
-              const parsed = new URL(deepLinkUrl);
-              const code = parsed.searchParams.get("code");
-              if (!code) continue;
-
-              unlisten();
-              cleanupRef.current = null;
-
-              const exchangeRes = await fetch(`${backendUrl}/api/auth/google/exchange`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code, code_verifier: codeVerifierRef.current }),
-              });
-              if (exchangeRes.ok) {
-                const session = await exchangeRes.json();
-                localStorage.setItem("imax_auth_session", JSON.stringify(session));
-                setGoogleLoading(false);
-                window.location.replace("/dashboard");
-              } else {
-                const errData = await exchangeRes.json().catch(() => ({}));
-                setLocalError(errData.detail || "Authentication failed. Please try again.");
-                setGoogleLoading(false);
-              }
-              return;
-            } catch {
-              unlisten();
-              cleanupRef.current = null;
-              setLocalError("Authentication error. Please try again.");
-              setGoogleLoading(false);
-              return;
-            }
+            const completed = await tryCompleteFromDeepLink(deepLinkUrl);
+            if (!completed) continue;
+            unlisten();
+            cleanupRef.current = null;
+            return;
           }
         });
         cleanupRef.current = unlisten;
+
+        // If app was launched from a deep link before listener registration,
+        // consume pending startup URLs from Rust state.
+        const { invoke } = await import("@tauri-apps/api/core");
+        const pendingUrls = await invoke<string[]>("consume_pending_deep_links").catch(() => []);
+        for (const pendingUrl of pendingUrls) {
+          const completed = await tryCompleteFromDeepLink(pendingUrl);
+          if (!completed) continue;
+          unlisten();
+          cleanupRef.current = null;
+          return;
+        }
+
+        // Open OAuth URL in the system's default browser
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(url);
 
         // Timeout after 5 minutes
         setTimeout(() => {

@@ -18,12 +18,24 @@ pub struct AudioState {
     pub is_capturing: Arc<Mutex<bool>>,
 }
 
+pub struct DeepLinkState {
+    pub pending_urls: Arc<Mutex<Vec<String>>>,
+}
+
 impl Default for AudioState {
     fn default() -> Self {
         Self {
             stream_task: Arc::new(Mutex::new(None)),
             vad_config: Arc::new(Mutex::new(VadConfig::default())),
             is_capturing: Arc::new(Mutex::new(false)),
+        }
+    }
+}
+
+impl Default for DeepLinkState {
+    fn default() -> Self {
+        Self {
+            pending_urls: Arc::new(Mutex::new(Vec::new())),
         }
     }
 }
@@ -149,6 +161,18 @@ fn exit_app(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn consume_pending_deep_links(state: tauri::State<DeepLinkState>) -> Vec<String> {
+    match state.pending_urls.lock() {
+        Ok(mut urls) => {
+            let out = urls.clone();
+            urls.clear();
+            out
+        }
+        Err(_) => Vec::new(),
+    }
+}
+
 // ─── Entry point ─────────────────────────────────────────────────────
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -171,6 +195,7 @@ pub fn run() {
     // already-running process instead of spawning a second instance.
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        let _ = window::open_dashboard(app.clone());
         if let Some(win) = app.get_webview_window("dashboard") {
             let _ = win.show();
             let _ = win.set_focus();
@@ -223,21 +248,42 @@ pub fn run() {
                     eprintln!("[IMAx] Deep link register_all failed: {e}");
                 }
 
+                let pending_urls = app.state::<DeepLinkState>().pending_urls.clone();
                 let dl_handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     let urls: Vec<String> = event.urls().iter().map(|u| u.to_string()).collect();
                     eprintln!("[IMAx] Deep link received: {:?}", urls);
+                    if let Ok(mut pending) = pending_urls.lock() {
+                        pending.extend(urls.clone());
+                    }
+                    let _ = window::open_dashboard(dl_handle.clone());
                     if let Some(win) = dl_handle.get_webview_window("dashboard") {
                         let _ = win.show();
                         let _ = win.set_focus();
                         let _ = win.emit("deep-link-received", &urls);
                     }
                 });
+
+                // Cold-start callback support: if app was launched by a deep link,
+                // capture and emit startup URLs for the frontend to consume.
+                if let Ok(Some(start_urls)) = app.deep_link().get_current() {
+                    let urls: Vec<String> = start_urls.iter().map(|u| u.to_string()).collect();
+                    if !urls.is_empty() {
+                        if let Ok(mut pending) = app.state::<DeepLinkState>().pending_urls.lock() {
+                            pending.extend(urls.clone());
+                        }
+                        let _ = window::open_dashboard(app.handle().clone());
+                        if let Some(win) = app.get_webview_window("dashboard") {
+                            let _ = win.emit("deep-link-received", &urls);
+                        }
+                    }
+                }
             }
 
             Ok(())
         })
         .manage(AudioState::default())
+        .manage(DeepLinkState::default())
         .manage(shortcuts::RegisteredShortcuts::default())
         .manage(capture::CaptureState::default())
         .invoke_handler(tauri::generate_handler![
@@ -246,6 +292,7 @@ pub fn run() {
             close_overlay,
             set_always_on_top,
             exit_app,
+            consume_pending_deep_links,
             // Window commands
             window::set_window_height,
             window::open_dashboard,
