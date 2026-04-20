@@ -216,6 +216,18 @@ const Chats = () => {
                   </div>
                 </div>
               ))}
+
+            {conversations.hasMore && (
+              <div className="flex justify-center pt-2">
+                <button
+                  className="text-xs px-3 py-1.5 rounded border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors cursor-pointer disabled:opacity-60"
+                  onClick={() => conversations.loadMoreConversations()}
+                  disabled={conversations.isLoadingMore}
+                >
+                  {conversations.isLoadingMore ? "Loading..." : "Load more conversations"}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </>

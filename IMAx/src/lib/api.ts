@@ -1,4 +1,4 @@
-// IMAx API Client - communicates with FastAPI backend
+// maxee API Client - communicates with FastAPI backend
 import { getBackendUrl } from "@/config/constants";
 import type {
   AuthSession,
@@ -365,12 +365,14 @@ export const fetchConversations = (params?: {
   archived?: boolean;
   pinned?: boolean;
   limit?: number;
+  offset?: number;
 }) =>
   api.get<{ conversations: any[]; count: number }>("/api/conversations", {
     ...(params?.search && { search: params.search }),
     ...(params?.archived !== undefined && { archived: String(params.archived) }),
     ...(params?.pinned !== undefined && { pinned: String(params.pinned) }),
-    ...(params?.limit && { limit: String(params.limit) }),
+    ...(params?.limit !== undefined && { limit: String(params.limit) }),
+    ...(params?.offset !== undefined && { offset: String(params.offset) }),
   });
 
 export const fetchConversation = (id: string) =>
@@ -535,8 +537,8 @@ export const fetchTraces = (params?: {
     ...(params?.name && { name: params.name }),
     ...(params?.from_date && { from_date: params.from_date }),
     ...(params?.to_date && { to_date: params.to_date }),
-    ...(params?.limit && { limit: String(params.limit) }),
-    ...(params?.offset && { offset: String(params.offset) }),
+    ...(params?.limit !== undefined && { limit: String(params.limit) }),
+    ...(params?.offset !== undefined && { offset: String(params.offset) }),
   });
 
 export const fetchTraceDetail = (traceId: string) =>

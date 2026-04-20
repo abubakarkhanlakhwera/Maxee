@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for all IMAx windows",
+  "description": "Capability for all maxee windows",
   "windows": ["main", "dashboard", "overlay", "capture-overlay-*"],
   "permissions": [
     "core:default",

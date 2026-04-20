@@ -427,7 +427,7 @@ const Profile = () => {
       <div className="pt-4 border-t border-destructive/20">
         <Header
           title="Account"
-          description="Sign out of your IMAx account"
+          description="Sign out of your maxee account"
           isMainTitle={false}
         />
         <Button

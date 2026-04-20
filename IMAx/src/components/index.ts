@@ -17,3 +17,4 @@ export * from "./TranscriptPanel";
 export * from "./ScreenPicker";
 export * from "./ThreadList";
 export * from "./AudioModePicker";
+export * from "./BrandLogo";

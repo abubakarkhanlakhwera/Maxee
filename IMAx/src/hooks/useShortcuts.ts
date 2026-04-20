@@ -107,7 +107,7 @@ function getDefaultBindings(): Record<string, ShortcutBinding> {
 
 /** Labels for display in settings UI */
 export const SHORTCUT_ACTION_LABELS: Record<string, { name: string; description: string }> = {
-  toggle_window: { name: "Toggle Window", description: "Show or hide all IMAx windows" },
+  toggle_window: { name: "Toggle Window", description: "Show or hide all maxee windows" },
   focus_input: { name: "Focus Input", description: "Focus the overlay input field" },
   toggle_keep_engaged: { name: "Toggle Keep Engaged", description: "Toggle multi-turn conversation mode" },
   toggle_recording: { name: "Toggle Recording", description: "Start or stop audio recording" },

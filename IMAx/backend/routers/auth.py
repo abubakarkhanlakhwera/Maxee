@@ -126,6 +126,10 @@ class GoogleOAuthRequest(BaseModel):
     redirect_to: str = "http://localhost:1420/auth/callback"
 
 
+class GoogleOAuthStartRequest(BaseModel):
+    flow_id: str
+
+
 # ── Endpoints ───────────────────────────────────────────────────────────
 
 @router.post("/login")
@@ -211,7 +215,7 @@ async def google_oauth(body: GoogleOAuthRequest):
 
 
 @router.post("/google/start")
-async def google_oauth_start():
+async def google_oauth_start(body: GoogleOAuthStartRequest):
     """Start Google OAuth for desktop (Tauri) apps — RFC 8252 native-app flow.
 
     Uses `imax://auth/callback` as the redirect URI so the OS opens the Tauri
@@ -219,18 +223,23 @@ async def google_oauth_start():
     Returns the OAuth URL and the PKCE code_verifier; the frontend exchanges
     the auth code via POST /google/exchange after receiving the deep link.
     """
+    flow_id = (body.flow_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", flow_id):
+        raise HTTPException(400, "Invalid OAuth flow_id")
+
     try:
         client = _get_client()
+        redirect_to = f"imax://auth/callback?flow={flow_id}"
         result = client.auth.sign_in_with_oauth({
             "provider": "google",
-            "options": {"redirect_to": "imax://auth/callback"},
+            "options": {"redirect_to": redirect_to},
         })
 
         # Capture the PKCE code_verifier the SDK stored during sign_in_with_oauth
         storage_key = client.auth._storage_key
         code_verifier = client.auth._storage.get_item(f"{storage_key}-code-verifier") or ""
 
-        return {"url": result.url, "codeVerifier": code_verifier}
+        return {"url": result.url, "codeVerifier": code_verifier, "flowId": flow_id}
     except Exception as e:
         logger.warning("Google OAuth desktop start failed: %s", e)
         raise HTTPException(500, f"Google OAuth failed: {e}")
@@ -348,7 +357,7 @@ async def google_oauth_callback(request: Request):
 
                 html = f"""<!DOCTYPE html><html><body style="font-family:sans-serif;text-align:center;padding:60px">
                     <h2 style="color:#16a34a">\u2713 Signed in successfully!</h2>
-                    <p>You can close this tab and return to IMAx.</p>
+                    <p>You can close this tab and return to maxee.</p>
                     <script>setTimeout(function(){{ window.close(); }}, 2000);</script>
                 </body></html>"""
                 return HTMLResponse(html)

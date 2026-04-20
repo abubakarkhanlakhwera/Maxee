@@ -23,7 +23,7 @@ export const CursorSelection = ({ className }: CursorSelectionProps) => {
     <div id="cursor" className={`space-y-2 ${className}`}>
       <Header
         title="Cursor"
-        description="Control IMAx cursor visibility"
+        description="Control maxee cursor visibility"
         isMainTitle
         rightSlot={
           <Select

@@ -8,34 +8,65 @@ import {
 } from "@/lib/api";
 import type { ChatConversation } from "@/types/completion";
 
+const PAGE_SIZE = 30;
+
 export const useHistory = () => {
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [offset, setOffset] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const loadConversations = useCallback(async (search?: string) => {
-    setIsLoading(true);
+  const loadConversations = useCallback(async (
+    search?: string,
+    options?: { append?: boolean; offset?: number }
+  ) => {
+    const append = options?.append ?? false;
+    const nextOffset = options?.offset ?? 0;
+    if (append) {
+      setIsLoadingMore(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
       const result = await fetchConversations({
         search: search || undefined,
-        limit: 100,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
       });
-      setConversations(result.conversations || []);
+      const items = result.conversations || [];
+      setConversations((prev) => (append ? [...prev, ...items] : items));
+      setOffset(nextOffset + items.length);
+      setHasMore(items.length === PAGE_SIZE);
     } catch (err) {
       console.error("Failed to load conversations:", err);
-      setConversations([]);
+      if (!append) setConversations([]);
+      setHasMore(false);
     } finally {
-      setIsLoading(false);
+      if (append) {
+        setIsLoadingMore(false);
+      } else {
+        setIsLoading(false);
+      }
     }
   }, []);
 
   const searchConversations = useCallback(
     async (query: string) => {
       setSearchQuery(query);
-      await loadConversations(query);
+      await loadConversations(query, { append: false, offset: 0 });
     },
     [loadConversations]
   );
+
+  const loadMoreConversations = useCallback(async () => {
+    if (isLoading || isLoadingMore || !hasMore) return;
+    await loadConversations(searchQuery || undefined, {
+      append: true,
+      offset,
+    });
+  }, [hasMore, isLoading, isLoadingMore, loadConversations, offset, searchQuery]);
 
   const removeConversation = useCallback(
     async (id: string) => {
@@ -101,12 +132,15 @@ export const useHistory = () => {
   }, []);
 
   useEffect(() => {
-    loadConversations();
+    loadConversations(undefined, { append: false, offset: 0 });
   }, [loadConversations]);
 
   return {
     conversations,
     isLoading,
+    isLoadingMore,
+    hasMore,
+    loadMoreConversations,
     searchQuery,
     searchConversations,
     loadConversations,

@@ -71,7 +71,8 @@ impl SpeakerInput {
 
     #[cfg(not(target_os = "windows"))]
     pub fn stream(self) -> SpeakerStream {
-        unimplemented!("SpeakerInput::stream is not supported on this platform")
+        let _ = self;
+        SpeakerStream {}
     }
 }
 
@@ -96,7 +97,7 @@ impl Stream for SpeakerStream {
         #[cfg(not(target_os = "windows"))]
         {
             let _ = cx;
-            std::task::Poll::Pending
+            std::task::Poll::Ready(None)
         }
     }
 }

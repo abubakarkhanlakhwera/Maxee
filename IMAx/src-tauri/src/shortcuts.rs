@@ -76,16 +76,21 @@ pub fn update_shortcuts(
 /// Hides or shows the application from the taskbar/dock.
 #[tauri::command]
 pub fn set_app_icon_visibility(app: AppHandle, visible: bool) -> Result<(), String> {
-    let window = app
-        .get_webview_window("dashboard")
-        .ok_or_else(|| "Dashboard window not found".to_string())?;
-
-    // Windows: set_skip_taskbar(!visible)
-    #[cfg(target_os = "windows")]
+    // Windows/Linux: set_skip_taskbar(!visible)
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        window
-            .set_skip_taskbar(!visible)
-            .map_err(|e| format!("Failed to set taskbar visibility: {}", e))?;
+        let mut applied = false;
+        for label in ["dashboard", "overlay", "main"] {
+            if let Some(window) = app.get_webview_window(label) {
+                window
+                    .set_skip_taskbar(!visible)
+                    .map_err(|e| format!("Failed to set taskbar visibility on {}: {}", label, e))?;
+                applied = true;
+            }
+        }
+        if !applied {
+            return Err("No app window found to update taskbar visibility".to_string());
+        }
     }
 
     // macOS: set_activation_policy
@@ -100,9 +105,9 @@ pub fn set_app_icon_visibility(app: AppHandle, visible: bool) -> Result<(), Stri
     }
 
     // Suppress unused variable warning on non-windows/non-macos
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
-        let _ = (window, visible);
+        let _ = (app, visible);
     }
 
     Ok(())

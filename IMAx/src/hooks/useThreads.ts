@@ -34,7 +34,7 @@ export const useThreads = () => {
     setIsLoading(true);
     setError(null);
     try {
-      const result = await fetchConversations({ limit: 100 });
+      const result = await fetchConversations({ limit: 30 });
       const items: ThreadSummary[] = (result.conversations || []).map(
         (c: any) => ({
           id: c.id,

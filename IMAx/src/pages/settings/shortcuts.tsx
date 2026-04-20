@@ -95,7 +95,7 @@ const ShortcutsSettings = () => {
         <div className="flex items-center justify-between">
           <Header
             title="Global Shortcuts"
-            description="These shortcuts work even when IMAx is not focused"
+            description="These shortcuts work even when maxee is not focused"
             isMainTitle
           />
           <Button variant="outline" size="sm" onClick={resetToDefaults}>

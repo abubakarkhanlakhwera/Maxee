@@ -1,5 +1,5 @@
 /**
- * Sync and Auth types for IMAx hybrid offline-first storage.
+ * Sync and Auth types for maxee hybrid offline-first storage.
  */
 
 /** Sync status for any entity stored locally */

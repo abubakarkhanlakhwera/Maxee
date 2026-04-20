@@ -14,6 +14,11 @@ const AuthCallback = () => {
 
   useEffect(() => {
     const handleCallback = async () => {
+      if (!supabase) {
+        setError("Google OAuth is not configured for browser mode.");
+        return;
+      }
+
       // ── 1. Check for PKCE code in query params ──────────────────────
       const url = new URL(window.location.href);
       const code = url.searchParams.get("code");

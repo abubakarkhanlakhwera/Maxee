@@ -3,8 +3,10 @@
 import { useState, useCallback, useEffect } from "react";
 import { Switch, Label, Header } from "@/components";
 import { ShieldCheck } from "lucide-react";
+import { useApp } from "@/contexts";
 
 export const StealthSettings = () => {
+  const { customizable, toggleAppIconVisibility } = useApp();
   const [invisibleCursor, setInvisibleCursor] = useState(() => {
     try {
       return localStorage.getItem("imax_invisible_cursor") === "true";
@@ -45,18 +47,17 @@ export const StealthSettings = () => {
 
   const handleHideFromTaskbar = useCallback(async (hidden: boolean) => {
     try {
-      const { invoke } = await import("@tauri-apps/api/core");
-      await invoke("set_app_icon_visibility", { visible: !hidden });
+      await toggleAppIconVisibility(!hidden);
     } catch {
       // Not in Tauri context
     }
-  }, []);
+  }, [toggleAppIconVisibility]);
 
   return (
     <div className="space-y-4">
       <Header
         title="Stealth Mode"
-        description="Control IMAx visibility in screen recordings, taskbar, and cursor"
+        description="Control maxee visibility in screen recordings, taskbar, and cursor"
         isMainTitle
       />
 
@@ -68,15 +69,15 @@ export const StealthSettings = () => {
             <Label className="text-sm font-medium">Content Protection</Label>
             <p className="text-xs text-muted-foreground mt-1">
               {contentProtected
-                ? "IMAx is invisible in screen recordings and screenshots"
-                : "IMAx is visible in screen recordings and screenshots"}
+                ? "maxee is invisible in screen recordings and screenshots"
+                : "maxee is visible in screen recordings and screenshots"}
             </p>
           </div>
         </div>
         <Switch
           checked={!contentProtected}
           onCheckedChange={handleContentProtectionChange}
-          aria-label="Allow screenshots of IMAx"
+          aria-label="Allow screenshots of maxee"
         />
       </div>
 
@@ -103,12 +104,12 @@ export const StealthSettings = () => {
           <div>
             <Label className="text-sm font-medium">Hide from Taskbar</Label>
             <p className="text-xs text-muted-foreground mt-1">
-              Remove IMAx icon from the system taskbar/dock
+              Remove maxee icon from the system taskbar/dock
             </p>
           </div>
         </div>
         <Switch
-          defaultChecked={true}
+          checked={!customizable.appIcon.isVisible}
           onCheckedChange={(checked) => handleHideFromTaskbar(checked)}
           aria-label="Toggle taskbar visibility"
         />

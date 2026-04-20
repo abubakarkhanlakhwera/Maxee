@@ -26,7 +26,7 @@ export const ShortcutManager = () => {
 
   const loadShortcuts = () => {
     const config = getShortcutsConfig();
-    const allActions = getAllShortcutActions(); // Always unlocked in IMAx
+    const allActions = getAllShortcutActions(); // Always unlocked in maxee
     setActions(allActions);
     setBindings(config.bindings);
   };

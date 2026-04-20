@@ -11,7 +11,7 @@ from models.chat import (
 )
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
-from services.supabase_read_service import select_rows, SupabaseReadError
+from services.supabase_read_service import select_rows, upsert_row, patch_rows, SupabaseReadError
 from config.settings import settings
 
 logger = logging.getLogger(__name__)
@@ -26,7 +26,7 @@ def _supabase_reads_enabled() -> bool:
 @router.get("")
 async def list_conversations(
     search: Optional[str] = None,
-    archived: bool = False,
+    archived: Optional[bool] = None,
     pinned: Optional[bool] = None,
     limit: int = Query(50, le=200),
     offset: int = 0,
@@ -77,6 +77,11 @@ async def create_conversation(body: ConversationCreate, user: dict = Depends(get
     data = body.model_dump(exclude_none=True)
     data["user_id"] = user["user_id"]
     conv = await db.create_conversation(data)
+    if _supabase_reads_enabled():
+        try:
+            await upsert_row("conversations", access_token=user["access_token"], data=data)
+        except SupabaseReadError as e:
+            logger.debug("Supabase create_conversation failed: %s", e)
     return conv
 
 
@@ -133,6 +138,16 @@ async def update_conversation(conversation_id: str, body: ConversationUpdate, us
     conv = await db.update_conversation(conversation_id, data, user_id=user["user_id"])
     if not conv:
         raise HTTPException(404, "Conversation not found")
+    if _supabase_reads_enabled():
+        try:
+            await patch_rows(
+                "conversations",
+                access_token=user["access_token"],
+                filters={"id": f"eq.{conversation_id}", "user_id": f"eq.{user['user_id']}"},
+                data=data,
+            )
+        except SupabaseReadError as e:
+            logger.debug("Supabase update_conversation failed: %s", e)
     return conv
 
 
@@ -143,6 +158,18 @@ async def delete_conversation(conversation_id: str, user: dict = Depends(get_cur
     result = await db.soft_delete_conversation(conversation_id, user_id=user["user_id"])
     if not result:
         raise HTTPException(404, "Conversation not found")
+    if _supabase_reads_enabled():
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).isoformat()
+        try:
+            await patch_rows(
+                "conversations",
+                access_token=user["access_token"],
+                filters={"id": f"eq.{conversation_id}", "user_id": f"eq.{user['user_id']}"},
+                data={"deleted_at": now},
+            )
+        except SupabaseReadError as e:
+            logger.debug("Supabase delete_conversation failed: %s", e)
     return {"deleted": True}
 
 

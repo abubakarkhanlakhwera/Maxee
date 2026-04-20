@@ -1,10 +1,11 @@
-import { SparklesIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
+import { PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-react";
 import { Button } from "@/components";
 import { cn } from "@/lib/utils";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMenuItems, useVersion } from "@/hooks";
 import { useAuthContext } from "@/contexts";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
+import { BrandLogo } from "@/components/BrandLogo";
 
 const SIDEBAR_KEY = "imax_sidebar_collapsed";
 
@@ -51,13 +52,13 @@ export const Sidebar = ({
           onClick={() => navigate("/dashboard")}
           className="flex items-center gap-1.5 cursor-pointer"
         >
-          <div className="flex size-6 lg:size-7 items-center justify-center rounded-lg bg-primary shrink-0">
-            <SparklesIcon className="size-4 lg:size-5 text-primary-foreground transition-all duration-300" />
+          <div className="flex size-6 lg:size-7 items-center justify-center rounded-lg bg-white border border-black/10 shadow-sm p-0.5 shrink-0">
+            <BrandLogo className="size-full transition-all duration-300" />
           </div>
           {!collapsed && (
             <div className="flex flex-col">
               <h1 className="text-xs lg:text-md font-semibold text-foreground transition-all duration-300">
-                IMAx
+                maxee
               </h1>
               <span className="text-[8px] lg:text-[10px] text-muted-foreground -mt-1 block">
                 {isLoading ? "Loading..." : `(v${version})`}

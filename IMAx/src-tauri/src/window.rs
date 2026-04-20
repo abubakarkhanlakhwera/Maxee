@@ -1,8 +1,26 @@
-// Window management commands for IMAx overlay and dashboard windows.
+// Window management commands for maxee overlay and dashboard windows.
 // Implements set_window_height, open_dashboard, toggle_dashboard,
 // position_window_top_center, move_window, toggle_maximize_overlay per contracts/rust-commands.md.
 
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+
+fn set_runtime_window_icon(window: &tauri::WebviewWindow) {
+    let png_bytes = include_bytes!("../icons/128x128.png");
+    let decoded = match image::load_from_memory(png_bytes) {
+        Ok(img) => img,
+        Err(e) => {
+            eprintln!("[maxee] Failed to decode runtime icon PNG in window module: {}", e);
+            return;
+        }
+    };
+
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    let icon = tauri::image::Image::new_owned(rgba.into_raw(), width, height);
+    if let Err(e) = window.set_icon(icon) {
+        eprintln!("[maxee] Failed to set runtime window icon in window module: {}", e);
+    }
+}
 
 /// Resizes the overlay session window height while keeping width fixed at 560px.
 #[tauri::command]
@@ -19,6 +37,7 @@ pub fn set_window_height(app: AppHandle, height: u32) -> Result<(), String> {
 #[tauri::command]
 pub fn open_dashboard(app: AppHandle) -> Result<(), String> {
     if let Some(win) = app.get_webview_window("dashboard") {
+        set_runtime_window_icon(&win);
         win.show()
             .map_err(|e| format!("Failed to show dashboard: {}", e))?;
         win.set_focus()
@@ -29,12 +48,16 @@ pub fn open_dashboard(app: AppHandle) -> Result<(), String> {
             "dashboard",
             tauri::WebviewUrl::App("index.html".into()),
         )
-        .title("IMAx - Dashboard")
+        .title("maxee - Dashboard")
         .inner_size(1200.0, 800.0)
+        .minimizable(true)
+        .maximizable(true)
         .content_protected(true)
         .visible(true)
         .build()
         .map_err(|e| format!("Failed to create dashboard: {}", e))?;
+
+        set_runtime_window_icon(&win);
 
         // Hide on close instead of destroying (preserves React state)
         let w = win.clone();

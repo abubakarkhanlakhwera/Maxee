@@ -51,3 +51,69 @@ async def select_rows(
     if not isinstance(data, list):
         raise SupabaseReadError(f"{table} read returned non-list payload")
     return data
+
+
+async def upsert_row(
+    table: str,
+    *,
+    access_token: str,
+    data: dict[str, Any],
+    on_conflict: str = "id",
+) -> None:
+    """Insert or upsert a single row into public.{table} via PostgREST."""
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise SupabaseReadError("Supabase is not configured")
+
+    url = f"{settings.supabase_url.rstrip('/')}/rest/v1/{table}"
+    headers = {
+        "apikey": settings.supabase_anon_key,
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "Prefer": f"resolution=merge-duplicates,return=minimal",
+    }
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.post(
+            url, headers=headers, json=data, params={"on_conflict": on_conflict}
+        )
+
+    if resp.status_code >= 400:
+        detail = resp.text
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict):
+                detail = payload.get("message") or payload.get("error") or detail
+        except json.JSONDecodeError:
+            pass
+        raise SupabaseReadError(f"{table} upsert failed ({resp.status_code}): {detail}")
+
+
+async def patch_rows(
+    table: str,
+    *,
+    access_token: str,
+    filters: dict[str, str],
+    data: dict[str, Any],
+) -> None:
+    """PATCH rows matching filters in public.{table} via PostgREST."""
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise SupabaseReadError("Supabase is not configured")
+
+    url = f"{settings.supabase_url.rstrip('/')}/rest/v1/{table}"
+    headers = {
+        "apikey": settings.supabase_anon_key,
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+    async with httpx.AsyncClient(timeout=20.0) as client:
+        resp = await client.patch(url, headers=headers, json=data, params=filters)
+
+    if resp.status_code >= 400:
+        detail = resp.text
+        try:
+            payload = resp.json()
+            if isinstance(payload, dict):
+                detail = payload.get("message") or payload.get("error") or detail
+        except json.JSONDecodeError:
+            pass
+        raise SupabaseReadError(f"{table} patch failed ({resp.status_code}): {detail}")

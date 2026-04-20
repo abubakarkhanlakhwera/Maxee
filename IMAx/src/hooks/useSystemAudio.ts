@@ -1,11 +1,11 @@
 /**
- * useSystemAudio — System audio capture hook for IMAx.
+ * useSystemAudio — System audio capture hook for maxee.
  *
  * Captures system/speaker audio via Tauri WASAPI loopback commands,
  * sends detected speech segments to the backend /api/transcribe endpoint,
  * and processes transcriptions through the chat completion pipeline.
  *
- * Ported from pluely/src/hooks/useSystemAudio.ts, adapted for IMAx backend API.
+ * Ported from pluely/src/hooks/useSystemAudio.ts, adapted for maxee backend API.
  */
 import { useEffect, useState, useCallback, useRef } from "react";
 import { api } from "@/lib/api";

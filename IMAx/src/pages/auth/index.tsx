@@ -27,6 +27,27 @@ const AuthPage = () => {
   const [forgotLoading, setForgotLoading] = useState(false);
   const cleanupRef = useRef<(() => void) | null>(null);
   const codeVerifierRef = useRef<string>("");
+  const oauthFlowIdRef = useRef<string>("");
+
+  const createOAuthFlowId = (): string => {
+    try {
+      const webCrypto = globalThis.crypto;
+      if (webCrypto && typeof webCrypto.randomUUID === "function") {
+        return webCrypto.randomUUID().replace(/-/g, "");
+      }
+      const bytes = new Uint8Array(16);
+      if (webCrypto && typeof webCrypto.getRandomValues === "function") {
+        webCrypto.getRandomValues(bytes);
+      } else {
+        throw new Error("Web Crypto unavailable");
+      }
+      return Array.from(bytes)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    } catch {
+      return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+    }
+  };
 
   // Clean up OAuth deep-link listener on unmount
   useEffect(() => {
@@ -111,23 +132,44 @@ const AuthPage = () => {
       if (isTauri()) {
         // ── Tauri desktop: RFC 8252 deep-link PKCE OAuth ──
         const backendUrl = getBackendUrl();
+        const flowId = createOAuthFlowId();
+        oauthFlowIdRef.current = flowId;
         const res = await fetch(`${backendUrl}/api/auth/google/start`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ flow_id: flowId }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
           setLocalError(err.detail || "Failed to start Google sign-in");
+          oauthFlowIdRef.current = "";
           setGoogleLoading(false);
           return;
         }
-        const { url, codeVerifier } = await res.json();
+        const { url, codeVerifier, flowId: returnedFlowId } = await res.json();
+
+        if (returnedFlowId && returnedFlowId !== flowId) {
+          setLocalError("OAuth flow mismatch. Please try again.");
+          oauthFlowIdRef.current = "";
+          setGoogleLoading(false);
+          return;
+        }
 
         codeVerifierRef.current = codeVerifier ?? "";
 
         const tryCompleteFromDeepLink = async (deepLinkUrl: string): Promise<boolean> => {
           try {
             const parsed = new URL(deepLinkUrl);
+            if (parsed.protocol !== "imax:" || parsed.hostname !== "auth" || parsed.pathname !== "/callback") {
+              return false;
+            }
+
+            const expectedFlowId = oauthFlowIdRef.current;
+            const callbackFlowId = parsed.searchParams.get("flow") || "";
+            if (!expectedFlowId || callbackFlowId !== expectedFlowId) {
+              return false;
+            }
+
             const code = parsed.searchParams.get("code");
             if (!code) return false;
 
@@ -139,6 +181,7 @@ const AuthPage = () => {
             if (exchangeRes.ok) {
               const session = await exchangeRes.json();
               localStorage.setItem("imax_auth_session", JSON.stringify(session));
+              oauthFlowIdRef.current = "";
               setGoogleLoading(false);
               window.location.replace("/dashboard");
               return true;
@@ -146,6 +189,7 @@ const AuthPage = () => {
 
             const errData = await exchangeRes.json().catch(() => ({}));
             setLocalError(errData.detail || "Authentication failed. Please try again.");
+            oauthFlowIdRef.current = "";
             setGoogleLoading(false);
             return true;
           } catch {
@@ -187,12 +231,18 @@ const AuthPage = () => {
           if (cleanupRef.current) {
             unlisten();
             cleanupRef.current = null;
+            oauthFlowIdRef.current = "";
             setGoogleLoading(false);
             setLocalError("Google sign-in timed out. Please try again.");
           }
         }, 5 * 60 * 1000);
       } else {
         // ── Browser: use Supabase JS with in-page redirect ──
+        if (!supabase) {
+          setLocalError("Browser Google OAuth is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
+          setGoogleLoading(false);
+          return;
+        }
         const { error: oauthErr } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
@@ -219,7 +269,7 @@ const AuthPage = () => {
       <div className="w-full max-w-md px-4">
         {/* Logo / Header */}
         <div className="mb-8 text-center">
-          <h1 className="text-4xl font-bold tracking-tight">IMAx</h1>
+          <h1 className="text-4xl font-bold tracking-tight">maxee</h1>
           <p className="mt-2 text-muted-foreground text-sm">
             Free &amp; open-source AI assistant
           </p>

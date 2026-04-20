@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { fetchUsageSummary, fetchDailyCosts, fetchModelUsage } from "@/lib/api";
 import { SessionHistory, CostOverview } from "./components";
-import { Button, OverlayPanel } from "@/components";
+import { BrandLogo, Button, OverlayPanel } from "@/components";
 import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useSession } from "@/contexts/session.context";
-import { PlayIcon, Loader2, SparklesIcon, PauseIcon } from "lucide-react";
+import { PlayIcon, Loader2, PauseIcon } from "lucide-react";
 
 interface PeriodSummary {
   total_requests: number;
@@ -195,11 +195,11 @@ const Dashboard = () => {
       {/* Dashboard Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 pt-8 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-primary">
-            <SparklesIcon className="size-5 text-primary-foreground" />
+          <div className="flex size-8 items-center justify-center rounded-lg bg-white border border-black/10 shadow-sm p-0.5">
+            <BrandLogo className="size-full" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-foreground">My IMAx</h1>
+            <h1 className="text-lg font-semibold text-foreground">My maxee</h1>
             <p className="text-xs text-muted-foreground">AI Interview Assistant</p>
           </div>
         </div>
@@ -240,7 +240,7 @@ const Dashboard = () => {
             ) : (
               <>
                 <PlayIcon className="size-4" />
-                Start IMAx
+                Start maxee
               </>
             )}
           </Button>

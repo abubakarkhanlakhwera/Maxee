@@ -309,7 +309,7 @@ export const OverlayPanel = ({ onClose }: OverlayPanelProps) => {
           <div className="flex items-center gap-2 mx-3 px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-xs">
             <VideoIcon className="size-3.5 text-green-400 shrink-0" />
             <span className="text-green-300">
-              <strong>{getMeetingLabel(meeting.activeMeeting.platform)}</strong> detected — IMAx is ready to assist
+              <strong>{getMeetingLabel(meeting.activeMeeting.platform)}</strong> detected — maxee is ready to assist
             </span>
           </div>
         )}

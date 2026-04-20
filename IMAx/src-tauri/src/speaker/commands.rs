@@ -1,4 +1,4 @@
-// IMAx System Audio Capture Commands
+// maxee System Audio Capture Commands
 // Captures system/speaker audio, detects speech via VAD, emits base64 WAV to frontend.
 
 use crate::speaker::{AudioDevice, SpeakerInput};
@@ -162,6 +162,12 @@ pub async fn manual_stop_continuous(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn check_system_audio_access(_app: AppHandle) -> Result<bool, String> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        return Ok(false);
+    }
+
+    #[cfg(target_os = "windows")]
     match SpeakerInput::new() {
         Ok(_) => Ok(true),
         Err(e) => {
@@ -182,6 +188,22 @@ pub async fn request_system_audio_access(_app: AppHandle) -> Result<(), String> 
                 e.to_string()
             })?;
     }
+
+    #[cfg(target_os = "macos")]
+    {
+        let _ = std::process::Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preference.sound")
+            .spawn();
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        // Best effort across desktop environments.
+        let _ = std::process::Command::new("xdg-open")
+            .arg("settings://sound")
+            .spawn();
+    }
+
     Ok(())
 }
 
@@ -225,11 +247,21 @@ pub async fn get_capture_status(app: AppHandle) -> Result<bool, String> {
 
 #[tauri::command]
 pub fn get_audio_sample_rate(_app: AppHandle) -> Result<u32, String> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        return Err("System audio capture is not supported on this platform".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
     let input = SpeakerInput::new().map_err(|e| {
         error!("Failed to create speaker input: {}", e);
         format!("Failed to access system audio: {}", e)
     })?;
+
+    #[cfg(target_os = "windows")]
     let stream = input.stream();
+
+    #[cfg(target_os = "windows")]
     Ok(stream.sample_rate())
 }
 

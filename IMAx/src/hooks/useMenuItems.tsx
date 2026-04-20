@@ -76,7 +76,7 @@ export const useMenuItems = () => {
     },
     {
       icon: PowerIcon,
-      label: "Quit IMAx",
+      label: "Quit maxee",
       action: async () => {
         try {
           const { invoke } = await import("@tauri-apps/api/core");

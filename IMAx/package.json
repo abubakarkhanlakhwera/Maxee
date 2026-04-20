@@ -1,9 +1,9 @@
 {
-  "name": "imax",
+  "name": "maxee",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "IMAx - Free, open-source AI assistant with comprehensive cost tracking and logging",
+  "description": "maxee - Free, open-source AI assistant with comprehensive cost tracking and logging",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",

@@ -14,6 +14,21 @@ from services.cost_tracker import calculate_cost, count_tokens
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
 from services.tracing_service import get_tracing_service
+from services.supabase_read_service import upsert_row, patch_rows, SupabaseReadError
+from config.settings import settings
+
+
+def _supabase_writes_enabled() -> bool:
+    return bool(settings.supabase_url and settings.supabase_anon_key)
+
+
+def _uuid_or_none(value: str | None) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 logger = logging.getLogger(__name__)
 
@@ -156,36 +171,50 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         # ── Fire DB writes ────────────────────────────────────────
         # Create conversation first (FK constraint), then save user message
         if is_new_conversation:
+            conv_data = {
+                "id": conversation_id,
+                "title": "Untitled",
+                "provider_key": req.provider_key,
+                "model": req.model,
+                "user_id": user["user_id"],
+            }
             try:
-                await db.create_conversation({
-                    "id": conversation_id,
-                    "title": "Untitled",
-                    "provider_key": req.provider_key,
-                    "model": req.model,
-                    "user_id": user["user_id"],
-                })
+                await db.create_conversation(conv_data)
             except Exception as e:
                 logger.warning(f"Failed to create conversation: {e}")
+            if _supabase_writes_enabled():
+                async def _create_conv_supabase():
+                    try:
+                        await upsert_row("conversations", access_token=user["access_token"], data=conv_data)
+                    except SupabaseReadError as e:
+                        logger.debug("Supabase create_conversation failed: %s", e)
+                asyncio.create_task(_create_conv_supabase())
 
         # Save user message (non-blocking — fire and don't wait for completion)
         async def _save_user_msg():
             user_msg = req.messages[-1] if req.messages else None
             if user_msg and user_msg.role == "user":
+                msg_data = {
+                    "id": str(uuid.uuid4()),
+                    "conversation_id": conversation_id,
+                    "role": "user",
+                    "content": user_msg.content,
+                    "attached_files": [f.model_dump() for f in user_msg.attached_files]
+                    if user_msg.attached_files
+                    else [],
+                    "provider_key": req.provider_key,
+                    "model_used": req.model,
+                    "user_id": user["user_id"],
+                }
                 try:
-                    await db.create_message({
-                        "id": str(uuid.uuid4()),
-                        "conversation_id": conversation_id,
-                        "role": "user",
-                        "content": user_msg.content,
-                        "attached_files": [f.model_dump() for f in user_msg.attached_files]
-                        if user_msg.attached_files
-                        else [],
-                        "provider_key": req.provider_key,
-                        "model_used": req.model,
-                        "user_id": user["user_id"],
-                    })
+                    await db.create_message(msg_data)
                 except Exception as e:
                     logger.warning(f"Failed to save user message: {e}")
+                if _supabase_writes_enabled():
+                    try:
+                        await upsert_row("messages", access_token=user["access_token"], data=msg_data)
+                    except SupabaseReadError as e:
+                        logger.debug("Supabase save_user_msg failed: %s", e)
 
         user_msg_task = asyncio.create_task(_save_user_msg())
 
@@ -308,20 +337,33 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                             await tracer.end_trace(trace_ctx, status="error", error=chunk["error"])
                         except Exception:
                             pass
-                    try:
-                        await db.create_cost_log({
+                    cost_data = {
                             "request_type": "ai_completion",
                             "model": req.model,
                             "session_mode": req.provider_key,
                             "provider_key": req.provider_key,
                             "conversation_id": conversation_id,
+                            "session_id": req.session_id,
                             "cost_usd": 0, "latency_ms": 0, "success": False,
                             "error_message": chunk["error"],
                             "user_id": user["user_id"],
-                            "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
-                        })
+                            "metadata": {
+                                "trace_id": trace_ctx.trace_id,
+                                "session_id": req.session_id,
+                                "trace_name": "chat_completion",
+                                "run_type": "chain",
+                            } if trace_ctx else {"session_id": req.session_id},
+                        }
+                    try:
+                        await db.create_cost_log(cost_data)
                     except Exception:
                         pass
+                    if _supabase_writes_enabled():
+                        try:
+                            sb_cost_data = {**cost_data, "session_id": _uuid_or_none(cost_data.get("session_id"))}
+                            await upsert_row("cost_logs", access_token=user["access_token"], data=sb_cost_data)
+                        except SupabaseReadError as e:
+                            logger.debug("Supabase log_error_cost failed: %s", e)
 
                 asyncio.create_task(_cleanup_error())
                 return
@@ -348,43 +390,62 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         cost_log_id = str(uuid.uuid4())
 
         async def _save_assistant_msg():
+            asst_data = {
+                "id": assistant_msg_id,
+                "conversation_id": conversation_id,
+                "role": "assistant",
+                "content": full_content,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cost_usd": float(cost_usd),
+                "model_used": req.model,
+                "provider_key": req.provider_key,
+                "latency_ms": latency_ms,
+                "finish_reason": metadata.get("finish_reason"),
+                "user_id": user["user_id"],
+            }
             try:
-                await db.create_message({
-                    "id": assistant_msg_id,
-                    "conversation_id": conversation_id,
-                    "role": "assistant",
-                    "content": full_content,
-                    "input_tokens": input_tokens,
-                    "output_tokens": output_tokens,
-                    "cost_usd": float(cost_usd),
-                    "model_used": req.model,
-                    "provider_key": req.provider_key,
-                    "latency_ms": latency_ms,
-                    "finish_reason": metadata.get("finish_reason"),
-                    "user_id": user["user_id"],
-                })
+                await db.create_message(asst_data)
             except Exception as e:
                 logger.warning(f"Failed to save assistant message: {e}")
+            if _supabase_writes_enabled():
+                try:
+                    await upsert_row("messages", access_token=user["access_token"], data=asst_data)
+                except SupabaseReadError as e:
+                    logger.debug("Supabase save_assistant_msg failed: %s", e)
 
         async def _log_cost():
+            cost_data = {
+                "id": cost_log_id,
+                "request_type": "ai_completion",
+                "model": req.model,
+                "session_mode": req.provider_key,
+                "provider_key": req.provider_key,
+                "conversation_id": conversation_id,
+                "session_id": req.session_id,
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cost_usd": float(cost_usd),
+                "latency_ms": latency_ms,
+                "success": True,
+                "user_id": user["user_id"],
+                "metadata": {
+                    "trace_id": trace_ctx.trace_id,
+                    "session_id": req.session_id,
+                    "trace_name": "chat_completion",
+                    "run_type": "chain",
+                } if trace_ctx else {"session_id": req.session_id},
+            }
             try:
-                await db.create_cost_log({
-                    "id": cost_log_id,
-                    "request_type": "ai_completion",
-                    "model": req.model,
-                    "session_mode": req.provider_key,
-                    "provider_key": req.provider_key,
-                    "conversation_id": conversation_id,
-                    "input_tokens": input_tokens,
-                    "output_tokens": output_tokens,
-                    "cost_usd": float(cost_usd),
-                    "latency_ms": latency_ms,
-                    "success": True,
-                    "user_id": user["user_id"],
-                    "metadata": {"trace_id": trace_ctx.trace_id} if trace_ctx else {},
-                })
+                await db.create_cost_log(cost_data)
             except Exception as e:
                 logger.warning(f"Failed to log cost: {e}")
+            if _supabase_writes_enabled():
+                try:
+                    sb_cost_data = {**cost_data, "session_id": _uuid_or_none(cost_data.get("session_id"))}
+                    await upsert_row("cost_logs", access_token=user["access_token"], data=sb_cost_data)
+                except SupabaseReadError as e:
+                    logger.debug("Supabase log_cost failed: %s", e)
 
         async def _end_tracing():
             if trace_ctx and llm_span_id:
@@ -524,5 +585,17 @@ async def generate_title(req: GenerateTitleRequest, user: dict = Depends(get_cur
         await db.update_conversation(req.conversation_id, {"title": title}, user_id=user["user_id"])
     except Exception as e:
         logger.warning(f"Failed to update conversation title: {e}")
+
+    if _supabase_writes_enabled():
+        try:
+            access_token = user.get("access_token", "")
+            await patch_rows(
+                "conversations",
+                access_token=access_token,
+                filters={"id": f"eq.{req.conversation_id}", "user_id": f"eq.{user['user_id']}"},
+                data={"title": title},
+            )
+        except SupabaseReadError as e:
+            logger.debug("Supabase title update failed: %s", e)
 
     return {"title": title, "conversation_id": req.conversation_id}

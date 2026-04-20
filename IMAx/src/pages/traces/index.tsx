@@ -31,6 +31,8 @@ import {
 import moment from "moment";
 import { useSession, type Session } from "@/contexts/session.context";
 
+const TRACE_PAGE_SIZE = 60;
+
 // ── Helpers ─────────────────────────────────────────────────────────────
 
 const formatCost = (cost: number): string => {
@@ -79,6 +81,22 @@ const statusIcon = (status: string) => {
       return <Loader2 className="size-3.5 text-amber-400 animate-spin" />;
     default:
       return null;
+  }
+};
+
+const formatJsonLike = (value: unknown): string => {
+  if (value === null || value === undefined) return "{}";
+  if (typeof value === "string") {
+    try {
+      return JSON.stringify(JSON.parse(value), null, 2);
+    } catch {
+      return value;
+    }
+  }
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
   }
 };
 
@@ -514,13 +532,7 @@ const TraceRow = ({ trace }: { trace: any }) => {
                         Input
                       </p>
                       <pre className="text-xs bg-black/10 dark:bg-white/5 rounded p-2 max-h-32 overflow-auto font-mono whitespace-pre-wrap">
-                        {typeof detail.input === "string"
-                          ? detail.input
-                          : JSON.stringify(
-                              JSON.parse(detail.input || "{}"),
-                              null,
-                              2,
-                            )}
+                        {formatJsonLike(detail.input)}
                       </pre>
                     </div>
                   )}
@@ -530,13 +542,7 @@ const TraceRow = ({ trace }: { trace: any }) => {
                         Output
                       </p>
                       <pre className="text-xs bg-black/10 dark:bg-white/5 rounded p-2 max-h-32 overflow-auto font-mono whitespace-pre-wrap">
-                        {typeof detail.output === "string"
-                          ? detail.output
-                          : JSON.stringify(
-                              JSON.parse(detail.output || "{}"),
-                              null,
-                              2,
-                            )}
+                        {formatJsonLike(detail.output)}
                       </pre>
                     </div>
                   )}
@@ -695,7 +701,7 @@ const Traces = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("all");
-  const [viewMode, setViewMode] = useState<"sessions" | "all">("sessions");
+  const [viewMode, setViewMode] = useState<"sessions" | "all">("all");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(
     null,
   );
@@ -711,6 +717,9 @@ const Traces = () => {
   // Flat trace list (for "All" view)
   const [allTraces, setAllTraces] = useState<any[]>([]);
   const [allTracesLoaded, setAllTracesLoaded] = useState(false);
+  const [allTracesOffset, setAllTracesOffset] = useState(0);
+  const [allTracesHasMore, setAllTracesHasMore] = useState(true);
+  const [isLoadingMoreTraces, setIsLoadingMoreTraces] = useState(false);
 
   // Analytics
   const [summary, setSummary] = useState<any>(null);
@@ -736,10 +745,16 @@ const Traces = () => {
         // Find the session's conversationId to query cost_logs by conversation
         const session = sessions.find((s) => s.id === sessionId);
         const convId = session?.conversationId;
-        const data = await fetchTraces({
+        let data = await fetchTraces({
           ...(convId ? { conversation_id: convId } : { session_id: sessionId }),
           limit: 200,
         });
+
+        // Fallback: if conversation linkage is missing/stale, try direct session_id.
+        if ((data.traces || []).length === 0 && convId) {
+          data = await fetchTraces({ session_id: sessionId, limit: 200 });
+        }
+
         setSessionTraces((prev) => ({
           ...prev,
           [sessionId]: data.traces || [],
@@ -754,10 +769,18 @@ const Traces = () => {
     [sessionTraces, sessions],
   );
 
-  const loadAllTraces = useCallback(async () => {
-    setIsLoading(true);
+  const loadAllTraces = useCallback(async (append = false) => {
+    const nextOffset = append ? allTracesOffset : 0;
+    if (append) {
+      setIsLoadingMoreTraces(true);
+    } else {
+      setIsLoading(true);
+    }
     try {
-      const params: Record<string, any> = { limit: 200 };
+      const params: Record<string, any> = {
+        limit: TRACE_PAGE_SIZE,
+        offset: nextOffset,
+      };
       const now = new Date();
       const periodDays: Record<string, number> = {
         "1d": 1,
@@ -772,14 +795,26 @@ const Traces = () => {
         params.from_date = from.toISOString();
       }
       const data = await fetchTraces(params);
-      setAllTraces(data.traces || []);
+      const page = data.traces || [];
+      setAllTraces((prev) => (append ? [...prev, ...page] : page));
+      setAllTracesOffset(nextOffset + page.length);
+      setAllTracesHasMore(page.length === TRACE_PAGE_SIZE);
       setAllTracesLoaded(true);
     } catch (err) {
       console.error("Failed to load traces:", err);
     } finally {
-      setIsLoading(false);
+      if (append) {
+        setIsLoadingMoreTraces(false);
+      } else {
+        setIsLoading(false);
+      }
     }
-  }, [period]);
+  }, [allTracesOffset, period]);
+
+  const loadMoreAllTraces = useCallback(async () => {
+    if (isLoading || isLoadingMoreTraces || !allTracesHasMore) return;
+    await loadAllTraces(true);
+  }, [allTracesHasMore, isLoading, isLoadingMoreTraces, loadAllTraces]);
 
   const loadAnalytics = useCallback(async () => {
     try {
@@ -862,6 +897,9 @@ const Traces = () => {
             title="Time period"
             onChange={(e) => {
               setPeriod(e.target.value);
+              setAllTraces([]);
+              setAllTracesOffset(0);
+              setAllTracesHasMore(true);
               setAllTracesLoaded(false);
             }}
           >
@@ -968,6 +1006,17 @@ const Traces = () => {
               {filteredAllTraces.map((trace) => (
                 <TraceRow key={trace.id} trace={trace} />
               ))}
+              {allTracesHasMore && (
+                <div className="flex justify-center pt-2">
+                  <button
+                    className="text-xs px-3 py-1.5 rounded border border-border text-muted-foreground hover:text-foreground hover:border-primary/50 transition-colors cursor-pointer disabled:opacity-60"
+                    onClick={() => loadMoreAllTraces()}
+                    disabled={isLoadingMoreTraces}
+                  >
+                    {isLoadingMoreTraces ? "Loading..." : "Load more traces"}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
       </div>

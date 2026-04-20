@@ -118,7 +118,7 @@ function CriticalError() {
     >
       <div>
         <p style={{ fontSize: "1rem", marginBottom: "0.75rem" }}>
-          Something went wrong. Please restart IMAx.
+          Something went wrong. Please restart maxee.
         </p>
         <button
           onClick={() => window.location.reload()}
@@ -168,7 +168,7 @@ class RootErrorBoundary extends React.Component<
     return { hasError: true };
   }
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error("[IMAx] Root error boundary caught:", error, info);
+    console.error("[maxee] Root error boundary caught:", error, info);
   }
   render() {
     if (this.state.hasError) return <CriticalError />;

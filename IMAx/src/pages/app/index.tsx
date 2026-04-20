@@ -24,7 +24,6 @@ import {
   DollarSignIcon,
   ShieldIcon,
   ShieldOffIcon,
-  MinusIcon,
   ListIcon,
   Maximize2Icon,
   Minimize2Icon,
@@ -462,16 +461,6 @@ const App = () => {
     }
   };
 
-  const handleCollapse = async () => {
-    try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      await win.minimize();
-    } catch {
-      // Not in Tauri
-    }
-  };
-
   /**
    * Smart Submit: wraps completion.submitMessage with automatic context gathering.
    * When Smart mode is ON:
@@ -679,13 +668,6 @@ const App = () => {
           >
             <GripVerticalIcon className="size-3 text-zinc-500 pointer-events-none" />
           </div>
-          <button
-            onClick={handleCollapse}
-            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-pointer transition-colors shrink-0"
-            title="Minimize"
-          >
-            <MinusIcon className="size-3 text-zinc-500" />
-          </button>
           <button
             onClick={handleToggleMaximize}
             className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-pointer transition-colors shrink-0"

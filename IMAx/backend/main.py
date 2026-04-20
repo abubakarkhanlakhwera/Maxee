@@ -1,5 +1,5 @@
 """
-IMAx Backend - FastAPI Server
+maxee Backend - FastAPI Server
 Free, open-source AI assistant with comprehensive logging and cost tracking.
 """
 
@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Startup: init SQLite, optionally start sync. Shutdown: stop sync, close db."""
-    logger.info("Starting IMAx backend...")
+    logger.info("Starting maxee backend...")
     await init_db(settings.sqlite_path)
     logger.info("SQLite database ready.")
 
@@ -63,7 +63,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    logger.info("Shutting down IMAx backend...")
+    logger.info("Shutting down maxee backend...")
     if sync_service.is_running:
         await sync_service.stop()
         logger.info("Sync service stopped.")
@@ -72,7 +72,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="IMAx API",
+    title="maxee API",
     description="Free, open-source AI assistant backend with local SQLite storage and optional Supabase cloud sync.",
     version="0.1.0",
     docs_url="/docs",
@@ -122,7 +122,7 @@ app.include_router(modes_router)
 @app.get("/")
 async def root():
     return {
-        "name": "IMAx",
+        "name": "maxee",
         "version": "0.1.0",
         "status": "running",
         "docs": "/docs",

@@ -96,9 +96,8 @@ export function SessionHistory({ sessions, onResume, onViewChat, onRename, onOpe
     }
     setEditingId(null);
   };
-  // Show all sessions (idle or paused), sorted newest first; scroll area caps visible to ~6
+  // Show all sessions (including active) sorted newest first.
   const displaySessions = sessions
-    .filter((s) => s.status === "idle" || s.status === "paused")
     .sort((a, b) => new Date(b.startedAt).getTime() - new Date(a.startedAt).getTime());
 
   if (displaySessions.length === 0) {
@@ -112,7 +111,7 @@ export function SessionHistory({ sessions, onResume, onViewChat, onRename, onOpe
             <ClockIcon className="size-10 mb-3 opacity-40" />
             <p className="text-sm font-medium">No sessions yet</p>
             <p className="text-xs mt-1">
-              Start your first session by clicking "Start IMAx" above
+              Start your first session by clicking "Start maxee" above
             </p>
           </div>
         </CardContent>
