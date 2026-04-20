@@ -38,6 +38,7 @@ async def list_provider_configs(user: dict = Depends(get_current_user)):
     for cfg in configs:
         cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
         cfg.pop("api_key_encrypted", None)
+        cfg.pop("api_key_decrypted", None)
         sanitized.append(cfg)
 
     return {"configs": sanitized}
@@ -56,6 +57,7 @@ async def create_provider_config(body: ProviderConfigCreate, user: dict = Depend
     cfg = await db.create_provider_config(data)
     cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
     cfg.pop("api_key_encrypted", None)
+    cfg.pop("api_key_decrypted", None)
     return cfg
 
 
@@ -76,6 +78,7 @@ async def update_provider_config(config_id: str, body: ProviderConfigUpdate, use
         raise HTTPException(404, "Provider config not found")
     cfg["has_api_key"] = bool(cfg.get("api_key_encrypted"))
     cfg.pop("api_key_encrypted", None)
+    cfg.pop("api_key_decrypted", None)
     return cfg
 
 
@@ -110,6 +113,7 @@ async def list_api_keys(user: dict = Depends(get_current_user)):
                 logger.warning("Failed to decrypt API key %s", key.get("id"))
                 key["masked_key"] = "***"
         key.pop("api_key_encrypted", None)
+        key.pop("api_key_decrypted", None)
         keys.append(key)
 
     return {"keys": keys}

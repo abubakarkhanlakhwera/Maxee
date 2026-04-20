@@ -30,3 +30,9 @@ dist-ssr
 backend/.env
 backend/.env.*
 !backend/.env.example
+
+# Local backend runtime state (contains sensitive/session data)
+backend/*.db
+backend/*.db-shm
+backend/*.db-wal
+backend/*.log

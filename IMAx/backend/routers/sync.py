@@ -26,8 +26,8 @@ async def _backfill_unsynced(db, user_id: str | None) -> int:
     try:
         await db.db.execute(
             "UPDATE user_settings SET user_id = ?, updated_at = datetime('now') "
-            "WHERE (user_id IS NULL OR user_id = '') AND user_id != ?",
-            (user_id, user_id),
+            "WHERE user_id IS NULL OR user_id = ''",
+            (user_id,),
         )
         await db.db.commit()
     except Exception as e:
@@ -187,7 +187,8 @@ async def start_sync(user: dict = Depends(get_current_user)):
         raise HTTPException(400, "Supabase not configured — set SUPABASE_URL and SUPABASE_ANON_KEY")
 
     try:
-        # Use service_role_key if available — bypasses RLS and doesn't expire
+        # Prefer service_role_key if available for long-lived desktop sync.
+        # Sync service enforces explicit user_id scoping on push/pull operations.
         sync_key = settings.supabase_service_role_key or key
         client = get_supabase_from_settings(url, sync_key)
         sync.configure(client, settings.supabase_sync_interval_sec)

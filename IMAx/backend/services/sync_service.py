@@ -122,6 +122,9 @@ class SyncService:
             return {"pushed": 0, "errors": ["Supabase not configured"]}
 
         user_id = self._user_id or ""
+        if not user_id:
+            return {"pushed": 0, "errors": ["No user_id — skipping push"]}
+
         db = get_db()
         items = await db.get_pending_sync_items(limit=100, user_id=user_id)
         # Sort by FK dependency order so parent rows are pushed before children
@@ -139,13 +142,16 @@ class SyncService:
                     # For soft-delete tables, we upsert the deleted_at field
                     if table in ("conversations", "messages"):
                         cursor = await db.db.execute(
-                            f"SELECT * FROM {table} WHERE id = ?", (record_id,)
+                            f"SELECT * FROM {table} WHERE id = ? AND user_id = ?",
+                            (record_id, user_id),
                         )
                         row = await cursor.fetchone()
                         if row:
                             data = dict(row)
                             for excl in EXCLUDED_COLUMNS:
                                 data.pop(excl, None)
+                            # Enforce authenticated ownership on remote write.
+                            data["user_id"] = user_id
                             sb.table(table).upsert(
                                 data, on_conflict="id"
                             ).execute()
@@ -153,11 +159,14 @@ class SyncService:
                         # Hard-delete in Supabase for non-soft-delete tables
                         sb.table(table).delete().eq(
                             "id", record_id
+                        ).eq(
+                            "user_id", user_id
                         ).execute()
 
                 elif operation in ("INSERT", "UPDATE"):
                     cursor = await db.db.execute(
-                        f"SELECT * FROM {table} WHERE id = ?", (record_id,)
+                        f"SELECT * FROM {table} WHERE id = ? AND user_id = ?",
+                        (record_id, user_id),
                     )
                     row = await cursor.fetchone()
                     if row:
@@ -191,14 +200,17 @@ class SyncService:
                             if col in data and data[col] == "":
                                 data[col] = None
 
+                        # Enforce authenticated ownership on remote write.
+                        data["user_id"] = user_id
+
                         sb.table(table).upsert(
                             data, on_conflict="id"
                         ).execute()
 
                         # Mark as synced locally
                         await db.db.execute(
-                            f"UPDATE {table} SET sync_status = 'synced' WHERE id = ?",
-                            (record_id,),
+                            f"UPDATE {table} SET sync_status = 'synced' WHERE id = ? AND user_id = ?",
+                            (record_id, user_id),
                         )
 
                 # Remove from sync queue on success
@@ -484,9 +496,8 @@ class SyncService:
     async def sync_cycle(self, user_id: Optional[str] = None, access_token: Optional[str] = None) -> dict:
         """Run a full sync cycle: push then pull.
         
-        Always uses the pre-configured service-role client (self._supabase)
-        which bypasses RLS and never expires.  User-scoped JWTs are NOT used
-        for sync because they expire and cause cascading 401 errors.
+        Uses the pre-configured client for transport. Push/pull operations are
+        always explicitly scoped to the authenticated user_id.
         """
         # Store user context for background polling
         if user_id:
@@ -494,8 +505,7 @@ class SyncService:
         if access_token:
             self._access_token = access_token
 
-        # Use the service-role client configured at startup / start endpoint.
-        # Do NOT override with user-scoped JWT — it expires and breaks sync.
+        # Use the configured client configured at startup / start endpoint.
         client = self._supabase
 
         start = time.monotonic()

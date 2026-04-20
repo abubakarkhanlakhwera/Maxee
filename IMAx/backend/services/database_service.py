@@ -13,7 +13,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
-from services.encryption import encrypt_api_key, decrypt_api_key
+from services.encryption import encrypt_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -853,13 +853,6 @@ class DatabaseService:
                 d["variables"] = json.loads(d.get("variables", "{}") or "{}")
             except (json.JSONDecodeError, TypeError):
                 d["variables"] = {}
-            # Decrypt API key for consumers
-            if d.get("api_key_encrypted"):
-                try:
-                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
-                except Exception:
-                    logger.warning("Failed to decrypt API key for provider config %s", pc_id)
-                    d["api_key_decrypted"] = None
             return d
         return None
 
@@ -881,13 +874,6 @@ class DatabaseService:
                 d["variables"] = json.loads(d.get("variables", "{}") or "{}")
             except (json.JSONDecodeError, TypeError):
                 d["variables"] = {}
-            # Decrypt API key
-            if d.get("api_key_encrypted"):
-                try:
-                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
-                except Exception:
-                    logger.warning("Failed to decrypt API key for config %s", d.get("id"))
-                    d["api_key_decrypted"] = None
             result.append(d)
         return result
 
@@ -1007,8 +993,7 @@ class DatabaseService:
             "auto_scroll", "overlay_opacity", "overlay_width", "autostart",
             "always_on_top", "app_icon_visible", "backend_url",
             "selected_provider_key", "selected_model", "selected_system_prompt_id",
-            "supabase_url", "supabase_anon_key",
-            "supabase_sync_interval_sec", "extra_settings", "user_id",
+            "supabase_sync_interval_sec", "extra_settings",
         }
         for key, value in data.items():
             if key in allowed:
@@ -1081,17 +1066,7 @@ class DatabaseService:
         query += " ORDER BY created_at ASC"
         cursor = await self.db.execute(query, params)
         rows = await cursor.fetchall()
-        result = []
-        for r in rows:
-            d = _row_to_dict(r)
-            if d.get("api_key_encrypted"):
-                try:
-                    d["api_key_decrypted"] = decrypt_api_key(d["api_key_encrypted"])
-                except Exception:
-                    logger.warning("Failed to decrypt API key for pool entry %s", d.get("id"))
-                    d["api_key_decrypted"] = None
-            result.append(d)
-        return result
+        return [_row_to_dict(r) for r in rows]
 
     async def update_api_key(self, key_id: str, data: dict, user_id: Optional[str] = None) -> Optional[dict]:
         sets = []
