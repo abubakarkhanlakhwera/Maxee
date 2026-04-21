@@ -163,10 +163,16 @@ async def signup(body: SignupRequest):
 
     try:
         client = _get_client()
-        result = client.auth.sign_up({
+        signup_payload = {
             "email": body.email,
             "password": body.password,
-        })
+        }
+        if settings.auth_email_redirect_to:
+            signup_payload["options"] = {
+                "email_redirect_to": settings.auth_email_redirect_to,
+            }
+
+        result = client.auth.sign_up(signup_payload)
         user = result.user
         session = result.session
         if not user:
