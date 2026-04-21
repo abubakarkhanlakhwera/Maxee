@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 import time
-from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
+from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl, parse_qs, unquote
 from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -249,6 +249,30 @@ async def google_oauth_start(body: GoogleOAuthStartRequest):
             "provider": "google",
             "options": {"redirect_to": redirect_to},
         })
+
+        # Fail fast if Supabase did not honor redirect_to. Otherwise users can
+        # be sent to SITE_URL (commonly http://localhost:3000) with ?code=...
+        # which breaks desktop deep-link auth completion.
+        oauth_url = result.url or ""
+        try:
+            parsed = urlsplit(oauth_url)
+            query = parse_qs(parsed.query)
+            returned_redirect = query.get("redirect_to", [""])[0]
+            returned_redirect = unquote(returned_redirect)
+            if not returned_redirect or returned_redirect != redirect_to:
+                raise HTTPException(
+                    400,
+                    (
+                        "Desktop OAuth redirect is not allow-listed in Supabase. "
+                        "Add this exact URL in Supabase Auth > URL Configuration > Redirect URLs: "
+                        f"{redirect_to}"
+                    ),
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            # If we cannot parse the provider URL, keep current behavior.
+            pass
 
         # Capture the PKCE code_verifier the SDK stored during sign_in_with_oauth
         storage_key = client.auth._storage_key
