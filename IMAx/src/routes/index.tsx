@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { DashboardLayout } from "@/layouts";
 import { useAuthContext } from "@/contexts/auth.context";
+import { isOnboardingComplete } from "@/lib/onboarding";
 import { Loader2 } from "lucide-react";
 
 // Eager-loaded: critical entry points
@@ -19,6 +20,7 @@ const ApiKeys = lazy(() => import("@/pages/api-keys"));
 const Modes = lazy(() => import("@/pages/modes"));
 const Traces = lazy(() => import("@/pages/traces"));
 const Profile = lazy(() => import("@/pages/profile"));
+const Onboarding = lazy(() => import("@/pages/onboarding"));
 
 const PageLoader = () => (
   <div className="flex h-full w-full items-center justify-center py-24">
@@ -27,8 +29,14 @@ const PageLoader = () => (
 );
 
 /** Redirects to /auth if not authenticated */
-const RequireAuth = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, loading } = useAuthContext();
+const RequireAuth = ({
+  children,
+  requireOnboarding = true,
+}: {
+  children: React.ReactNode;
+  requireOnboarding?: boolean;
+}) => {
+  const { isAuthenticated, loading, session } = useAuthContext();
 
   if (loading) {
     return (
@@ -42,12 +50,16 @@ const RequireAuth = ({ children }: { children: React.ReactNode }) => {
     return <Navigate to="/auth" replace />;
   }
 
+  if (requireOnboarding && !isOnboardingComplete(session?.userId)) {
+    return <Navigate to="/onboarding" replace />;
+  }
+
   return <>{children}</>;
 };
 
 /** Redirects to /dashboard if already authenticated */
 const GuestOnly = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, loading } = useAuthContext();
+  const { isAuthenticated, loading, session } = useAuthContext();
 
   if (loading) {
     return (
@@ -58,7 +70,10 @@ const GuestOnly = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    const target = isOnboardingComplete(session?.userId)
+      ? "/dashboard"
+      : "/onboarding";
+    return <Navigate to={target} replace />;
   }
 
   return <>{children}</>;
@@ -77,6 +92,15 @@ export default function AppRoutes() {
         }
       />
       <Route path="/auth/callback" element={<AuthCallback />} />
+
+      <Route
+        path="/onboarding"
+        element={
+          <RequireAuth requireOnboarding={false}>
+            <Suspense fallback={<PageLoader />}><Onboarding /></Suspense>
+          </RequireAuth>
+        }
+      />
 
       {/* Overlay floating window (rendered in its own Tauri window) */}
       <Route

@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   SUPPORTS_IMAGES: "imax_supports_images",
   BACKEND_URL: "imax_backend_url",
   API_KEYS: "imax_api_keys",
+  ONBOARDING: "imax_onboarding_state",
 } as const;
 
 // Backend API base URL

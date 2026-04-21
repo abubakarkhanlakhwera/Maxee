@@ -17,6 +17,9 @@ const DEBOUNCE_MS = 1_500; // coalesce rapid changes
 // Prevent re-entrance while a push is in flight
 let _pushing = false;
 
+// Preserve backend-managed extra_settings keys we do not explicitly map locally.
+let _lastBackendExtraSettings: Record<string, unknown> = {};
+
 /**
  * Collect ALL localStorage settings and PATCH them to the backend.
  * Debounced — safe to call on every tiny change.
@@ -110,7 +113,7 @@ function collectSettingsPayload(): Record<string, unknown> {
   }
 
   // ── Extra settings (JSON blob for fields without dedicated columns) ──
-  const extra: Record<string, unknown> = {};
+  const extra: Record<string, unknown> = { ..._lastBackendExtraSettings };
 
   const screenshotRaw = safeGet(STORAGE_KEYS.SCREENSHOT_CONFIG);
   if (screenshotRaw) {
@@ -153,6 +156,16 @@ function collectSettingsPayload(): Record<string, unknown> {
     try {
       const cust = JSON.parse(custRaw);
       if (cust.cursor?.type) extra.cursor_type = cust.cursor.type;
+    } catch { /* ignore */ }
+  }
+
+  const onboardingRaw = safeGet(STORAGE_KEYS.ONBOARDING);
+  if (onboardingRaw) {
+    try {
+      const onboarding = JSON.parse(onboardingRaw);
+      if (onboarding && typeof onboarding === "object") {
+        extra.onboarding = onboarding;
+      }
     } catch { /* ignore */ }
   }
 
@@ -235,6 +248,7 @@ export async function loadSettingsFromBackend(): Promise<void> {
 
     // ── Extra settings → localStorage ─────────────────────────────────
     const extra = parseExtra(settings.extra_settings);
+    _lastBackendExtraSettings = { ...extra };
 
     if (extra.screenshot_config) {
       safeSet(STORAGE_KEYS.SCREENSHOT_CONFIG, JSON.stringify(extra.screenshot_config));
@@ -253,6 +267,10 @@ export async function loadSettingsFromBackend(): Promise<void> {
     }
     if (extra.cursor_type) {
       currentCust.cursor = { type: extra.cursor_type as string };
+    }
+
+    if (extra.onboarding && typeof extra.onboarding === "object") {
+      safeSet(STORAGE_KEYS.ONBOARDING, JSON.stringify(extra.onboarding));
     }
 
     safeSet(STORAGE_KEYS.CUSTOMIZABLE, JSON.stringify(currentCust));

@@ -16,6 +16,8 @@ import {
   fetchProfile,
   updateProfile as apiUpdateProfile,
   uploadAvatar,
+  fetchConversations,
+  fetchTraces,
 } from "@/lib/api";
 import {
   Camera,
@@ -56,6 +58,21 @@ interface ProfileFormData {
   website: string;
 }
 
+interface ConversationItem {
+  id: string;
+  title?: string;
+  updated_at?: string;
+}
+
+interface TraceItem {
+  id: string;
+  provider_key?: string;
+  model?: string;
+  total_cost_usd?: number;
+  created_at?: string;
+  status?: string;
+}
+
 const Profile = () => {
   const { session, logout, updateSession } = useAuthContext();
   const navigate = useNavigate();
@@ -66,6 +83,9 @@ const Profile = () => {
   const [avatarPreview, setAvatarPreview] = useState<string>("");
   const [cropDialogOpen, setCropDialogOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [recentConversations, setRecentConversations] = useState<ConversationItem[]>([]);
+  const [recentTraces, setRecentTraces] = useState<TraceItem[]>([]);
+  const [activityError, setActivityError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [form, setForm] = useState<ProfileFormData>({
@@ -83,7 +103,12 @@ const Profile = () => {
   useEffect(() => {
     const loadProfile = async () => {
       try {
-        const profile = await fetchProfile();
+        const [profile, conversationsRes, tracesRes] = await Promise.all([
+          fetchProfile(),
+          fetchConversations({ limit: 5, offset: 0 }),
+          fetchTraces({ limit: 5, offset: 0 }),
+        ]);
+
         setForm({
           full_name: profile.full_name || session?.fullName || "",
           email: profile.email || session?.email || "",
@@ -94,6 +119,9 @@ const Profile = () => {
           location: profile.location || "",
           website: profile.website || "",
         });
+        setRecentConversations((conversationsRes?.conversations || []) as ConversationItem[]);
+        setRecentTraces((tracesRes?.traces || []) as TraceItem[]);
+        setActivityError("");
         // Set avatar: prefer local base64, then Google avatar
         if (profile.avatar_base64) {
           setAvatarPreview(profile.avatar_base64);
@@ -109,6 +137,7 @@ const Profile = () => {
           full_name: session?.fullName || "",
           email: session?.email || "",
         }));
+        setActivityError("Could not load recent chats and traces right now.");
         if (session?.avatarUrl) {
           setAvatarPreview(session.avatarUrl);
         }
@@ -398,6 +427,61 @@ const Profile = () => {
           rows={4}
           className="mt-4 w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 resize-none"
         />
+      </Card>
+
+      {/* My Data Section */}
+      <Card className="p-6">
+        <Header
+          title="My Data (Supabase)"
+          description="Your recent chats and traces/cost logs"
+          isMainTitle={false}
+        />
+
+        {activityError && (
+          <p className="mt-4 text-sm text-destructive">{activityError}</p>
+        )}
+
+        <div className="mt-4 grid gap-6 lg:grid-cols-2">
+          <div>
+            <h3 className="text-sm font-medium">Recent Chats</h3>
+            {recentConversations.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">No chats yet.</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {recentConversations.map((chat) => (
+                  <li key={chat.id} className="rounded-md border border-border p-2 text-sm">
+                    <p className="font-medium line-clamp-1">{chat.title || "Untitled chat"}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {chat.updated_at
+                        ? new Date(chat.updated_at).toLocaleString()
+                        : "Updated time unavailable"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <h3 className="text-sm font-medium">Recent Traces / Cost Logs</h3>
+            {recentTraces.length === 0 ? (
+              <p className="mt-2 text-sm text-muted-foreground">No traces yet.</p>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {recentTraces.map((trace) => (
+                  <li key={trace.id} className="rounded-md border border-border p-2 text-sm">
+                    <p className="font-medium line-clamp-1">
+                      {(trace.provider_key || "provider") + " / " + (trace.model || "model")}
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Cost: ${Number(trace.total_cost_usd || 0).toFixed(6)} | Status: {trace.status || "unknown"}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
       </Card>
 
       {/* Save Button */}

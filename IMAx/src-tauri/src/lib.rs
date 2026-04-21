@@ -131,7 +131,9 @@ fn show_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         eprintln!("[maxee] Showing pre-existing overlay window...");
         set_runtime_window_icon(&win);
         win.show().map_err(|e| format!("Failed to show overlay: {}", e))?;
-        win.set_focus().map_err(|e| format!("Failed to focus overlay: {}", e))?;
+        if let Err(e) = win.set_focus() {
+            eprintln!("[maxee] Warning: failed to focus overlay window: {}", e);
+        }
     } else {
         // Fallback: create on the fly (shouldn't normally happen).
         eprintln!("[maxee] Overlay window missing, creating on the fly...");
@@ -141,7 +143,9 @@ fn show_overlay_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(300));
 
         win.show().map_err(|e| format!("Failed to show overlay: {}", e))?;
-        win.set_focus().map_err(|e| format!("Failed to focus overlay: {}", e))?;
+        if let Err(e) = win.set_focus() {
+            eprintln!("[maxee] Warning: failed to focus overlay window: {}", e);
+        }
     }
 
     // Hide the dashboard now that overlay is visible
@@ -172,7 +176,9 @@ fn close_overlay(app: AppHandle) -> Result<(), String> {
     // Restore the dashboard window
     if let Some(dash_win) = app.get_webview_window("dashboard") {
         dash_win.show().map_err(|e| format!("Failed to show dashboard: {}", e))?;
-        dash_win.set_focus().map_err(|e| format!("Failed to focus dashboard: {}", e))?;
+        if let Err(e) = dash_win.set_focus() {
+            eprintln!("[maxee] Warning: failed to focus dashboard window: {}", e);
+        }
     } else {
         // Dashboard was destroyed — recreate it
         window::open_dashboard(app)?;

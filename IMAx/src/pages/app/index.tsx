@@ -516,8 +516,10 @@ const App = () => {
   );
 
   // ── Auto-respond logic based on audio listen mode ─────────────────
+  const AUTO_TRIGGER_COOLDOWN_MS = 8_000;
   const lastAutoTriggerRef = useRef<number>(0);
   const lastProcessedTranscriptIdx = useRef<number>(0);
+  const pendingAutoTriggerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (!systemAudio.capturing || !smartMode) return;
@@ -529,18 +531,37 @@ const App = () => {
     if (transcripts.length <= lastProcessedTranscriptIdx.current) return;
 
     const newTranscripts = transcripts.slice(lastProcessedTranscriptIdx.current);
-    lastProcessedTranscriptIdx.current = transcripts.length;
 
-    // Cooldown: don't auto-trigger more than once every 8 seconds
+    // Cooldown: don't auto-trigger more than once every 8 seconds.
+    // If a trigger is detected during cooldown, queue one delayed submit
+    // instead of dropping it.
     const now = Date.now();
-    if (now - lastAutoTriggerRef.current < 8_000) return;
+    const cooldownRemaining = AUTO_TRIGGER_COOLDOWN_MS - (now - lastAutoTriggerRef.current);
+
+    const scheduleDelayedSubmit = (prompt: string) => {
+      if (pendingAutoTriggerTimeoutRef.current) return;
+      pendingAutoTriggerTimeoutRef.current = setTimeout(() => {
+        pendingAutoTriggerTimeoutRef.current = null;
+        if (completionRef.current?.isLoading) return;
+        lastAutoTriggerRef.current = Date.now();
+        handleSmartSubmit(prompt);
+      }, cooldownRemaining);
+    };
 
     if (systemAudio.audioMode === "auto") {
       // Auto mode: check if any new transcription contains a question
       const questionTranscript = newTranscripts.find((t) => isQuestion(t.text));
       if (questionTranscript) {
-        lastAutoTriggerRef.current = now;
-        handleSmartSubmit("Answer the latest question from the conversation.");
+        if (cooldownRemaining > 0) {
+          scheduleDelayedSubmit("Answer the latest question from the conversation.");
+        } else {
+          if (pendingAutoTriggerTimeoutRef.current) {
+            clearTimeout(pendingAutoTriggerTimeoutRef.current);
+            pendingAutoTriggerTimeoutRef.current = null;
+          }
+          lastAutoTriggerRef.current = now;
+          handleSmartSubmit("Answer the latest question from the conversation.");
+        }
       }
     } else if (systemAudio.audioMode === "general") {
       // General mode: check for verbal trigger phrases
@@ -553,20 +574,43 @@ const App = () => {
             // Mutate in place so the submitted context doesn't include "give a response"
             t.text = cleaned;
           }
-          lastAutoTriggerRef.current = now;
-          handleSmartSubmit("Based on the conversation so far, provide a helpful response.");
+          if (cooldownRemaining > 0) {
+            scheduleDelayedSubmit("Based on the conversation so far, provide a helpful response.");
+          } else {
+            if (pendingAutoTriggerTimeoutRef.current) {
+              clearTimeout(pendingAutoTriggerTimeoutRef.current);
+              pendingAutoTriggerTimeoutRef.current = null;
+            }
+            lastAutoTriggerRef.current = now;
+            handleSmartSubmit("Based on the conversation so far, provide a helpful response.");
+          }
           break;
         }
       }
     }
+
+    lastProcessedTranscriptIdx.current = transcripts.length;
   }, [systemAudio.transcriptions.length, systemAudio.capturing, systemAudio.audioMode, smartMode, completion.isLoading, handleSmartSubmit]);
 
   // Reset transcript index when capture stops
   useEffect(() => {
     if (!systemAudio.capturing) {
       lastProcessedTranscriptIdx.current = 0;
+      if (pendingAutoTriggerTimeoutRef.current) {
+        clearTimeout(pendingAutoTriggerTimeoutRef.current);
+        pendingAutoTriggerTimeoutRef.current = null;
+      }
     }
   }, [systemAudio.capturing]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingAutoTriggerTimeoutRef.current) {
+        clearTimeout(pendingAutoTriggerTimeoutRef.current);
+        pendingAutoTriggerTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   return (
     <ErrorBoundary

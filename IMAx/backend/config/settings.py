@@ -28,7 +28,9 @@ class Settings(BaseSettings):
         "tauri://localhost",
         "http://tauri.localhost",
     ]
-    cors_origin_regex: Optional[str] = r"^https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?$"
+    cors_origin_regex: Optional[str] = (
+        r"^(https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost)$"
+    )
 
     # Encryption
     encryption_key: str = ""

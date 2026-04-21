@@ -40,8 +40,9 @@ pub fn open_dashboard(app: AppHandle) -> Result<(), String> {
         set_runtime_window_icon(&win);
         win.show()
             .map_err(|e| format!("Failed to show dashboard: {}", e))?;
-        win.set_focus()
-            .map_err(|e| format!("Failed to focus dashboard: {}", e))?;
+        if let Err(e) = win.set_focus() {
+            eprintln!("[maxee] Warning: failed to focus dashboard window: {}", e);
+        }
     } else {
         let win = WebviewWindowBuilder::new(
             &app,
@@ -68,8 +69,9 @@ pub fn open_dashboard(app: AppHandle) -> Result<(), String> {
             }
         });
 
-        win.set_focus()
-            .map_err(|e| format!("Failed to focus dashboard: {}", e))?;
+        if let Err(e) = win.set_focus() {
+            eprintln!("[maxee] Warning: failed to focus dashboard window: {}", e);
+        }
     }
     Ok(())
 }
@@ -84,8 +86,9 @@ pub fn toggle_dashboard(app: AppHandle) -> Result<(), String> {
         } else {
             win.show()
                 .map_err(|e| format!("Failed to show dashboard: {}", e))?;
-            win.set_focus()
-                .map_err(|e| format!("Failed to focus dashboard: {}", e))?;
+            if let Err(e) = win.set_focus() {
+                eprintln!("[maxee] Warning: failed to focus dashboard window: {}", e);
+            }
         }
     } else {
         // Dashboard doesn't exist yet — create and show it

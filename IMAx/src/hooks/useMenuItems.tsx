@@ -37,11 +37,6 @@ export const useMenuItems = () => {
       href: "/modes",
     },
     {
-      icon: Settings,
-      label: "App Settings",
-      href: "/settings",
-    },
-    {
       icon: MessageSquareTextIcon,
       label: "Responses",
       href: "/responses",
@@ -52,19 +47,24 @@ export const useMenuItems = () => {
       href: "/traces",
     },
     {
-      icon: KeyRoundIcon,
-      label: "API Keys",
-      href: "/api-keys",
-    },
-    {
       icon: SquareSlashIcon,
       label: "Cursor & Shortcuts",
       href: "/shortcuts",
     },
     {
+      icon: KeyRoundIcon,
+      label: "API Keys",
+      href: "/api-keys",
+    },
+    {
       icon: Code,
       label: "Dev space",
       href: "/dev-space",
+    },
+    {
+      icon: Settings,
+      label: "App Settings",
+      href: "/settings",
     },
   ];
 
