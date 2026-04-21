@@ -140,17 +140,20 @@ const AuthPage = () => {
   const handleGoogleAuth = async () => {
     setLocalError(null);
     setGoogleLoading(true);
+    const backendUrl = getBackendUrl();
 
     try {
       if (isTauri()) {
         // ── Tauri desktop: RFC 8252 deep-link PKCE OAuth ──
-        const backendUrl = getBackendUrl();
         const flowId = createOAuthFlowId();
         oauthFlowIdRef.current = flowId;
         const res = await fetch(`${backendUrl}/api/auth/google/start`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ flow_id: flowId }),
+          body: JSON.stringify({
+            flow_id: flowId,
+            redirect_to: `imax://auth/callback`,
+          }),
         });
         if (!res.ok) {
           const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
@@ -271,7 +274,8 @@ const AuthPage = () => {
       }
     } catch (err) {
       setGoogleLoading(false);
-      setLocalError("Failed to start Google sign-in. Check backend connection.");
+      const message = err instanceof Error ? err.message : String(err || "Unknown error");
+      setLocalError(`Failed to start Google sign-in via ${backendUrl}. ${message}`);
     }
   };
 

@@ -137,6 +137,7 @@ class GoogleOAuthRequest(BaseModel):
 
 class GoogleOAuthStartRequest(BaseModel):
     flow_id: str
+    redirect_to: str | None = None
 
 
 # ── Endpoints ───────────────────────────────────────────────────────────
@@ -244,7 +245,11 @@ async def google_oauth_start(body: GoogleOAuthStartRequest):
 
     try:
         client = _get_client()
-        redirect_to = _append_query_param(settings.auth_google_desktop_redirect_uri, "flow", flow_id)
+        redirect_base = (body.redirect_to or settings.auth_google_desktop_redirect_uri or "").strip()
+        if not redirect_base.startswith("imax://auth/callback"):
+            raise HTTPException(400, "Invalid desktop redirect URL")
+
+        redirect_to = _append_query_param(redirect_base, "flow", flow_id)
         result = client.auth.sign_in_with_oauth({
             "provider": "google",
             "options": {"redirect_to": redirect_to},
