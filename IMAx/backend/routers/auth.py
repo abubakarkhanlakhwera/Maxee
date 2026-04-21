@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import time
+from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qsl
 from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -38,6 +39,14 @@ def _resolve_backend_base_url(request: Request) -> str:
         return f"{scheme}://{host}".rstrip("/")
 
     return f"http://localhost:{settings.port}"
+
+
+def _append_query_param(url: str, key: str, value: str) -> str:
+    """Append or replace a query param in a URL."""
+    parts = urlsplit(url)
+    query = dict(parse_qsl(parts.query, keep_blank_values=True))
+    query[key] = value
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
 
 
 def _cleanup_stale_oauth() -> None:
@@ -235,7 +244,7 @@ async def google_oauth_start(body: GoogleOAuthStartRequest):
 
     try:
         client = _get_client()
-        redirect_to = f"imax://auth/callback?flow={flow_id}"
+        redirect_to = _append_query_param(settings.auth_google_desktop_redirect_uri, "flow", flow_id)
         result = client.auth.sign_in_with_oauth({
             "provider": "google",
             "options": {"redirect_to": redirect_to},

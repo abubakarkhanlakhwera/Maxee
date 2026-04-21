@@ -22,13 +22,17 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
     backend_public_url: Optional[str] = None
+    auth_email_redirect_to: Optional[str] = None
+    auth_google_desktop_redirect_uri: str = "imax://auth/callback"
     cors_origins: list[str] = [
         "http://localhost:1420",
         "http://localhost:5173",
         "tauri://localhost",
         "http://tauri.localhost",
     ]
-    cors_origin_regex: Optional[str] = r"^https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?$"
+    cors_origin_regex: Optional[str] = (
+        r"^(https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost)$"
+    )
 
     # Encryption
     encryption_key: str = ""

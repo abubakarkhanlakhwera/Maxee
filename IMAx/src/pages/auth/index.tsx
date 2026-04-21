@@ -17,6 +17,9 @@ const validatePassword = (password: string): string | null => {
 
 const AuthPage = () => {
   const { login, signup, loading, error, clearError } = useAuthContext();
+  const browserOAuthRedirectTo =
+    (import.meta.env.VITE_AUTH_REDIRECT_URL as string | undefined)?.trim() ||
+    `${window.location.origin}/auth/callback`;
   const [mode, setMode] = useState<"login" | "signup" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -121,8 +124,18 @@ const AuthPage = () => {
     }
   };
 
-  /** Detect if we're inside a Tauri webview */
-  const isTauri = () => "__TAURI_INTERNALS__" in window;
+  /** Detect if we're inside a Tauri webview (v1/v2/runtime fallbacks). */
+  const isTauri = () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const w = window as any;
+    return Boolean(
+      w.__TAURI_INTERNALS__ ||
+      w.__TAURI__ ||
+      window.location.protocol === "tauri:" ||
+      window.location.hostname === "tauri.localhost" ||
+      navigator.userAgent.includes("Tauri"),
+    );
+  };
 
   const handleGoogleAuth = async () => {
     setLocalError(null);
@@ -246,7 +259,7 @@ const AuthPage = () => {
         const { error: oauthErr } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
-            redirectTo: window.location.origin + "/auth/callback",
+            redirectTo: browserOAuthRedirectTo,
             skipBrowserRedirect: false,
           },
         });
