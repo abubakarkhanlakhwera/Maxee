@@ -249,7 +249,7 @@ async def google_oauth_start(body: GoogleOAuthStartRequest):
         if not redirect_base.startswith("imax://auth/callback"):
             raise HTTPException(400, "Invalid desktop redirect URL")
 
-        redirect_to = _append_query_param(redirect_base, "flow", flow_id)
+        redirect_to = redirect_base
         result = client.auth.sign_in_with_oauth({
             "provider": "google",
             "options": {"redirect_to": redirect_to},

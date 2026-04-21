@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Card, Button, Input, Label } from "@/components";
 import { useAuthContext } from "@/contexts";
-import { supabase } from "@/lib/supabase";
 import { getBackendUrl } from "@/config/constants";
 import { forgotPassword } from "@/lib/api";
 import { Loader2, Mail, Lock, Chrome, ArrowLeft, CheckCircle2 } from "lucide-react";
@@ -17,9 +16,6 @@ const validatePassword = (password: string): string | null => {
 
 const AuthPage = () => {
   const { login, signup, loading, error, clearError } = useAuthContext();
-  const browserOAuthRedirectTo =
-    (import.meta.env.VITE_AUTH_REDIRECT_URL as string | undefined)?.trim() ||
-    `${window.location.origin}/auth/callback`;
   const [mode, setMode] = useState<"login" | "signup" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -142,136 +138,118 @@ const AuthPage = () => {
     setGoogleLoading(true);
     const backendUrl = getBackendUrl();
 
+    if (!isTauri()) {
+      setGoogleLoading(false);
+      setLocalError("Google sign-in is desktop-only in this build. Open the Tauri app, not the browser.");
+      return;
+    }
+
     try {
-      if (isTauri()) {
-        // ── Tauri desktop: RFC 8252 deep-link PKCE OAuth ──
-        const flowId = createOAuthFlowId();
-        oauthFlowIdRef.current = flowId;
-        const res = await fetch(`${backendUrl}/api/auth/google/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            flow_id: flowId,
-            redirect_to: `imax://auth/callback`,
-          }),
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
-          setLocalError(err.detail || "Failed to start Google sign-in");
-          oauthFlowIdRef.current = "";
-          setGoogleLoading(false);
-          return;
-        }
-        const { url, codeVerifier, flowId: returnedFlowId } = await res.json();
+      // ── Tauri desktop: RFC 8252 deep-link PKCE OAuth ──
+      const flowId = createOAuthFlowId();
+      oauthFlowIdRef.current = flowId;
+      const res = await fetch(`${backendUrl}/api/auth/google/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          flow_id: flowId,
+          redirect_to: `imax://auth/callback`,
+        }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
+        setLocalError(err.detail || "Failed to start Google sign-in");
+        oauthFlowIdRef.current = "";
+        setGoogleLoading(false);
+        return;
+      }
+      const { url, codeVerifier, flowId: returnedFlowId } = await res.json();
 
-        if (returnedFlowId && returnedFlowId !== flowId) {
-          setLocalError("OAuth flow mismatch. Please try again.");
-          oauthFlowIdRef.current = "";
-          setGoogleLoading(false);
-          return;
-        }
+      if (returnedFlowId && returnedFlowId !== flowId) {
+        setLocalError("OAuth flow mismatch. Please try again.");
+        oauthFlowIdRef.current = "";
+        setGoogleLoading(false);
+        return;
+      }
 
-        codeVerifierRef.current = codeVerifier ?? "";
+      codeVerifierRef.current = codeVerifier ?? "";
 
-        const tryCompleteFromDeepLink = async (deepLinkUrl: string): Promise<boolean> => {
-          try {
-            const parsed = new URL(deepLinkUrl);
-            if (parsed.protocol !== "imax:" || parsed.hostname !== "auth" || parsed.pathname !== "/callback") {
-              return false;
-            }
-
-            const expectedFlowId = oauthFlowIdRef.current;
-            const callbackFlowId = parsed.searchParams.get("flow") || "";
-            if (!expectedFlowId || callbackFlowId !== expectedFlowId) {
-              return false;
-            }
-
-            const code = parsed.searchParams.get("code");
-            if (!code) return false;
-
-            const exchangeRes = await fetch(`${backendUrl}/api/auth/google/exchange`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ code, code_verifier: codeVerifierRef.current }),
-            });
-            if (exchangeRes.ok) {
-              const session = await exchangeRes.json();
-              localStorage.setItem("imax_auth_session", JSON.stringify(session));
-              oauthFlowIdRef.current = "";
-              setGoogleLoading(false);
-              window.location.replace("/dashboard");
-              return true;
-            }
-
-            const errData = await exchangeRes.json().catch(() => ({}));
-            setLocalError(errData.detail || "Authentication failed. Please try again.");
-            oauthFlowIdRef.current = "";
-            setGoogleLoading(false);
-            return true;
-          } catch {
+      const tryCompleteFromDeepLink = async (deepLinkUrl: string): Promise<boolean> => {
+        try {
+          const parsed = new URL(deepLinkUrl);
+          if (parsed.protocol !== "imax:" || parsed.hostname !== "auth" || parsed.pathname !== "/callback") {
             return false;
           }
-        };
 
-        // Listen before opening browser to avoid a race with fast redirects.
-        const { listen } = await import("@tauri-apps/api/event");
-        const unlisten = await listen<string[]>("deep-link-received", async (event) => {
-          for (const deepLinkUrl of event.payload) {
-            const completed = await tryCompleteFromDeepLink(deepLinkUrl);
-            if (!completed) continue;
-            unlisten();
-            cleanupRef.current = null;
-            return;
+          const expectedFlowId = oauthFlowIdRef.current;
+          if (!expectedFlowId) return false;
+
+          const code = parsed.searchParams.get("code");
+          if (!code) return false;
+
+          const exchangeRes = await fetch(`${backendUrl}/api/auth/google/exchange`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code, code_verifier: codeVerifierRef.current }),
+          });
+          if (exchangeRes.ok) {
+            const session = await exchangeRes.json();
+            localStorage.setItem("imax_auth_session", JSON.stringify(session));
+            oauthFlowIdRef.current = "";
+            setGoogleLoading(false);
+            window.location.replace("/dashboard");
+            return true;
           }
-        });
-        cleanupRef.current = unlisten;
 
-        // If app was launched from a deep link before listener registration,
-        // consume pending startup URLs from Rust state.
-        const { invoke } = await import("@tauri-apps/api/core");
-        const pendingUrls = await invoke<string[]>("consume_pending_deep_links").catch(() => []);
-        for (const pendingUrl of pendingUrls) {
-          const completed = await tryCompleteFromDeepLink(pendingUrl);
+          const errData = await exchangeRes.json().catch(() => ({}));
+          setLocalError(errData.detail || "Authentication failed. Please try again.");
+          oauthFlowIdRef.current = "";
+          setGoogleLoading(false);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      // Listen before opening browser to avoid a race with fast redirects.
+      const { listen } = await import("@tauri-apps/api/event");
+      const unlisten = await listen<string[]>("deep-link-received", async (event) => {
+        for (const deepLinkUrl of event.payload) {
+          const completed = await tryCompleteFromDeepLink(deepLinkUrl);
           if (!completed) continue;
           unlisten();
           cleanupRef.current = null;
           return;
         }
+      });
+      cleanupRef.current = unlisten;
 
-        // Open OAuth URL in the system's default browser
-        const { openUrl } = await import("@tauri-apps/plugin-opener");
-        await openUrl(url);
-
-        // Timeout after 5 minutes
-        setTimeout(() => {
-          if (cleanupRef.current) {
-            unlisten();
-            cleanupRef.current = null;
-            oauthFlowIdRef.current = "";
-            setGoogleLoading(false);
-            setLocalError("Google sign-in timed out. Please try again.");
-          }
-        }, 5 * 60 * 1000);
-      } else {
-        // ── Browser: use Supabase JS with in-page redirect ──
-        if (!supabase) {
-          setLocalError("Browser Google OAuth is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.");
-          setGoogleLoading(false);
-          return;
-        }
-        const { error: oauthErr } = await supabase.auth.signInWithOAuth({
-          provider: "google",
-          options: {
-            redirectTo: browserOAuthRedirectTo,
-            skipBrowserRedirect: false,
-          },
-        });
-        if (oauthErr) {
-          setLocalError(oauthErr.message);
-          setGoogleLoading(false);
-        }
-        // Page will redirect to Google
+      // If app was launched from a deep link before listener registration,
+      // consume pending startup URLs from Rust state.
+      const { invoke } = await import("@tauri-apps/api/core");
+      const pendingUrls = await invoke<string[]>("consume_pending_deep_links").catch(() => []);
+      for (const pendingUrl of pendingUrls) {
+        const completed = await tryCompleteFromDeepLink(pendingUrl);
+        if (!completed) continue;
+        unlisten();
+        cleanupRef.current = null;
+        return;
       }
+
+      // Open OAuth URL in the system's default browser
+      const { openUrl } = await import("@tauri-apps/plugin-opener");
+      await openUrl(url);
+
+      // Timeout after 5 minutes
+      setTimeout(() => {
+        if (cleanupRef.current) {
+          unlisten();
+          cleanupRef.current = null;
+          oauthFlowIdRef.current = "";
+          setGoogleLoading(false);
+          setLocalError("Google sign-in timed out. Please try again.");
+        }
+      }, 5 * 60 * 1000);
     } catch (err) {
       setGoogleLoading(false);
       const message = err instanceof Error ? err.message : String(err || "Unknown error");
