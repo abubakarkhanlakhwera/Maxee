@@ -134,6 +134,14 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
         tracer = get_tracing_service()
         conversation_id = req.conversation_id
         is_new_conversation = not conversation_id
+        trace_input_preview = {
+            "messages": [
+                {"role": m.role, "content": (m.content or "")[:200]}
+                for m in req.messages[-3:]
+            ],
+            "model": req.model,
+            "provider": req.provider_key,
+        }
 
         if not conversation_id:
             conversation_id = str(uuid.uuid4())
@@ -232,14 +240,6 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
 
         async def _start_tracing():
             nonlocal trace_ctx, llm_span_id
-            trace_input = {
-                "messages": [
-                    {"role": m.role, "content": m.content[:200]}
-                    for m in req.messages[-3:]
-                ],
-                "model": req.model,
-                "provider": req.provider_key,
-            }
             try:
                 trace_ctx = await tracer.start_trace(
                     name="chat_completion",
@@ -249,7 +249,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                     session_id=req.session_id,
                     provider_key=req.provider_key,
                     model=req.model,
-                    input_data=trace_input,
+                    input_data=trace_input_preview,
                     tags=["chat", req.provider_key or "unknown"],
                     metadata={
                         "message_count": len(req.messages),
@@ -348,11 +348,13 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                             "error_message": chunk["error"],
                             "user_id": user["user_id"],
                             "metadata": {
-                                "trace_id": trace_ctx.trace_id,
                                 "session_id": req.session_id,
                                 "trace_name": "chat_completion",
                                 "run_type": "chain",
-                            } if trace_ctx else {"session_id": req.session_id},
+                                "input": trace_input_preview,
+                                "output": {"error": chunk["error"]},
+                                **({"trace_id": trace_ctx.trace_id} if trace_ctx else {}),
+                            },
                         }
                     try:
                         await db.create_cost_log(cost_data)
@@ -415,6 +417,11 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                     logger.debug("Supabase save_assistant_msg failed: %s", e)
 
         async def _log_cost():
+            trace_output_preview = {
+                "content": full_content[:4000],
+                "content_length": len(full_content),
+                "finish_reason": metadata.get("finish_reason"),
+            }
             cost_data = {
                 "id": cost_log_id,
                 "request_type": "ai_completion",
@@ -430,11 +437,13 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                 "success": True,
                 "user_id": user["user_id"],
                 "metadata": {
-                    "trace_id": trace_ctx.trace_id,
                     "session_id": req.session_id,
                     "trace_name": "chat_completion",
                     "run_type": "chain",
-                } if trace_ctx else {"session_id": req.session_id},
+                    "input": trace_input_preview,
+                    "output": trace_output_preview,
+                    **({"trace_id": trace_ctx.trace_id} if trace_ctx else {}),
+                },
             }
             try:
                 await db.create_cost_log(cost_data)
