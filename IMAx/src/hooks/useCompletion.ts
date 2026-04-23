@@ -5,6 +5,7 @@ import { generateId } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS, ALL_ALLOWED_MIMES, getFileSizeLimit, formatFileSize, MAX_FILES, MAX_CONTEXT_MESSAGES, ATTACHMENT_RECENCY_LIMIT } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
+import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
 import { useApiKeys } from "./useApiKeys";
 import { useModes } from "./useModes";
 
@@ -292,6 +293,7 @@ export const useCompletion = (sessionId?: string | null) => {
             setReasoningContent(""); // Clear reasoning display after completion
             setSearchQuery(""); // Clear web search indicator
             setIsLoading(false);
+            publishSyncHeartbeat("chat-complete");
           },
           abortController.signal,
           // onReasoning

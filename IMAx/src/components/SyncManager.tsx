@@ -7,7 +7,8 @@
  */
 
 import { useEffect, useRef } from "react";
-import { api, startSync, stopSync } from "@/lib/api";
+import { api, getSyncStatus, startSync, stopSync } from "@/lib/api";
+import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
 
 const MAX_RETRIES = 3;
 const BASE_DELAY_MS = 3000;
@@ -15,9 +16,32 @@ const BASE_DELAY_MS = 3000;
 export const SyncManager = () => {
   const retryCount = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastSyncAtRef = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+
+    const pollStatus = async () => {
+      if (cancelled || !api.hasAuthSession()) return;
+      try {
+        const status = await getSyncStatus();
+        const nextSyncAt = status.lastSyncAt || null;
+        if (nextSyncAt && nextSyncAt !== lastSyncAtRef.current) {
+          lastSyncAtRef.current = nextSyncAt;
+          publishSyncHeartbeat("sync-complete");
+        }
+      } catch {
+        // Ignore transient status fetch failures.
+      }
+    };
+
+    const startPolling = () => {
+      if (pollTimerRef.current) return;
+      pollTimerRef.current = setInterval(() => {
+        void pollStatus();
+      }, 12000);
+    };
 
     const start = async () => {
       if (cancelled) return;
@@ -25,6 +49,9 @@ export const SyncManager = () => {
       if (!api.hasAuthSession()) return;
       try {
         await startSync();
+        publishSyncHeartbeat("sync-started");
+        await pollStatus();
+        startPolling();
         retryCount.current = 0; // Reset on success
         console.log("[SyncManager] Sync started successfully");
       } catch (err) {
@@ -65,6 +92,9 @@ export const SyncManager = () => {
       window.removeEventListener("online", handleOnline);
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
+      }
+      if (pollTimerRef.current) {
+        clearInterval(pollTimerRef.current);
       }
       // Stop sync on unmount (user logged out or auth lost)
       stopSync().catch(() => {});

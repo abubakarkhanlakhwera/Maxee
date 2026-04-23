@@ -55,11 +55,12 @@ async def create_mode(body: ModeCreate, user: dict = Depends(get_current_user)):
         ctx = await tracer.start_trace(
             name="mode_create",
             run_type="chain",
+            user_id=user_id,
             input_data={"mode_name": data.get("name"), "is_built_in": False},
             tags=["modes", "create"],
             metadata={"mode_id": mode.get("id"), "latency_ms": elapsed_ms},
         )
-        await tracer.end_trace(ctx, output_data={"mode_id": mode.get("id"), "latency_ms": elapsed_ms})
+        await tracer.end_trace(ctx, output={"mode_id": mode.get("id"), "latency_ms": elapsed_ms})
     except Exception:
         logger.debug("Tracing failed for mode_create", exc_info=True)
 
@@ -89,11 +90,12 @@ async def update_mode(mode_id: str, body: ModeUpdate, user: dict = Depends(get_c
         ctx = await tracer.start_trace(
             name="mode_update",
             run_type="chain",
+            user_id=user_id,
             input_data={"mode_id": mode_id, "fields_updated": fields_updated},
             tags=["modes", "update"],
             metadata={"mode_id": mode_id, "latency_ms": elapsed_ms},
         )
-        await tracer.end_trace(ctx, output_data={"mode_id": mode_id, "fields_updated": fields_updated, "latency_ms": elapsed_ms})
+        await tracer.end_trace(ctx, output={"mode_id": mode_id, "fields_updated": fields_updated, "latency_ms": elapsed_ms})
     except Exception:
         logger.debug("Tracing failed for mode_update", exc_info=True)
 
@@ -122,11 +124,12 @@ async def delete_mode(mode_id: str, user: dict = Depends(get_current_user)):
         ctx = await tracer.start_trace(
             name="mode_delete",
             run_type="chain",
+            user_id=user_id,
             input_data={"mode_id": mode_id, "mode_name": existing.get("name")},
             tags=["modes", "delete"],
             metadata={"mode_id": mode_id, "was_built_in": existing.get("is_built_in", False), "latency_ms": elapsed_ms},
         )
-        await tracer.end_trace(ctx, output_data={"mode_id": mode_id, "deleted": True, "latency_ms": elapsed_ms})
+        await tracer.end_trace(ctx, output={"mode_id": mode_id, "deleted": True, "latency_ms": elapsed_ms})
     except Exception:
         logger.debug("Tracing failed for mode_delete", exc_info=True)
 

@@ -105,6 +105,7 @@ async def text_to_speech(req: TTSRequest, user: dict = Depends(get_current_user)
         trace_ctx = await tracer.start_trace(
             name="tts_synthesis",
             run_type="chain",
+            user_id=user.get("user_id", ""),
             provider_key=req.provider,
             model=model,
             session_id=req.session_id,

@@ -184,6 +184,7 @@ async def chat_completion(req: ChatCompletionRequest, user: dict = Depends(get_c
                 "title": "Untitled",
                 "provider_key": req.provider_key,
                 "model": req.model,
+                "mode": req.mode_id or "general",
                 "user_id": user["user_id"],
             }
             try:

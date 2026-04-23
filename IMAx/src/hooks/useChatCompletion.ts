@@ -5,11 +5,14 @@ import { generateId } from "@/lib";
 import { MARKDOWN_FORMATTING_INSTRUCTIONS, MAX_CONTEXT_MESSAGES, ATTACHMENT_RECENCY_LIMIT } from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
+import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
 import { useApiKeys } from "./useApiKeys";
+import { useModes } from "./useModes";
 
 export const useChatCompletion = (conversationId: string) => {
   const { systemPrompt, selectedAIProvider } = useApp();
   const { getApiKey } = useApiKeys();
+  const { activeMode } = useModes();
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -157,6 +160,7 @@ export const useChatCompletion = (conversationId: string) => {
             system_prompt: enhancedSystemPrompt,
             api_key: apiKey || undefined,
             conversation_id: conversationId,
+            mode_id: activeMode?.id || undefined,
             stream: true,
             response_length: responseSettings.responseLength,
             language: responseSettings.language,
@@ -190,6 +194,7 @@ export const useChatCompletion = (conversationId: string) => {
             setReasoningContent("");
             setSearchQuery("");
             setIsLoading(false);
+            publishSyncHeartbeat("chat-complete");
           },
           abortController.signal,
           // onReasoning
@@ -219,7 +224,7 @@ export const useChatCompletion = (conversationId: string) => {
         setIsLoading(false);
       }
     },
-    [input, attachedFiles, messages, conversationId, systemPrompt, selectedAIProvider]
+    [input, attachedFiles, messages, conversationId, systemPrompt, selectedAIProvider, activeMode]
   );
 
   const addFiles = useCallback(

@@ -82,11 +82,15 @@ class Settings(BaseSettings):
     @field_validator("sqlite_path", mode="before")
     @classmethod
     def _serverless_sqlite_path(cls, value):
-        """Use writable /tmp path on Vercel serverless when path is default/local."""
+        """Normalize SQLite path to a deterministic absolute location."""
         raw = (str(value).strip() if value is not None else "") or "imax.db"
         if os.getenv("VERCEL") and raw in {"imax.db", "./imax.db"}:
             return "/tmp/imax.db"
-        return raw
+        if os.path.isabs(raw):
+            return raw
+
+        # Resolve all relative SQLite paths from project root (IMAx/), not process CWD.
+        return str((_BACKEND_DIR.parent / raw).resolve())
 
 
 settings = Settings()

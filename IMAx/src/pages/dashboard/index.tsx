@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchUsageSummary, fetchDailyCosts, fetchModelUsage } from "@/lib/api";
 import { SessionHistory, CostOverview } from "./components";
 import { BrandLogo, Button, OverlayPanel } from "@/components";
 import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useSession } from "@/contexts/session.context";
+import { SYNC_HEARTBEAT_EVENT, SYNC_HEARTBEAT_KEY } from "@/lib/storage/sync-heartbeat";
 import { PlayIcon, Loader2, PauseIcon } from "lucide-react";
 
 interface PeriodSummary {
@@ -45,6 +46,7 @@ const Dashboard = () => {
   const [overlayStarting, setOverlayStarting] = useState(false);
   const [showOverlay, setShowOverlay] = useState(false);
   const [overlayError, setOverlayError] = useState<string | null>(null);
+  const lastRefreshAtRef = useRef(0);
 
   const { status, startSession, endSession, pauseSession, resumeSession, renameSession, elapsed, sessions, currentSession } = useSession();
 
@@ -69,6 +71,33 @@ const Dashboard = () => {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  const refreshDashboardData = useCallback(() => {
+    const now = Date.now();
+    if (now - lastRefreshAtRef.current < 1500) return;
+    lastRefreshAtRef.current = now;
+    void fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SYNC_HEARTBEAT_KEY && event.newValue !== event.oldValue) {
+        refreshDashboardData();
+      }
+    };
+
+    const onHeartbeat = () => {
+      refreshDashboardData();
+    };
+
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(SYNC_HEARTBEAT_EVENT, onHeartbeat as EventListener);
+
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SYNC_HEARTBEAT_EVENT, onHeartbeat as EventListener);
+    };
+  }, [refreshDashboardData]);
 
   const handleSessionToggle = async () => {
     if (status === "in-progress") {
@@ -211,7 +240,7 @@ const Dashboard = () => {
             disabled={overlayStarting}
             variant={status === "in-progress" ? "destructive" : "outline"}
             className={cn(
-              "cursor-pointer gap-2 min-w-[180px] justify-center",
+              "cursor-pointer gap-2 min-w-45 justify-center",
               status === "paused" &&
                 "bg-amber-600 text-white hover:bg-amber-700 border-amber-600",
               status === "idle" &&

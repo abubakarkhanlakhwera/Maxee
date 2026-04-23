@@ -1,4 +1,4 @@
-"""Provider configuration and API key management router — SQLite-first."""
+"""Provider configuration and API key management router — Supabase-first reads with SQLite fallback."""
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,10 +15,16 @@ from services.encryption import encrypt_api_key, decrypt_api_key
 from services.cost_tracker import get_supported_providers
 from services.auth_middleware import get_current_user
 from services.ai_service import normalize_provider
+from services.supabase_read_service import select_rows, SupabaseReadError
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/providers", tags=["providers"])
+
+
+def _supabase_reads_enabled() -> bool:
+    return bool(settings.supabase_url and settings.supabase_anon_key)
 
 
 @router.get("/supported")
@@ -30,8 +36,24 @@ async def list_supported_providers():
 @router.get("/configs")
 async def list_provider_configs(user: dict = Depends(get_current_user)):
     """List user's provider configurations."""
-    db = get_db()
-    configs = await db.list_provider_configs(user_id=user["user_id"])
+    if _supabase_reads_enabled():
+        try:
+            configs = await select_rows(
+                "provider_configs",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "user_id": f"eq.{user['user_id']}",
+                    "order": "updated_at.desc",
+                },
+            )
+        except SupabaseReadError as e:
+            logger.warning("Supabase list_provider_configs failed, falling back to SQLite: %s", e)
+            db = get_db()
+            configs = await db.list_provider_configs(user_id=user["user_id"])
+    else:
+        db = get_db()
+        configs = await db.list_provider_configs(user_id=user["user_id"])
 
     # Don't expose encrypted keys, just indicate if one is set
     sanitized = []
@@ -98,8 +120,24 @@ async def delete_provider_config(config_id: str, user: dict = Depends(get_curren
 @router.get("/keys")
 async def list_api_keys(user: dict = Depends(get_current_user)):
     """List API keys in the key pool (masked)."""
-    db = get_db()
-    raw_keys = await db.list_api_keys(user_id=user["user_id"])
+    if _supabase_reads_enabled():
+        try:
+            raw_keys = await select_rows(
+                "api_key_pool",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "user_id": f"eq.{user['user_id']}",
+                    "order": "created_at.desc",
+                },
+            )
+        except SupabaseReadError as e:
+            logger.warning("Supabase list_api_keys failed, falling back to SQLite: %s", e)
+            db = get_db()
+            raw_keys = await db.list_api_keys(user_id=user["user_id"])
+    else:
+        db = get_db()
+        raw_keys = await db.list_api_keys(user_id=user["user_id"])
 
     keys = []
     for key in raw_keys:

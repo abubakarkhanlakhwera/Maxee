@@ -467,16 +467,17 @@ class DatabaseService:
         conv_id = data.get("id", _uuid())
         await self.db.execute(
             """INSERT INTO conversations
-               (id, user_id, title, provider_key, model, system_prompt_id,
+               (id, user_id, title, provider_key, model, mode, system_prompt_id,
                 message_count, total_input_tokens, total_output_tokens, total_cost_usd,
                 pinned, archived, deleted_at, sync_status, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 conv_id,
                 data.get("user_id", ""),
                 data.get("title", "Untitled"),
                 data.get("provider_key"),
                 data.get("model"),
+                data.get("mode", "general"),
                 data.get("system_prompt_id"),
                 data.get("message_count", 0),
                 data.get("total_input_tokens", 0),
@@ -783,7 +784,7 @@ class DatabaseService:
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
-            await self._maybe_enqueue("system_prompts", sp_id, "DELETE")
+            await self.enqueue_sync("system_prompts", sp_id, "DELETE", user_id=user_id or "")
         return deleted
 
     async def increment_system_prompt_usage(self, sp_id: str):
@@ -922,7 +923,7 @@ class DatabaseService:
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
-            await self._maybe_enqueue("provider_configs", pc_id, "DELETE")
+            await self.enqueue_sync("provider_configs", pc_id, "DELETE", user_id=user_id or "")
         return deleted
 
     # ══════════════════════════════════════════════════════════════════════
@@ -1112,7 +1113,7 @@ class DatabaseService:
         await self.db.commit()
         deleted = cursor.rowcount > 0
         if deleted:
-            await self._maybe_enqueue("api_key_pool", key_id, "DELETE")
+            await self.enqueue_sync("api_key_pool", key_id, "DELETE", user_id=user_id or "")
         return deleted
 
     # ══════════════════════════════════════════════════════════════════════
@@ -1977,7 +1978,7 @@ class DatabaseService:
             ),
         )
         await self.db.commit()
-        await self.enqueue_sync("modes", mode_id, "INSERT")
+        await self._maybe_enqueue("modes", mode_id, "INSERT")
         return await self.get_mode(mode_id, user_id)
 
     async def get_mode(self, mode_id: str, user_id: str) -> Optional[dict]:
@@ -2025,7 +2026,7 @@ class DatabaseService:
         )
 
         await self.db.commit()
-        await self.enqueue_sync("modes", mode_id, "UPDATE")
+        await self._maybe_enqueue("modes", mode_id, "UPDATE")
         return await self.get_mode(mode_id, user_id)
 
     async def delete_mode(self, user_id: str, mode_id: str) -> bool:
@@ -2039,7 +2040,7 @@ class DatabaseService:
             (mode_id, user_id),
         )
         await self.db.commit()
-        await self.enqueue_sync("modes", mode_id, "DELETE")
+        await self.enqueue_sync("modes", mode_id, "DELETE", user_id=user_id)
         return True
 
     async def seed_built_in_modes(self, user_id: str):

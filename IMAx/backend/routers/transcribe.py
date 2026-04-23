@@ -127,6 +127,7 @@ async def transcribe_audio(req: TranscribeRequest, user: dict = Depends(get_curr
         trace_ctx = await tracer.start_trace(
             name="stt_transcription",
             run_type="chain",
+            user_id=user.get("user_id", ""),
             provider_key=req.provider,
             model=model,
             session_id=req.session_id,

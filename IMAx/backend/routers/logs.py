@@ -1,8 +1,8 @@
-"""Cost and usage logging router — SQLite-first comprehensive analytics."""
+"""Cost and usage logging router — Supabase-first with SQLite fallback."""
 
 import logging
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, HTTPException
 from typing import Optional
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
@@ -87,27 +87,26 @@ async def get_cost_logs(
                 params["created_at"] = f"gte.{from_date}"
             if success is not None:
                 params["success"] = f"eq.{str(success).lower()}"
+
             logs = await select_rows("cost_logs", access_token=user["access_token"], params=params)
             if to_date:
-                logs = [l for l in logs if str(l.get("created_at", "")) <= to_date]
+                logs = [row for row in logs if str(row.get("created_at", "")) <= to_date]
+
             return {"logs": logs, "count": len(logs)}
         except SupabaseReadError as e:
             logger.warning("Supabase get_cost_logs failed, falling back to SQLite: %s", e)
 
     db = get_db()
-    logs = await db.list_cost_logs(
+    logs = await db.get_cost_logs(
         user_id=user["user_id"],
         provider_key=provider,
         model=model,
+        success=success,
         from_date=from_date,
         to_date=to_date,
         limit=limit,
         offset=offset,
     )
-    # Apply success filter in-memory (not in DB query)
-    if success is not None:
-        target = 1 if success else 0
-        logs = [l for l in logs if l.get("success") == target]
     return {"logs": logs, "count": len(logs)}
 
 
@@ -127,45 +126,41 @@ async def get_usage_summary(user: dict = Depends(get_current_user)):
                     "order": "created_at.asc",
                 },
             )
+
             now = datetime.now(timezone.utc)
             today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
             week_start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
             month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-            def in_period(r: dict, start: datetime) -> bool:
+            def in_period(row: dict, start: datetime) -> bool:
                 try:
-                    ts = datetime.fromisoformat(str(r.get("created_at", "")).replace("Z", "+00:00"))
+                    ts = datetime.fromisoformat(str(row.get("created_at", "")).replace("Z", "+00:00"))
                     return ts >= start
                 except ValueError:
                     return False
 
-            summary = {
-                "today": _summary_from_logs([r for r in rows if in_period(r, today_start)]),
-                "this_week": _summary_from_logs([r for r in rows if in_period(r, week_start)]),
-                "this_month": _summary_from_logs([r for r in rows if in_period(r, month_start)]),
+            return {
+                "today": _summary_from_logs([row for row in rows if in_period(row, today_start)]),
+                "this_week": _summary_from_logs([row for row in rows if in_period(row, week_start)]),
+                "this_month": _summary_from_logs([row for row in rows if in_period(row, month_start)]),
                 "all_time": _summary_from_logs(rows),
             }
-            return summary
         except SupabaseReadError as e:
             logger.warning("Supabase get_usage_summary failed, falling back to SQLite: %s", e)
 
     db = get_db()
     now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    week_start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    all_time_start = datetime(2000, 1, 1, tzinfo=timezone.utc)
 
-    periods = {
-        "today": now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat(),
-        "this_week": (now - timedelta(days=now.weekday())).replace(
-            hour=0, minute=0, second=0, microsecond=0
-        ).isoformat(),
-        "this_month": now.replace(day=1, hour=0, minute=0, second=0, microsecond=0).isoformat(),
-        "all_time": "2020-01-01T00:00:00+00:00",
+    return {
+        "today": await db.get_cost_summary(today_start.isoformat(), user_id=user["user_id"]),
+        "this_week": await db.get_cost_summary(week_start.isoformat(), user_id=user["user_id"]),
+        "this_month": await db.get_cost_summary(month_start.isoformat(), user_id=user["user_id"]),
+        "all_time": await db.get_cost_summary(all_time_start.isoformat(), user_id=user["user_id"]),
     }
-
-    summary = {}
-    for period_name, start_date in periods.items():
-        summary[period_name] = await db.get_cost_summary(start_date, user_id=user["user_id"])
-
-    return summary
 
 
 @router.get("/daily")
@@ -186,30 +181,35 @@ async def get_daily_costs(days: int = Query(30, le=365), user: dict = Depends(ge
                     "order": "created_at.asc",
                 },
             )
+
             grouped: dict[str, dict] = {}
             for row in rows:
                 date_key = str(row.get("created_at", ""))[:10]
                 if not date_key:
                     continue
-                bucket = grouped.setdefault(date_key, {
-                    "date": date_key,
-                    "cost_usd": 0.0,
-                    "requests": 0,
-                    "input_tokens": 0,
-                    "output_tokens": 0,
-                })
+                bucket = grouped.setdefault(
+                    date_key,
+                    {
+                        "date": date_key,
+                        "cost_usd": 0.0,
+                        "requests": 0,
+                        "input_tokens": 0,
+                        "output_tokens": 0,
+                    },
+                )
                 bucket["cost_usd"] += _coerce_float(row.get("cost_usd"))
                 bucket["requests"] += 1
                 bucket["input_tokens"] += _coerce_int(row.get("input_tokens"))
                 bucket["output_tokens"] += _coerce_int(row.get("output_tokens"))
-            daily = [grouped[k] for k in sorted(grouped.keys())]
+
+            daily = [grouped[key] for key in sorted(grouped.keys())]
             return {"daily": daily}
         except SupabaseReadError as e:
             logger.warning("Supabase get_daily_costs failed, falling back to SQLite: %s", e)
 
     db = get_db()
-    start_date = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
-    daily = await db.get_daily_cost_breakdown(start_date, user_id=user["user_id"])
+    start_dt = datetime.now(timezone.utc) - timedelta(days=days)
+    daily = await db.get_daily_cost_breakdown(start_dt.isoformat(), user_id=user["user_id"])
     return {"daily": daily}
 
 
@@ -228,24 +228,29 @@ async def get_model_usage(user: dict = Depends(get_current_user)):
                     "limit": "100000",
                 },
             )
+
             grouped: dict[tuple[str, str], dict] = {}
             for row in rows:
                 provider = str(row.get("provider_key") or "unknown")
                 model = str(row.get("model") or "unknown")
                 key = (provider, model)
-                item = grouped.setdefault(key, {
-                    "provider": provider,
-                    "model": model,
-                    "requests": 0,
-                    "total_cost_usd": 0.0,
-                    "total_input_tokens": 0,
-                    "total_output_tokens": 0,
-                })
+                item = grouped.setdefault(
+                    key,
+                    {
+                        "provider": provider,
+                        "model": model,
+                        "requests": 0,
+                        "total_cost_usd": 0.0,
+                        "total_input_tokens": 0,
+                        "total_output_tokens": 0,
+                    },
+                )
                 item["requests"] += 1
                 item["total_cost_usd"] += _coerce_float(row.get("cost_usd"))
                 item["total_input_tokens"] += _coerce_int(row.get("input_tokens"))
                 item["total_output_tokens"] += _coerce_int(row.get("output_tokens"))
-            models = sorted(grouped.values(), key=lambda x: x["total_cost_usd"], reverse=True)
+
+            models = sorted(grouped.values(), key=lambda item: item["total_cost_usd"], reverse=True)
             return {"models": models}
         except SupabaseReadError as e:
             logger.warning("Supabase get_model_usage failed, falling back to SQLite: %s", e)

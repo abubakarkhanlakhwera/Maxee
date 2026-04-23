@@ -18,11 +18,6 @@ export const useModes = () => {
   const loadedRef = useRef(false);
 
   const loadModes = useCallback(async () => {
-    // Skip API call if not authenticated — avoids 401 spam from overlay window
-    if (!api.hasAuthSession()) {
-      setIsLoading(false);
-      return;
-    }
     try {
       setIsLoading(true);
       const data = await api.get<Mode[]>("/api/modes");
@@ -43,10 +38,29 @@ export const useModes = () => {
   }, [activeModeId]);
 
   useEffect(() => {
-    if (!loadedRef.current) {
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const attemptLoad = async () => {
+      if (cancelled || loadedRef.current) return;
+      if (!api.hasAuthSession()) {
+        setIsLoading(false);
+        retryTimer = setTimeout(() => {
+          void attemptLoad();
+        }, 300);
+        return;
+      }
+
       loadedRef.current = true;
-      loadModes();
-    }
+      await loadModes();
+    };
+
+    void attemptLoad();
+
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
   }, [loadModes]);
 
   const activeMode =

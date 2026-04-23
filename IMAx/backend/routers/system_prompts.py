@@ -1,4 +1,4 @@
-"""System prompts router — SQLite-first."""
+"""System prompts router — Supabase-first with SQLite fallback."""
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,15 +9,36 @@ from models.provider import (
 )
 from services.database_service import get_db
 from services.auth_middleware import get_current_user
+from services.supabase_read_service import select_rows, SupabaseReadError
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/system-prompts", tags=["system-prompts"])
 
 
+def _supabase_reads_enabled() -> bool:
+    return bool(settings.supabase_url and settings.supabase_anon_key)
+
+
 @router.get("")
 async def list_system_prompts(user: dict = Depends(get_current_user)):
     """List all system prompts."""
+    if _supabase_reads_enabled():
+        try:
+            prompts = await select_rows(
+                "system_prompts",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "user_id": f"eq.{user['user_id']}",
+                    "order": "updated_at.desc",
+                },
+            )
+            return {"prompts": prompts}
+        except SupabaseReadError as e:
+            logger.warning("Supabase list_system_prompts failed, falling back to SQLite: %s", e)
+
     db = get_db()
     prompts = await db.list_system_prompts(user_id=user["user_id"])
     return {"prompts": prompts}
@@ -36,6 +57,26 @@ async def create_system_prompt(body: SystemPromptCreate, user: dict = Depends(ge
 @router.get("/{prompt_id}")
 async def get_system_prompt(prompt_id: str, user: dict = Depends(get_current_user)):
     """Get a specific system prompt."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await select_rows(
+                "system_prompts",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "id": f"eq.{prompt_id}",
+                    "user_id": f"eq.{user['user_id']}",
+                    "limit": "1",
+                },
+            )
+            if not rows:
+                raise HTTPException(404, "System prompt not found")
+            return rows[0]
+        except HTTPException:
+            raise
+        except SupabaseReadError as e:
+            logger.warning("Supabase get_system_prompt failed, falling back to SQLite: %s", e)
+
     db = get_db()
     prompt = await db.get_system_prompt(prompt_id, user_id=user["user_id"])
     if not prompt:

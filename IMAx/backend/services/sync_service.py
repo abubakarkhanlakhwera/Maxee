@@ -359,8 +359,18 @@ class SyncService:
         else:
             remote_row["sync_status"] = "synced"
 
-        # Serialize JSON columns
-        for col in ("attached_files", "variables", "metadata", "quick_actions"):
+        # Serialize JSON/JSONB columns for SQLite text storage.
+        for col in (
+            "attached_files",
+            "variables",
+            "metadata",
+            "quick_actions",
+            "input",
+            "output",
+            "tags",
+            "events",
+            "extra_settings",
+        ):
             if col in remote_row and isinstance(remote_row[col], (dict, list)):
                 remote_row[col] = json.dumps(remote_row[col])
 

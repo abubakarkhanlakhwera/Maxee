@@ -1,4 +1,4 @@
-"""Conversation history router — SQLite-first with soft-delete."""
+"""Conversation history router — Supabase-first with SQLite fallback."""
 
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -49,6 +49,7 @@ async def list_conversations(
                 params["archived"] = f"eq.{str(archived).lower()}"
             if search:
                 params["title"] = f"ilike.*{search}*"
+
             conversations = await select_rows(
                 "conversations",
                 access_token=user["access_token"],
@@ -103,6 +104,7 @@ async def get_conversation(conversation_id: str, user: dict = Depends(get_curren
             )
             if not conv_rows:
                 raise HTTPException(404, "Conversation not found")
+
             messages = await select_rows(
                 "messages",
                 access_token=user["access_token"],
@@ -121,11 +123,11 @@ async def get_conversation(conversation_id: str, user: dict = Depends(get_curren
             logger.warning("Supabase get_conversation failed, falling back to SQLite: %s", e)
 
     db = get_db()
-    conv = await db.get_conversation(conversation_id, user_id=user["user_id"])
-    if not conv:
+    conversation = await db.get_conversation(conversation_id, user_id=user["user_id"])
+    if not conversation:
         raise HTTPException(404, "Conversation not found")
     messages = await db.list_messages(conversation_id, user_id=user["user_id"])
-    return {"conversation": conv, "messages": messages}
+    return {"conversation": conversation, "messages": messages}
 
 
 @router.patch("/{conversation_id}")
@@ -202,9 +204,7 @@ async def get_messages(
 
     db = get_db()
     messages = await db.list_messages(conversation_id, user_id=user["user_id"])
-    # Apply pagination in-memory since list_messages returns all
-    paginated = messages[offset : offset + limit]
-    return {"messages": paginated}
+    return {"messages": messages[offset : offset + limit]}
 
 
 @router.post("/{conversation_id}/export")
