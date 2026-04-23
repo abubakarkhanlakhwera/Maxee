@@ -372,16 +372,67 @@ def _extract_file_text(name: str, mime: str, b64_data: str) -> str:
 
 # ── Message conversion ──────────────────────────────────────────────────
 
+def _groq_model_supports_images(model: str) -> bool:
+    """Best-effort detection of Groq vision-capable models."""
+    m = (model or "").lower()
+    return "llama-4" in m or "vision" in m
+
+
+def _supports_image_content_parts(provider: str, model: str) -> bool:
+    """Return whether this provider/model can accept list-based image content blocks."""
+    if provider == "groq":
+        return _groq_model_supports_images(model)
+    return True
+
+
+def _build_user_text_from_files(
+    content: str,
+    files: list[dict],
+    include_image_notice: bool = False,
+) -> str:
+    """Flatten user text + attachments into a plain string payload."""
+    parts: list[str] = [content] if content else []
+    image_names: list[str] = []
+
+    for f in files:
+        ftype = (f.get("type") or "").lower()
+        fname = f.get("name", "file")
+        fdata = f.get("data") or f.get("base64", "")
+
+        if ftype.startswith("image/"):
+            if include_image_notice:
+                image_names.append(fname)
+            continue
+
+        text_content = _extract_file_text(fname, ftype, fdata)
+        if text_content:
+            parts.append(
+                f"\n\n--- Attached file: {fname} ---\n{text_content}\n--- End of {fname} ---"
+            )
+
+    if include_image_notice and image_names:
+        parts.append(
+            "\n\nAttached image file(s): "
+            + ", ".join(image_names)
+            + ". The current model does not support image inputs. "
+            + "Switch to a vision-capable model to analyze images."
+        )
+
+    return "".join(parts).strip()
+
+
 def _build_langchain_messages(
     messages: list[dict],
     system_prompt: str,
     image_detail: str = "auto",
+    provider: str = "openai",
+    model: str = "",
 ) -> list:
     """Convert raw message dicts to LangChain message objects."""
     lc_messages = [SystemMessage(content=system_prompt)]
 
     for msg in messages:
-        content = msg.get("content", "")
+        content = msg.get("content") or ""
         files = msg.get("attached_files", [])
         role = msg.get("role", "user")
 
@@ -390,33 +441,51 @@ def _build_langchain_messages(
 
         if role == "user":
             if files:
-                # Multi-modal: text + images, or text + document extracts
-                content_parts: list = [{"type": "text", "text": content}]
-                for f in files:
-                    ftype = f.get("type", "")
-                    fdata = f.get("data") or f.get("base64", "")
-                    fname = f.get("name", "file")
+                has_images = any(
+                    (f.get("type") or "").lower().startswith("image/") for f in files
+                )
+                supports_image_parts = _supports_image_content_parts(provider, model)
+                use_multimodal = has_images and supports_image_parts
 
-                    if ftype.startswith("image/"):
-                        data_url = f"data:{ftype};base64,{fdata}"
-                        content_parts.append({
-                            "type": "image_url",
-                            "image_url": {
-                                "url": data_url,
-                                "detail": image_detail,
-                            },
-                        })
-                    else:
-                        # Non-image file: decode and extract text content
-                        text_content = _extract_file_text(fname, ftype, fdata)
-                        if text_content:
-                            content_parts.append({
-                                "type": "text",
-                                "text": f"\n\n--- Attached file: {fname} ---\n{text_content}\n--- End of {fname} ---",
-                            })
-                lc_messages.append(HumanMessage(content=content_parts))
+                if use_multimodal:
+                    # Multi-modal: text + images, with non-image docs appended as text blocks.
+                    content_parts: list = [{"type": "text", "text": str(content)}]
+                    for f in files:
+                        ftype = (f.get("type") or "").lower()
+                        fdata = f.get("data") or f.get("base64", "")
+                        fname = f.get("name", "file")
+
+                        if ftype.startswith("image/"):
+                            data_url = f"data:{ftype};base64,{fdata}"
+                            content_parts.append(
+                                {
+                                    "type": "image_url",
+                                    "image_url": {
+                                        "url": data_url,
+                                        "detail": image_detail,
+                                    },
+                                }
+                            )
+                        else:
+                            text_content = _extract_file_text(fname, ftype, fdata)
+                            if text_content:
+                                content_parts.append(
+                                    {
+                                        "type": "text",
+                                        "text": f"\n\n--- Attached file: {fname} ---\n{text_content}\n--- End of {fname} ---",
+                                    }
+                                )
+                    lc_messages.append(HumanMessage(content=content_parts))
+                else:
+                    # Provider/model expects string-only content (e.g., Groq text models).
+                    flattened = _build_user_text_from_files(
+                        str(content),
+                        files,
+                        include_image_notice=has_images and not supports_image_parts,
+                    )
+                    lc_messages.append(HumanMessage(content=flattened or str(content)))
             else:
-                lc_messages.append(HumanMessage(content=content))
+                lc_messages.append(HumanMessage(content=str(content)))
 
         elif role == "assistant":
             lc_messages.append(AIMessage(content=content))
@@ -490,7 +559,13 @@ async def stream_completion(
 
     # Convert messages to LangChain format
     image_detail = "low" if rapid else "auto"
-    lc_messages = _build_langchain_messages(trimmed_messages, enhanced_prompt, image_detail)
+    lc_messages = _build_langchain_messages(
+        trimmed_messages,
+        enhanced_prompt,
+        image_detail,
+        provider=canonical,
+        model=model,
+    )
     start_time = time.time()
     full_content = ""
     actual_input_tokens = 0

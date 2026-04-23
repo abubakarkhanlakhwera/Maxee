@@ -257,6 +257,7 @@
 - [X] T081 Run `cargo build` in `IMAx/src-tauri/` — verify Rust compilation with all modules
 - [X] T082 Run `uvicorn backend.main:app` — verify Python backend starts without exceptions
 - [X] T083 Run quickstart.md validation — execute all steps, verify overlay appears on Windows with always_on_top
+- [X] T084 Hotfix image message normalization in `IMAx/backend/services/ai_service.py` — flatten attached image/file payloads to plain text for Groq text-only models while preserving multimodal blocks for vision-capable models, preventing `messages[n].content must be a string` errors
 
 ---
 
