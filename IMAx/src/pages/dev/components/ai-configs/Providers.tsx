@@ -4,7 +4,11 @@ import curl2Json, { ResultJSON } from "@bany/curl-to-json";
 import { ShieldCheck, Loader2, XCircle, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { verifyProvider } from "@/lib/api";
-import { getModelsForProvider, type ModelOption } from "@/config/model-options.constants";
+import {
+  getModelsForProvider,
+  getModelSpecTags,
+  type ModelOption,
+} from "@/config/model-options.constants";
 import { useApiKeys } from "@/hooks/useApiKeys";
 import { useNavigate } from "react-router-dom";
 
@@ -201,10 +205,17 @@ export const Providers = ({
                     <Selection
                       selected={currentValue}
                       options={models.map((m: ModelOption) => ({
-                        label:
-                          m.inputPrice === 0 && m.outputPrice === 0
-                            ? `${m.label} (local)`
-                            : `${m.label} — $${m.inputPrice} / $${m.outputPrice}`,
+                        label: (() => {
+                          const tags = getModelSpecTags(
+                            selectedAIProvider?.provider || "",
+                            m.id
+                          );
+                          const prefix = tags.length > 0 ? `(${tags.join(", ")}) ` : "";
+                          if (m.inputPrice === 0 && m.outputPrice === 0) {
+                            return `${prefix}${m.label} (local)`;
+                          }
+                          return `${prefix}${m.label} — $${m.inputPrice} / $${m.outputPrice}`;
+                        })(),
                         value: m.id,
                       }))}
                       placeholder={`Choose a ${providerLabel} model`}

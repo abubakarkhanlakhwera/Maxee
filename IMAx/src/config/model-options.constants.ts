@@ -14,6 +14,8 @@ export interface ModelOption {
   outputPrice: number;
 }
 
+export type ModelSpecTag = "fast" | "vision" | "reasoning" | "search";
+
 export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
   /* ───────────────────────── OpenAI ───────────────────────── */
   openai: [
@@ -149,6 +151,60 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
     { id: "phi4",         label: "phi4",               inputPrice: 0, outputPrice: 0 },
   ],
 };
+
+const FAST_TAG_PATTERN =
+  /(^|[-_/\.])(mini|nano|flash|haiku|instant|lite|small|r7b|8b|20b|fast)([-_/\.]|$)/;
+
+/**
+ * Infer model specification tags shown in the Dev Space model dropdown.
+ * Tags are display-only hints: (fast, vision, reasoning, search).
+ */
+export function getModelSpecTags(providerId: string, modelId: string): ModelSpecTag[] {
+  const provider = (providerId || "").toLowerCase();
+  const id = (modelId || "").toLowerCase();
+  const tags: ModelSpecTag[] = [];
+
+  const addTag = (tag: ModelSpecTag) => {
+    if (!tags.includes(tag)) tags.push(tag);
+  };
+
+  // Fast/low-latency oriented model families.
+  if (FAST_TAG_PATTERN.test(id)) {
+    addTag("fast");
+  }
+
+  // Vision-capable families commonly used in this app.
+  if (
+    id.includes("vision") ||
+    id.includes("gpt-4o") ||
+    id.includes("llama-4") ||
+    id.includes("gemini")
+  ) {
+    addTag("vision");
+  }
+
+  // Reasoning-capable families.
+  const openAiReasoning = ["o1", "o3", "o4", "gpt-5"].some((p) => id.startsWith(p));
+  if (
+    openAiReasoning ||
+    id.includes("reasoning") ||
+    id.includes("deepseek-r1") ||
+    id.includes("/r1") ||
+    id.includes("magistral")
+  ) {
+    addTag("reasoning");
+  }
+
+  // Web-search capable experiences.
+  if (provider === "perplexity" || id.includes("sonar") || id.includes("deep-research")) {
+    addTag("search");
+  }
+  if (provider === "openai" && !id.startsWith("o1")) {
+    addTag("search");
+  }
+
+  return tags;
+}
 
 /** Get model options for a given provider ID */
 export function getModelsForProvider(providerId: string): ModelOption[] {
