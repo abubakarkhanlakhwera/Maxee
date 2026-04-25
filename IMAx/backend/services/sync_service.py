@@ -261,8 +261,8 @@ class SyncService:
                 if user_id:
                     query = query.eq("user_id", user_id)
 
-                # Use updated_at for tables that have it, created_at for others
-                if table in ("cost_logs", "messages"):
+                # Use created_at for tables that don't have updated_at
+                if table in ("cost_logs", "messages", "traces", "spans", "feedback"):
                     query = query.gte("created_at", since)
                 else:
                     query = query.gte("updated_at", since)

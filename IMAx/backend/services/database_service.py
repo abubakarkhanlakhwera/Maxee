@@ -2055,7 +2055,7 @@ class DatabaseService:
 
         built_in_modes = [
             {
-                "id": "mode-interview",
+                    "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "interview")),
                 "name": "Interview",
                 "description": "Real-time interview coaching with STAR method guidance",
                 "quick_actions": [
@@ -2068,7 +2068,7 @@ class DatabaseService:
                 "sort_order": 0,
             },
             {
-                "id": "mode-sales",
+                 "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "sales")),
                 "name": "Sales",
                 "description": "Sales call assistance with objection handling and positioning",
                 "quick_actions": [
@@ -2081,7 +2081,7 @@ class DatabaseService:
                 "sort_order": 1,
             },
             {
-                "id": "mode-student",
+                 "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "student")),
                 "name": "Student",
                 "description": "Study companion for lectures, concepts, and active recall",
                 "quick_actions": [
@@ -2094,7 +2094,7 @@ class DatabaseService:
                 "sort_order": 2,
             },
             {
-                "id": "mode-general",
+                "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "general")),
                 "name": "General",
                 "description": "General-purpose AI assistant",
                 "quick_actions": [

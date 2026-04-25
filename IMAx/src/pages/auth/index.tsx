@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { Card, Button, Input, Label } from "@/components";
+import { BrandLogo } from "@/components/BrandLogo";
 import { useAuthContext } from "@/contexts";
 import { getBackendUrl } from "@/config/constants";
 import { forgotPassword } from "@/lib/api";
@@ -260,17 +261,68 @@ const AuthPage = () => {
   const displayError = localError || error;
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-background">
-      <div className="w-full max-w-md px-4">
-        {/* Logo / Header */}
-        <div className="mb-8 text-center">
-          <h1 className="text-4xl font-bold tracking-tight">maxee</h1>
-          <p className="mt-2 text-muted-foreground text-sm">
-            Free &amp; open-source AI assistant
+    <div className="flex h-screen w-screen bg-background">
+      {/* ── Brand Panel (left) ─────────────────────────────── */}
+      <div className="hidden lg:flex lg:w-[45%] relative overflow-hidden items-center justify-center"
+        style={{
+          background: "linear-gradient(135deg, #0d1320 0%, #0a1628 40%, #122035 100%)",
+        }}
+      >
+        {/* Ambient gradient orbs */}
+        <div className="absolute w-[500px] h-[500px] rounded-full bg-[#8fc6f2]/8 blur-[100px] -top-32 -left-32 pointer-events-none" />
+        <div className="absolute w-[400px] h-[400px] rounded-full bg-[#11d5bf]/6 blur-[80px] bottom-10 right-0 pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col items-center text-center max-w-sm px-8">
+          <div className="flex items-center gap-2 mb-6">
+            <div className="flex size-10 items-center justify-center rounded-xl bg-white/5 border border-white/10 p-1">
+              <BrandLogo className="size-full" />
+            </div>
+            <span className="text-2xl font-bold tracking-tight text-white">maxee</span>
+          </div>
+
+          <h2 className="text-xl font-semibold text-white/90 mb-3">
+            Meeting intelligence, delivered live.
+          </h2>
+          <p className="text-sm text-white/50 leading-relaxed mb-10">
+            Real-time strategic guidance during calls. Bring your own API key, track every dollar, and operate with complete context.
           </p>
+
+          {/* Feature badges */}
+          <div className="flex flex-col gap-3 w-full">
+            {[
+              { label: "45ms overlay response", color: "#8fc6f2" },
+              { label: "BYOK — Your keys, your control", color: "#11d5bf" },
+              { label: "Full cost transparency", color: "#f8d9a4" },
+            ].map((badge) => (
+              <div key={badge.label} className="flex items-center gap-3 rounded-xl bg-white/[0.04] border border-white/[0.06] px-4 py-3 text-left">
+                <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: badge.color }} />
+                <span className="text-sm text-white/70">{badge.label}</span>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <Card className="p-6">
+        {/* Bottom subtle line */}
+        <div className="absolute bottom-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-[#8fc6f2]/20 to-transparent" />
+      </div>
+
+      {/* ── Form Panel (right) ─────────────────────────────── */}
+      <div className="flex flex-1 items-center justify-center px-4">
+        <div className="w-full max-w-md">
+          {/* Mobile-only header */}
+          <div className="lg:hidden mb-8 text-center">
+            <div className="flex items-center justify-center gap-2 mb-3">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-white/5 border border-white/10 p-0.5">
+                <BrandLogo className="size-full" />
+              </div>
+              <span className="text-xl font-bold tracking-tight">maxee</span>
+            </div>
+            <p className="text-muted-foreground text-sm">
+              Meeting intelligence, delivered live.
+            </p>
+          </div>
+
+        <Card className="p-6 lg:p-8 shadow-lg">
           <h2 className="text-xl font-semibold mb-6 text-center">
             {mode === "login"
               ? "Welcome back"
@@ -506,6 +558,7 @@ const AuthPage = () => {
             ) : null}
           </p>
         </Card>
+        </div>
       </div>
     </div>
   );

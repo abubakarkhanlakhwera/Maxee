@@ -224,12 +224,18 @@ const Dashboard = () => {
       {/* Dashboard Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 pt-8 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-white border border-black/10 shadow-sm p-0.5">
+          <div className="flex size-8 items-center justify-center rounded-lg bg-[#8fc6f2]/10 border border-[#8fc6f2]/20 shadow-sm p-0.5">
             <BrandLogo className="size-full" />
           </div>
           <div>
-            <h1 className="text-lg font-semibold text-foreground">My maxee</h1>
-            <p className="text-xs text-muted-foreground">AI Interview Assistant</p>
+            <h1 className="text-lg font-semibold text-foreground">
+              {(() => {
+                const hour = new Date().getHours();
+                const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+                return greeting;
+              })()}
+            </h1>
+            <p className="text-xs text-muted-foreground">Meeting Intelligence — maxee</p>
           </div>
         </div>
 

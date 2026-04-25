@@ -1,104 +1,164 @@
-﻿import Image from "next/image";
+import Image from "next/image";
 import Link from "next/link";
-import { Bot, Cpu, Zap, Download } from "lucide-react";
+import {
+  Bot, Cpu, Zap, Download, Shield, Key, Activity,
+  ArrowRight, CheckCircle2, Lock, Eye, BarChart3,
+  Sparkles, Clock, Users,
+} from "lucide-react";
 import HeroScene from "@/components/three/HeroScene";
+import Navbar from "@/components/ui/Navbar";
+import HomeAnimations from "@/components/ui/HomeAnimations";
 
 export default function Home() {
   return (
     <main className="w-full flex-col items-center justify-center selection:bg-white/20 selection:text-white">
-      {/* Navigation */}
-      <nav className="fixed top-0 inset-x-0 z-50 flex items-center justify-center py-4 px-6 md:px-10 border-b border-white/[0.06] bg-[#020408]/60 backdrop-blur-xl">
-        <div className="w-full max-w-7xl flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-3 group" aria-label="maxee home">
-            <div className="flex bg-white/5 border border-white/10 items-center justify-center rounded-xl p-[5px] group-hover:scale-105 transition-transform duration-300">
-              <Image src="/maxee-logo-icon.png" alt="Maxee logo" width={28} height={28} priority />
-            </div>
-            <span className="text-[17px] font-bold tracking-tight text-white">maxee</span>
-          </Link>
+      <Navbar />
+      <HomeAnimations />
 
-          <div className="hidden md:flex items-center gap-10 text-[15px] font-medium text-zinc-400">
-            <a href="#capabilities" className="hover:text-white transition-colors">Capabilities</a>
-            <a href="#workflow" className="hover:text-white transition-colors">Workflow</a>
-            <a href="#trust" className="hover:text-white transition-colors">Trust</a>
-          </div>
-
-          <div className="flex items-center gap-5">
-            <Link href="/download" className="hidden sm:flex text-[14px] bg-white/10 text-white px-5 py-2.5 rounded-full font-semibold border border-white/20 hover:bg-white/16 hover:scale-105 transition-all duration-300 hover:shadow-[0_0_20px_rgba(143,198,242,0.22)]">
-              Download
-            </Link>
-          </div>
-        </div>
-      </nav>
-
-      {/* Hero Section */}
+      {/* ── Hero Section ──────────────────────────────────────── */}
       <section className="relative min-h-[100dvh] w-full flex items-center justify-center pt-24 overflow-hidden">
-        {/* 3D Canvas Background */}
         <div className="absolute inset-0 z-0 pointer-events-none">
           <HeroScene />
         </div>
-
-        {/* Darken overexposed highlights from the 3D layer */}
         <div className="absolute inset-0 z-[1] bg-[#020408]/55" aria-hidden="true" />
-        
-        {/* Shadow Overlay to blend canvas with content bottom */}
-        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-[#020408] to-transparent z-[2]" />
+        <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-[#020408] to-transparent z-[2]" />
+
+        {/* Ambient gradient orbs */}
+        <div className="gradient-orb gradient-orb-blue w-[600px] h-[600px] -top-48 -right-48 z-[1]" />
+        <div className="gradient-orb gradient-orb-teal w-[400px] h-[400px] bottom-20 -left-32 z-[1]" />
 
         <div className="relative z-10 w-full max-w-7xl px-6 md:px-12 flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-blue-400/20 bg-blue-400/10 text-blue-300 mb-8 font-mono text-xs uppercase tracking-[0.2em]">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-400 animate-pulse" />
-            Desktop Intelligence For Calls
+          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#11d5bf]/25 bg-[#11d5bf]/10 text-[#11d5bf] mb-8 font-mono text-xs uppercase tracking-[0.2em]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#11d5bf] animate-pulse" />
+            Desktop Intelligence — Now Available
           </div>
-          
-          <h1 className="text-5xl sm:text-6xl md:text-[5.5rem] leading-[1.05] tracking-tighter text-white font-semibold max-w-5xl mx-auto mb-8">
-            Think faster in every meeting with live strategic guidance.
+
+          <h1 className="text-5xl sm:text-6xl md:text-[5.5rem] leading-[1.05] tracking-tighter font-semibold max-w-5xl mx-auto mb-8">
+            <span className="text-gradient">Think faster in every meeting</span>
+            <br />
+            <span className="text-gradient-cool">with live strategic guidance.</span>
           </h1>
-          
+
           <p className="text-lg md:text-xl text-zinc-400 max-w-2xl mx-auto leading-relaxed mb-10">
-            maxee listens, synthesizes, and surfaces what matters in real time so you can stay
-            present while operating with complete context.
+            maxee listens, synthesizes, and surfaces what matters in real time — so you stay
+            present while operating with complete context. Bring your own API key. Track every dollar.
           </p>
 
           <div className="flex flex-col sm:flex-row items-center gap-4">
-            <Link href="/download" className="flex items-center gap-2 bg-gradient-to-r from-[#223a52] to-[#2d4c6a] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/35 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_44px_rgba(143,198,242,0.32)]">
+            <Link href="/download" className="group flex items-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_50px_rgba(143,198,242,0.35)] pulse-glow">
               <Download className="h-5 w-5" />
               Download for Windows
+              <ArrowRight className="h-4 w-4 opacity-0 -ml-2 group-hover:opacity-100 group-hover:ml-0 transition-all duration-300" />
             </Link>
             <a href="#capabilities" className="flex items-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-lg hover:bg-white/10 transition-all duration-300">
               Explore platform
             </a>
           </div>
 
-          <div className="mt-20 grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl mx-auto w-full">
-            <div className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center">
-              <p className="text-2xl font-bold text-white mb-1 tracking-tight">45 ms</p>
-              <p className="text-sm font-medium text-zinc-500 uppercase tracking-wide">overlay response</p>
+          {/* Hero Product Mockup */}
+          <div className="mt-16 w-full max-w-4xl mx-auto animate-float">
+            <div className="relative">
+              <div className="absolute inset-0 bg-gradient-to-t from-[#020408] via-transparent to-transparent z-10 pointer-events-none" />
+              <Image
+                src="/hero-mockup.png"
+                alt="maxee desktop app — dashboard with cost analytics and session history"
+                width={1400}
+                height={900}
+                className="w-full h-auto rounded-2xl border border-white/10 shadow-[0_20px_80px_rgba(143,198,242,0.12)]"
+                priority
+              />
             </div>
-            <div className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center">
-              <p className="text-2xl font-bold text-white mb-1 tracking-tight">24/7</p>
-              <p className="text-sm font-medium text-zinc-500 uppercase tracking-wide">assistant uptime</p>
-            </div>
-            <div className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center">
-              <p className="text-2xl font-bold text-white mb-1 tracking-tight">100%</p>
-              <p className="text-sm font-medium text-zinc-500 uppercase tracking-wide">key-level clarity</p>
-            </div>
+          </div>
+
+          {/* Stats Row */}
+          <div className="mt-20 grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl mx-auto w-full" data-reveal="stats">
+            {[
+              { value: "45 ms", label: "overlay response" },
+              { value: "24/7", label: "assistant uptime" },
+              { value: "100%", label: "cost transparency" },
+            ].map((stat) => (
+              <div key={stat.label} className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center shimmer">
+                <p className="text-2xl font-bold text-white mb-1 tracking-tight">{stat.value}</p>
+                <p className="text-sm font-medium text-zinc-500 uppercase tracking-wide">{stat.label}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Main Content Area Container */}
+      {/* ── Main Content Container ────────────────────────────── */}
       <div className="relative z-10 bg-[#020408] w-full flex flex-col items-center pt-24 px-6 md:px-12 pb-32">
-        <div className="max-w-7xl w-full flex flex-col gap-32">
-          
-          {/* Capabilities Section */}
-          <section id="capabilities" className="scroll-mt-32">
+        <div className="max-w-7xl w-full flex flex-col gap-40">
+
+          {/* ── Social Proof ──────────────────────────────────── */}
+          <section data-reveal="social-proof" className="text-center">
+            <p className="text-sm font-medium text-zinc-500 uppercase tracking-widest mb-8">
+              Built for operators who demand precision
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-8 md:gap-14">
+              {[
+                { img: "/badges/encrypted.png", label: "End-to-End Encrypted" },
+                { img: "/badges/byok.png", label: "BYOK Architecture" },
+                { icon: Activity, label: "99.9% Uptime" },
+                { img: "/badges/cost-visible.png", label: "Full Cost Visibility" },
+                { img: "/badges/soc2.png", label: "SOC 2 Ready" },
+              ].map((badge) => (
+                <div key={badge.label} className="flex items-center justify-center group cursor-default">
+                  {badge.img ? (
+                    <Image 
+                      src={badge.img} 
+                      alt={badge.label} 
+                      width={120} 
+                      height={40} 
+                      className="h-8 w-auto opacity-60 group-hover:opacity-100 transition-opacity" 
+                    />
+                  ) : badge.icon ? (
+                    <div className="flex items-center gap-2 text-zinc-500 group-hover:text-zinc-300 transition-colors duration-300">
+                      <badge.icon className="h-4 w-4" />
+                      <span className="text-sm font-medium">{badge.label}</span>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="section-divider" />
+
+          {/* ── Capabilities ──────────────────────────────────── */}
+          <section id="capabilities" className="scroll-mt-32" data-reveal="capabilities">
             <div className="mb-14">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2] mb-4">Capabilities</p>
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">Capabilities</p>
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white max-w-3xl">
                 Designed for teams that cannot afford a fuzzy signal.
               </h2>
             </div>
 
+            {/* Bento Grid — asymmetric */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Featured card — spans 2 cols on desktop */}
+              <div className="bento-card group p-8 md:p-10 rounded-3xl md:col-span-2 relative overflow-hidden">
+                <div className="absolute top-0 right-0 w-80 h-80 gradient-orb gradient-orb-blue opacity-10 -translate-y-1/2 translate-x-1/3" />
+                <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start">
+                  <div className="flex-1">
+                    <Eye className="h-10 w-10 text-[#8fc6f2] mb-6 group-hover:scale-110 transition-transform" />
+                    <h3 className="text-2xl font-semibold text-white mb-3 tracking-tight">Realtime strategy engine</h3>
+                    <p className="text-zinc-400 leading-relaxed max-w-xl">
+                      Receive context cues, risk flags, and talking-point reinforcement while the conversation unfolds.
+                      maxee processes your meeting audio and surfaces only high-confidence signals when they can
+                      influence the outcome.
+                    </p>
+                  </div>
+                  <Image
+                    src="/features/realtime-intelligence.png"
+                    alt="Realtime intelligence illustration"
+                    width={200}
+                    height={150}
+                    className="hidden md:block w-44 h-auto opacity-80 group-hover:opacity-100 transition-opacity rounded-xl"
+                  />
+                </div>
+              </div>
+
               <div className="bento-card group p-8 rounded-3xl">
                 <Cpu className="h-10 w-10 text-[#f8d9a4] mb-6 group-hover:scale-110 transition-transform" />
                 <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Local performance</h3>
@@ -109,138 +169,264 @@ export default function Home() {
               </div>
 
               <div className="bento-card group p-8 rounded-3xl">
-                <Zap className="h-10 w-10 text-[#f8d9a4] mb-6 group-hover:scale-110 transition-transform" />
-                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Realtime strategy</h3>
+                <Bot className="h-10 w-10 text-[#11d5bf] mb-6 group-hover:scale-110 transition-transform" />
+                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Invisible layer</h3>
                 <p className="text-zinc-400 leading-relaxed">
-                  Receive context cues, risk flags, and talking-point reinforcement while the
-                  conversation is unfolding.
+                  maxee stays out of your visual clutter, surfacing only when
+                  it matters — as an unobtrusive overlay.
                 </p>
               </div>
 
-              <div className="bento-card group p-8 rounded-3xl">
-                <Bot className="h-10 w-10 text-[#f8d9a4] mb-6 group-hover:scale-110 transition-transform" />
-                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Invisible layer</h3>
-                <p className="text-zinc-400 leading-relaxed">
-                  maxee stays out of your visual clutter, surfacing only high-confidence guidance when
-                  it influences outcomes.
-                </p>
+              <div className="bento-card group p-8 rounded-3xl md:col-span-2 relative overflow-hidden">
+                <div className="absolute bottom-0 left-0 w-60 h-60 gradient-orb gradient-orb-warm opacity-10 translate-y-1/2 -translate-x-1/3" />
+                <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start">
+                  <div className="flex-1">
+                    <BarChart3 className="h-10 w-10 text-[#f8d9a4] mb-6 group-hover:scale-110 transition-transform" />
+                    <h3 className="text-2xl font-semibold text-white mb-3 tracking-tight">Transparent cost tracking</h3>
+                    <p className="text-zinc-400 leading-relaxed max-w-xl">
+                      See exactly what every AI interaction costs. Session-level cost breakdowns, daily analytics,
+                      and per-model usage tracking — so you never get a surprise bill.
+                    </p>
+                  </div>
+                  <Image
+                    src="/features/cost-transparency.png"
+                    alt="Cost transparency illustration"
+                    width={200}
+                    height={150}
+                    className="hidden md:block w-44 h-auto opacity-80 group-hover:opacity-100 transition-opacity rounded-xl"
+                  />
+                </div>
               </div>
             </div>
           </section>
 
-          {/* Workflow Section */}
-          <section id="workflow" className="scroll-mt-32">
+          <div className="section-divider" />
+
+          {/* ── Workflow / How It Works ────────────────────────── */}
+          <section id="workflow" className="scroll-mt-32" data-reveal="workflow">
             <div className="mb-14">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2] mb-4">Workflow</p>
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">How it works</p>
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white max-w-3xl">
                 Set up in minutes. Optimize every call after that.
               </h2>
             </div>
-            
-            <div className="grid grid-cols-1 gap-6">
-              <div className="bento-card p-6 md:p-8 rounded-3xl flex flex-col md:flex-row items-start md:items-center gap-6">
-                <div className="flex-shrink-0 flex items-center justify-center w-14 h-14 rounded-full bg-white/5 border border-white/10 font-mono text-[#8fc6f2] text-lg">01</div>
-                <div>
-                  <h3 className="text-xl font-semibold text-white mb-2 tracking-tight">Install and connect model providers</h3>
-                  <p className="text-zinc-400 leading-relaxed">Configure your preferred AI keys and define operating modes for each call type.</p>
-                </div>
-              </div>
 
-              <div className="bento-card p-6 md:p-8 rounded-3xl flex flex-col md:flex-row items-start md:items-center gap-6">
-                <div className="flex-shrink-0 flex items-center justify-center w-14 h-14 rounded-full bg-white/5 border border-white/10 font-mono text-[#8fc6f2] text-lg">02</div>
-                <div>
-                  <h3 className="text-xl font-semibold text-white mb-2 tracking-tight">Run meetings with active monitoring</h3>
-                  <p className="text-zinc-400 leading-relaxed">maxee tracks discussion arcs and gives tactical guidance without disrupting your flow.</p>
+            <div className="grid grid-cols-1 gap-0">
+              {[
+                {
+                  step: "01",
+                  title: "Install and connect model providers",
+                  desc: "Download maxee, add your preferred AI API keys (OpenAI, Anthropic, Gemini, Groq), and define operating modes for each call type.",
+                  icon: Key,
+                },
+                {
+                  step: "02",
+                  title: "Run meetings with active monitoring",
+                  desc: "maxee captures audio, tracks discussion arcs, and provides tactical guidance as an unobtrusive overlay — without disrupting your flow.",
+                  icon: Zap,
+                },
+                {
+                  step: "03",
+                  title: "Review outcomes and optimize",
+                  desc: "Study session traces, review costs, tune your system prompts, and roll improvements forward into every future conversation.",
+                  icon: Sparkles,
+                },
+              ].map((item, i) => (
+                <div key={item.step} className="relative">
+                  {i < 2 && <div className="step-connector" />}
+                  <div className="bento-card p-6 md:p-8 rounded-3xl flex flex-col md:flex-row items-start md:items-center gap-6 mb-6">
+                    <div className="flex-shrink-0 flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-[#8fc6f2]/15 to-[#11d5bf]/10 border border-[#8fc6f2]/20 font-mono text-[#8fc6f2] text-lg">
+                      {item.step}
+                    </div>
+                    <div className="flex-1">
+                      <h3 className="text-xl font-semibold text-white mb-2 tracking-tight">{item.title}</h3>
+                      <p className="text-zinc-400 leading-relaxed">{item.desc}</p>
+                    </div>
+                    <item.icon className="hidden md:block h-8 w-8 text-zinc-600 flex-shrink-0" />
+                  </div>
                 </div>
-              </div>
-
-              <div className="bento-card p-6 md:p-8 rounded-3xl flex flex-col md:flex-row items-start md:items-center gap-6">
-                <div className="flex-shrink-0 flex items-center justify-center w-14 h-14 rounded-full bg-white/5 border border-white/10 font-mono text-[#8fc6f2] text-lg">03</div>
-                <div>
-                  <h3 className="text-xl font-semibold text-white mb-2 tracking-tight">Review outcomes and optimize strategy</h3>
-                  <p className="text-zinc-400 leading-relaxed">Study traces, tune prompts, and roll changes forward into your next critical conversation.</p>
-                </div>
-              </div>
+              ))}
             </div>
           </section>
 
-          {/* Trust Section */}
-          <section id="trust" className="scroll-mt-32">
+          <div className="section-divider" />
+
+          {/* ── Access / Promo Gate ────────────────────────────── */}
+          <section id="access" className="scroll-mt-32" data-reveal="access">
             <div className="mb-14">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2] mb-4">Trust and control</p>
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">Get Access</p>
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white max-w-4xl">
-                Move fast without skipping legal, security, and operations discipline.
+                Enter your access code to unlock maxee.
               </h2>
-            </div>
-            
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
-              <div className="bento-card p-8 rounded-3xl">
-                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Transparent data model</h3>
-                <p className="text-zinc-400 leading-relaxed">Understand what is collected, why it is processed, and how long records are kept.</p>
-              </div>
-              <div className="bento-card p-8 rounded-3xl">
-                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Provider accountability</h3>
-                <p className="text-zinc-400 leading-relaxed">Use bring-your-own-key architecture to keep your AI costs and vendor exposure clear.</p>
-              </div>
-              <div className="bento-card p-8 rounded-3xl">
-                <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">Operational transparency</h3>
-                <p className="text-zinc-400 leading-relaxed">Check service health at any time and access support directly in the loop.</p>
-              </div>
+              <p className="mt-4 text-lg text-zinc-400 max-w-2xl">
+                maxee is currently available to select users with an access code.
+                Enter your code on the download page to unlock the installer.
+              </p>
             </div>
 
-            <div className="flex flex-wrap gap-4">
-              <Link href="/legal/privacy-policy" className="px-5 py-2.5 rounded-full border border-white/10 hover:bg-white/5 text-zinc-300 hover:text-white transition-colors text-sm font-medium">Privacy Policy</Link>
-              <Link href="/legal/terms-of-service" className="px-5 py-2.5 rounded-full border border-white/10 hover:bg-white/5 text-zinc-300 hover:text-white transition-colors text-sm font-medium">Terms of Service</Link>
-              <Link href="/legal/subprocessors" className="px-5 py-2.5 rounded-full border border-white/10 hover:bg-white/5 text-zinc-300 hover:text-white transition-colors text-sm font-medium">Subprocessors</Link>
-              <Link href="/status" className="px-5 py-2.5 rounded-full border border-white/10 hover:bg-white/5 text-zinc-300 hover:text-white transition-colors text-sm font-medium flex items-center gap-2">
-                System Status
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {[
+                {
+                  icon: Download,
+                  title: "Download the app",
+                  desc: "Get the Windows installer after entering your access code. 9 MB, installs in under a minute.",
+                },
+                {
+                  icon: Key,
+                  title: "Add your own API keys",
+                  desc: "Bring keys from OpenAI, Anthropic, Gemini, or Groq. Your keys, your control, your cost visibility.",
+                },
+                {
+                  icon: Zap,
+                  title: "Start your first session",
+                  desc: "Launch maxee during any call. Get real-time guidance and review full session traces afterward.",
+                },
+              ].map((card) => (
+                <div key={card.title} className="glass-card p-8 rounded-3xl group">
+                  <card.icon className="h-10 w-10 text-[#8fc6f2] mb-6 group-hover:scale-110 transition-transform" />
+                  <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">{card.title}</h3>
+                  <p className="text-zinc-400 leading-relaxed">{card.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="mt-8 flex justify-center">
+              <Link href="/download" className="group flex items-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_24px_rgba(143,198,242,0.18)]">
+                <Download className="h-5 w-5" />
+                Go to Download Page
+                <ArrowRight className="h-4 w-4 opacity-0 -ml-2 group-hover:opacity-100 group-hover:ml-0 transition-all duration-300" />
               </Link>
             </div>
           </section>
 
-          {/* CTA Footer Panel */}
-          <section className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-white/[0.04] to-transparent p-12 md:p-20 text-center">
+          <div className="section-divider" />
+
+          {/* ── Trust ─────────────────────────────────────────── */}
+          <section id="trust" className="scroll-mt-32" data-reveal="trust">
+            <div className="mb-14">
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">Trust and control</p>
+              <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white max-w-4xl">
+                Move fast without skipping security, legal, and operations discipline.
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 mb-8">
+              {[
+                {
+                  icon: Eye,
+                  title: "Transparent data model",
+                  desc: "Understand what is collected, why it is processed, and how long records are kept.",
+                },
+                {
+                  icon: Key,
+                  title: "Provider accountability",
+                  desc: "Bring-your-own-key architecture keeps your AI costs and vendor exposure clear.",
+                },
+                {
+                  icon: Activity,
+                  title: "Operational transparency",
+                  desc: "Check service health at any time and access support directly in the loop.",
+                },
+              ].map((card) => (
+                <div key={card.title} className="bento-card p-8 rounded-3xl group">
+                  <card.icon className="h-8 w-8 text-[#11d5bf] mb-5 group-hover:scale-110 transition-transform" />
+                  <h3 className="text-xl font-semibold text-white mb-3 tracking-tight">{card.title}</h3>
+                  <p className="text-zinc-400 leading-relaxed">{card.desc}</p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+              {[
+                { label: "Privacy Policy", href: "/legal/privacy-policy" },
+                { label: "Terms of Service", href: "/legal/terms-of-service" },
+                { label: "Subprocessors", href: "/legal/subprocessors" },
+                { label: "System Status", href: "/status" },
+              ].map((link) => (
+                <Link key={link.href} href={link.href} className="px-5 py-2.5 rounded-full border border-white/10 hover:bg-white/5 text-zinc-400 hover:text-white transition-all text-sm font-medium">
+                  {link.label}
+                </Link>
+              ))}
+            </div>
+          </section>
+
+          {/* ── CTA Panel ─────────────────────────────────────── */}
+          <section className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-white/[0.04] to-transparent p-12 md:p-20 text-center" data-reveal="cta">
             <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/3 w-[800px] h-[800px] bg-[#8fc6f2]/10 blur-[120px] rounded-full pointer-events-none" />
-            
+            <div className="absolute bottom-0 left-0 translate-y-1/2 -translate-x-1/3 w-[600px] h-[600px] bg-[#11d5bf]/8 blur-[100px] rounded-full pointer-events-none" />
+
             <div className="relative z-10 max-w-3xl mx-auto">
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white mb-6">
-                Install maxee and run your next meeting with real-time leverage.
+                Ready to run your next meeting with real-time leverage?
               </h2>
               <p className="text-xl text-zinc-400 mb-10">
-                Start free, connect your own model keys, and keep visibility over usage from day one.
+                Download maxee, connect your own model keys, and see exactly what every interaction costs from day one.
               </p>
-              <div className="flex justify-center gap-4">
-                <Link href="/download" className="flex items-center gap-2 bg-gradient-to-r from-[#223a52] to-[#2d4c6a] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/35 hover:scale-105 transition-transform duration-300 shadow-[0_0_28px_rgba(143,198,242,0.24)] hover:shadow-[0_0_40px_rgba(143,198,242,0.3)]">
+              <div className="flex flex-col sm:flex-row justify-center gap-4">
+                <Link href="/download" className="group flex items-center justify-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/35 hover:scale-105 transition-transform duration-300 shadow-[0_0_28px_rgba(143,198,242,0.24)]">
                   <Download className="h-5 w-5" />
                   Download desktop app
+                </Link>
+                <Link href="/support/contact" className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-lg hover:bg-white/10 transition-all">
+                  Contact us
                 </Link>
               </div>
             </div>
           </section>
 
-          {/* Footer */}
-          <footer className="pt-10 border-t border-white/10 flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
-            <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center p-[3px]">
-                  <Image src="/maxee-logo-icon.png" alt="Maxee logo" width={24} height={24} />
+          {/* ── Footer ────────────────────────────────────────── */}
+          <footer className="pt-16 border-t border-white/10">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-10 mb-16">
+              {/* Brand column */}
+              <div className="col-span-2 md:col-span-1">
+                <div className="flex items-center gap-2 mb-4">
+                  <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center p-[3px]">
+                    <Image src="/maxee-logo-icon.png" alt="Maxee logo" width={24} height={24} />
+                  </div>
+                  <span className="text-lg font-bold text-white tracking-tight">maxee</span>
                 </div>
-                <span className="text-lg font-bold text-white tracking-tight">maxee</span>
+                <p className="text-sm text-zinc-500 max-w-xs leading-relaxed">
+                  Meeting intelligence for operators, founders, and teams that perform best with live, reliable context.
+                </p>
               </div>
-              <p className="text-sm text-zinc-500 max-w-xs">
-                Meeting intelligence for operators, founders, and teams that perform best with live, reliable context.
-              </p>
+
+              {/* Product */}
+              <div className="flex flex-col gap-3">
+                <p className="font-semibold text-white text-sm mb-1">Product</p>
+                <Link href="/download" className="text-sm text-zinc-500 hover:text-white transition-colors">Download</Link>
+                <a href="#capabilities" className="text-sm text-zinc-500 hover:text-white transition-colors">Capabilities</a>
+                <a href="#workflow" className="text-sm text-zinc-500 hover:text-white transition-colors">How It Works</a>
+                <Link href="/status" className="text-sm text-zinc-500 hover:text-white transition-colors">System Status</Link>
+              </div>
+
+              {/* Resources */}
+              <div className="flex flex-col gap-3">
+                <p className="font-semibold text-white text-sm mb-1">Resources</p>
+                <Link href="/resources/press" className="text-sm text-zinc-500 hover:text-white transition-colors">Press</Link>
+                <Link href="/support/contact" className="text-sm text-zinc-500 hover:text-white transition-colors">Support</Link>
+              </div>
+
+              {/* Legal */}
+              <div className="flex flex-col gap-3">
+                <p className="font-semibold text-white text-sm mb-1">Legal</p>
+                <Link href="/legal/privacy-policy" className="text-sm text-zinc-500 hover:text-white transition-colors">Privacy Policy</Link>
+                <Link href="/legal/terms-of-service" className="text-sm text-zinc-500 hover:text-white transition-colors">Terms of Service</Link>
+                <Link href="/legal/subprocessors" className="text-sm text-zinc-500 hover:text-white transition-colors">Subprocessors</Link>
+              </div>
             </div>
-            
-            <div className="flex gap-16 text-sm">
-              <div className="flex flex-col gap-3">
-                <p className="font-semibold text-white mb-1">Resources</p>
-                <Link href="/resources/press" className="text-zinc-500 hover:text-white transition-colors">Press</Link>
-              </div>
-              <div className="flex flex-col gap-3">
-                <p className="font-semibold text-white mb-1">Legal</p>
-                <Link href="/legal/privacy-policy" className="text-zinc-500 hover:text-white transition-colors">Privacy</Link>
-                <Link href="/legal/terms-of-service" className="text-zinc-500 hover:text-white transition-colors">Terms of Service</Link>
+
+            {/* Bottom bar */}
+            <div className="border-t border-white/10 pt-6 pb-4 flex flex-col md:flex-row justify-between items-center gap-4">
+              <p className="text-xs text-zinc-600">
+                © {new Date().getFullYear()} maxee. All rights reserved.
+              </p>
+              <div className="flex items-center gap-6">
+                <a href="https://github.com" target="_blank" rel="noopener noreferrer" className="text-zinc-600 hover:text-white transition-colors text-xs">
+                  GitHub
+                </a>
+                <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" className="text-zinc-600 hover:text-white transition-colors text-xs">
+                  X / Twitter
+                </a>
               </div>
             </div>
           </footer>

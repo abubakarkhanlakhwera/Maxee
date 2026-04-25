@@ -52,7 +52,7 @@ export const Sidebar = ({
           onClick={() => navigate("/dashboard")}
           className="flex items-center gap-1.5 cursor-pointer"
         >
-          <div className="flex size-6 lg:size-7 items-center justify-center rounded-lg bg-white border border-black/10 shadow-sm p-0.5 shrink-0">
+          <div className="flex size-6 lg:size-7 items-center justify-center rounded-lg bg-[#8fc6f2]/10 border border-[#8fc6f2]/15 shadow-sm p-0.5 shrink-0">
             <BrandLogo className="size-full transition-all duration-300" />
           </div>
           {!collapsed && (
@@ -76,10 +76,10 @@ export const Sidebar = ({
             key={`${item.label}-${index}`}
             title={collapsed ? item.label : undefined}
             className={cn(
-              "flex w-full items-center gap-3 rounded-xl px-3 py-2 text-xs lg:text-sm text-sidebar-foreground/70 transition-all duration-300 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+              "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs lg:text-sm text-sidebar-foreground/60 transition-all duration-200 hover:bg-[#8fc6f2]/8 hover:text-sidebar-foreground",
               collapsed && "justify-center px-0",
               activeRoute.includes(item.href)
-                ? "font-medium bg-sidebar-accent text-sidebar-accent-foreground"
+                ? "font-medium bg-[#8fc6f2]/10 text-[#8fc6f2] border-l-2 border-[#8fc6f2]"
                 : ""
             )}
           >
