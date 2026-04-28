@@ -319,6 +319,29 @@ a {
   animation: pulseGlow 3s ease-in-out infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-float,
+  .animate-float-delayed,
+  .pulse-glow {
+    animation: none !important;
+  }
+
+  .shimmer::after {
+    animation: none !important;
+  }
+
+  .reveal,
+  .reveal.revealed {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 /* ── Gradient Background Orbs ─────────────────────────────────── */
 .gradient-orb {
   position: absolute;

@@ -9,6 +9,9 @@ import { useEffect } from "react";
  */
 export default function HomeAnimations() {
   useEffect(() => {
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (reduceMotion.matches) return;
+
     const sections = document.querySelectorAll("[data-reveal]");
     if (!sections.length) return;
 

@@ -1,24 +1,41 @@
 "use client";
 
 import { Canvas, useFrame } from "@react-three/fiber";
-import { Float, Sparkles, Stars, MeshTransmissionMaterial, Environment } from "@react-three/drei";
+import {
+  Float,
+  Sparkles,
+  Stars,
+  MeshTransmissionMaterial,
+  Environment,
+} from "@react-three/drei";
 import { useRef } from "react";
 import type { Group, Mesh } from "three";
 
-function DynamicGlassCore() {
+type HeroQuality = "full" | "lite";
+
+type DynamicGlassCoreProps = {
+  quality: HeroQuality;
+  animated: boolean;
+};
+
+function DynamicGlassCore({ quality, animated }: DynamicGlassCoreProps) {
   const meshRef = useRef<Mesh>(null);
+  const segments = quality === "lite" ? 32 : 64;
 
   useFrame((_, delta) => {
+    if (!animated) return;
     const mesh = meshRef.current;
     if (!mesh) return;
     mesh.rotation.y += delta * 0.15;
     mesh.rotation.x += delta * 0.08;
   });
 
-  return (
-    <Float speed={1.8} rotationIntensity={0.8} floatIntensity={1.5}>
-      <mesh ref={meshRef}>
-        <sphereGeometry args={[1.5, 64, 64]} />
+  const core = (
+    <mesh ref={meshRef}>
+      <sphereGeometry args={[1.5, segments, segments]} />
+      {quality === "lite" ? (
+        <meshStandardMaterial color="#9fb9d4" roughness={0.35} metalness={0.15} />
+      ) : (
         <MeshTransmissionMaterial
           transmission={1}
           thickness={0.9}
@@ -32,15 +49,26 @@ function DynamicGlassCore() {
           backsideThickness={0.35}
           color="#9fb9d4"
         />
-      </mesh>
+      )}
+    </mesh>
+  );
+
+  if (!animated) {
+    return core;
+  }
+
+  return (
+    <Float speed={1.8} rotationIntensity={0.8} floatIntensity={1.5}>
+      {core}
     </Float>
   );
 }
 
-function AmbientOrbs() {
+function AmbientOrbs({ animated }: { animated: boolean }) {
   const groupRef = useRef<Group>(null);
   
   useFrame((state) => {
+    if (!animated) return;
     const group = groupRef.current;
     if (!group) return;
     group.rotation.y = state.clock.elapsedTime * 0.12;
@@ -73,42 +101,69 @@ function AmbientOrbs() {
   );
 }
 
-function SceneContents() {
+function SceneContents({ quality }: { quality: HeroQuality }) {
+  const isLite = quality === "lite";
+  const animated = !isLite;
+
   return (
     <>
       <color attach="background" args={["#06080c"]} />
       <fog attach="fog" args={["#06080c", 6, 20]} />
 
-      <ambientLight intensity={0.08} />
-      <Environment preset="night" />
+      <ambientLight intensity={isLite ? 0.1 : 0.08} />
+      {!isLite && <Environment preset="night" />}
 
-      <DynamicGlassCore />
-      <AmbientOrbs />
+      <DynamicGlassCore quality={quality} animated={animated} />
+      <AmbientOrbs animated={animated} />
 
-      <Sparkles
-        count={34}
-        scale={[6, 6, 6]}
-        size={1.9}
-        speed={0.4}
-        noise={0.4}
-        color="#95bfe6"
-        opacity={0.35}
-      />
-      <Stars radius={25} depth={30} count={900} factor={1.8} saturation={0} fade speed={0.6} />
+      {!isLite && (
+        <>
+          <Sparkles
+            count={34}
+            scale={[6, 6, 6]}
+            size={1.9}
+            speed={0.4}
+            noise={0.4}
+            color="#95bfe6"
+            opacity={0.35}
+          />
+          <Stars
+            radius={25}
+            depth={30}
+            count={900}
+            factor={1.8}
+            saturation={0}
+            fade
+            speed={0.6}
+          />
+        </>
+      )}
     </>
   );
 }
 
-export default function HeroSceneCanvas() {
+export default function HeroSceneCanvas({
+  quality,
+}: {
+  quality: HeroQuality;
+}) {
+  const isLite = quality === "lite";
+
   return (
     <Canvas
       camera={{ position: [0, 0, 7.5], fov: 38 }}
-      dpr={[1, 1.5]}
-      gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
+      dpr={isLite ? [1, 1.1] : [1, 1.5]}
+      gl={{
+        antialias: !isLite,
+        alpha: true,
+        powerPreference: isLite ? "low-power" : "high-performance",
+      }}
+      performance={{ min: isLite ? 0.5 : 0.75 }}
+      frameloop={isLite ? "demand" : "always"}
       flat
       className="hero-canvas"
     >
-      <SceneContents />
+      <SceneContents quality={quality} />
     </Canvas>
   );
 }
