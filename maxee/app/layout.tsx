@@ -86,11 +86,12 @@ export const metadata: Metadata = {
 
   icons: {
     icon: [
+      { url: "/favicon.ico" },
       { url: "/maxee-logo-icon.png", sizes: "16x16", type: "image/png" },
       { url: "/maxee-logo-icon.png", sizes: "32x32", type: "image/png" },
       { url: "/maxee-logo-icon.png", sizes: "48x48", type: "image/png" },
     ],
-    shortcut: "/maxee-logo-icon.png",
+    shortcut: "/favicon.ico",
     apple: [
       { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
     ],
@@ -162,7 +163,7 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${plexMono.variable} h-full antialiased`}
     >
       <head>
-        <link rel="icon" href="/maxee-logo-icon.png" sizes="48x48" type="image/png" />
+        <link rel="icon" href="/favicon.ico" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
