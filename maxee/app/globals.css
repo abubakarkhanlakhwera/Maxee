@@ -315,51 +315,43 @@ a {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border-radius: 12px;
-  padding: 4px;
-  border: 1px solid rgba(143, 198, 242, 0.16);
+  border-radius: 0;
+  padding: 0;
+  border: 0;
   background: transparent;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
-.brand-logo-shell::before {
-  content: "";
-  position: absolute;
-  inset: -26%;
-  border-radius: inherit;
-  pointer-events: none;
-  /* disabled colorful halo for strict black-and-white presentation */
-  opacity: 0;
-  background: transparent;
-  animation: none;
-}
-
+.brand-logo-shell::before,
 .brand-logo-shell::after {
   content: "";
-  position: absolute;
-  inset: 2px;
-  border-radius: inherit;
-  pointer-events: none;
-  background: linear-gradient(140deg, rgba(5, 10, 16, 0.25), rgba(7, 12, 18, 0.12));
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  display: none;
 }
 
 .brand-logo-shell-sm {
-  border-radius: 10px;
-  padding: 3px;
+  border-radius: 0;
+  padding: 0;
+  width: 32px;
+  height: 32px;
 }
 
 .brand-logo-shell-lg {
-  border-radius: 14px;
-  padding: 5px;
+  border-radius: 0;
+  padding: 0;
+  width: 44px;
+  height: 44px;
 }
 
 .brand-logo-shell img {
-  border-radius: 7px;
+  border-radius: 0;
   position: relative;
   z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .brand-logo-img {
@@ -399,13 +391,14 @@ a {
 
 @media (prefers-color-scheme: light) {
   .brand-logo-shell {
-    border-color: rgba(11, 35, 55, 0.1);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3), 0 8px 18px rgba(12, 23, 32, 0.08);
+    border-color: transparent;
+    box-shadow: none;
   }
 
   .brand-logo-shell::after {
-    background: linear-gradient(140deg, rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.15));
-    border-color: rgba(11, 35, 55, 0.06);
+    background: transparent;
+    border-color: transparent;
+    display: none;
   }
 
   .brand-logo-img {
