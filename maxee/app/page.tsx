@@ -377,7 +377,7 @@ export default function Home() {
               {/* Brand column */}
               <div className="col-span-2 md:col-span-1">
                 <div className="flex items-center gap-2 mb-4">
-                  <div className="w-8 h-8 rounded-lg bg-white/5 border border-white/10 flex items-center justify-center p-[3px]">
+                  <div className="brand-logo-shell brand-logo-shell-sm w-8 h-8 flex items-center justify-center">
                     <Image src="/maxee-logo-icon.png" alt="Maxee logo" width={24} height={24} />
                   </div>
                   <span className="text-lg font-bold text-white tracking-tight">maxee</span>

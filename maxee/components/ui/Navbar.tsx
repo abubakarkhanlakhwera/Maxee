@@ -51,7 +51,7 @@ export default function Navbar() {
             className="flex items-center gap-3 group"
             aria-label="maxee home"
           >
-            <div className="flex bg-white/5 border border-white/10 items-center justify-center rounded-xl p-[5px] group-hover:scale-105 transition-transform duration-300">
+            <div className="brand-logo-shell brand-logo-shell-lg flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
               <Image
                 src="/maxee-logo-icon.png"
                 alt="Maxee logo"

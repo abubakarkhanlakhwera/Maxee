@@ -131,6 +131,27 @@ const jsonLd = {
   },
 };
 
+// Additional JSON-LD for Organization and WebSite to improve logo discovery
+const orgJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "Organization",
+  name: "maxee",
+  url: siteUrl,
+  logo: `${siteUrl}/maxee-logo-icon.png`,
+};
+
+const siteJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "maxee",
+  url: siteUrl,
+  potentialAction: {
+    "@type": "SearchAction",
+    target: `${siteUrl}/search?q={search_term_string}`,
+    "query-input": "required name=search_term_string",
+  },
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -142,9 +163,18 @@ export default function RootLayout({
       className={`${spaceGrotesk.variable} ${plexMono.variable} h-full antialiased`}
     >
       <head>
+        <link rel="icon" href="/maxee-logo-icon.png" sizes="48x48" type="image/png" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
         />
       </head>
       <body className="min-h-full flex flex-col">

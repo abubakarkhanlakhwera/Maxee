@@ -23,7 +23,9 @@ export default function ResourcesIndexPage() {
       </Link>
 
       <div className="mt-6 flex items-center gap-4">
-        <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} />
+        <span className="brand-logo-shell brand-logo-shell-lg">
+          <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} />
+        </span>
         <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">Resources</h1>
       </div>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
@@ -37,7 +39,9 @@ export default function ResourcesIndexPage() {
             href={item.href}
             className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6 flex items-start gap-4"
           >
-            <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} />
+            <span className="brand-logo-shell brand-logo-shell-sm">
+              <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} />
+            </span>
             <div>
               <h2 className="text-xl font-semibold text-white">{item.title}</h2>
               <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
