@@ -109,7 +109,7 @@ export default async function DownloadPage({
           support with your operating system version and security tooling details.
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link href="/support/contact" className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/6 hover:text-white">
+          <Link href="/support/contact-us" className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/6 hover:text-white">
             Contact support
           </Link>
           <Link href="/status" className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/6 hover:text-white">

@@ -15,7 +15,7 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500"],
 });
 
-const siteUrl = "https://maxee.app";
+const siteUrl = "https://www.maxee.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

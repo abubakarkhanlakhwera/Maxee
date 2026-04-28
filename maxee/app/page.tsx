@@ -364,7 +364,7 @@ export default function Home() {
                   <Download className="h-5 w-5" />
                   Download desktop app
                 </Link>
-                <Link href="/support/contact" className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-lg hover:bg-white/10 transition-all">
+                <Link href="/support/contact-us" className="flex items-center justify-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-lg hover:bg-white/10 transition-all">
                   Contact us
                 </Link>
               </div>
@@ -400,7 +400,7 @@ export default function Home() {
               <div className="flex flex-col gap-3">
                 <p className="font-semibold text-white text-sm mb-1">Resources</p>
                 <Link href="/resources/press" className="text-sm text-zinc-300 hover:text-white transition-colors">Press</Link>
-                <Link href="/support/contact" className="text-sm text-zinc-300 hover:text-white transition-colors">Support</Link>
+                <Link href="/support/contact-us" className="text-sm text-zinc-300 hover:text-white transition-colors">Support</Link>
               </div>
 
               {/* Legal */}

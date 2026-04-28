@@ -1,0 +1,47 @@
+import Link from "next/link";
+
+const legalLinks = [
+  {
+    href: "/legal/privacy-policy",
+    title: "Privacy Policy",
+    description: "What data Maxee collects, why it is processed, and your control options.",
+  },
+  {
+    href: "/legal/terms-of-service",
+    title: "Terms and Conditions",
+    description: "Rules, responsibilities, and legal terms for using Maxee.",
+  },
+  {
+    href: "/legal/subprocessors",
+    title: "Subprocessors",
+    description: "Vendors that may process data to operate core product features.",
+  },
+] as const;
+
+export default function LegalIndexPage() {
+  return (
+    <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-20 pt-24 sm:px-10">
+      <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
+        Back to home
+      </Link>
+
+      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">Legal</h1>
+      <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
+        Legal pages for privacy, terms, and vendor processing disclosures.
+      </p>
+
+      <section className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {legalLinks.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6"
+          >
+            <h2 className="text-xl font-semibold text-white">{item.title}</h2>
+            <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
+          </Link>
+        ))}
+      </section>
+    </main>
+  );
+}

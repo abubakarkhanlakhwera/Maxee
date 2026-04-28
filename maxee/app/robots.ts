@@ -9,6 +9,6 @@ export default function robots(): MetadataRoute.Robots {
         disallow: ["/api/", "/admin/"],
       },
     ],
-    sitemap: "https://maxee.app/sitemap.xml",
+    sitemap: "https://www.maxee.app/sitemap.xml",
   };
 }
