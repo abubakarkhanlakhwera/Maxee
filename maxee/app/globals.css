@@ -330,15 +330,10 @@ a {
   inset: -26%;
   border-radius: inherit;
   pointer-events: none;
-  opacity: 0.75;
-  background: conic-gradient(
-    from 0deg,
-    rgba(143, 198, 242, 0.34),
-    rgba(17, 213, 191, 0.26),
-    rgba(248, 217, 164, 0.2),
-    rgba(143, 198, 242, 0.34)
-  );
-  animation: logoHaloSpin 9s linear infinite;
+  /* disabled colorful halo for strict black-and-white presentation */
+  opacity: 0;
+  background: transparent;
+  animation: none;
 }
 
 .brand-logo-shell::after {
@@ -369,8 +364,9 @@ a {
 
 .brand-logo-img {
   mix-blend-mode: normal;
-  animation: logoColorDrift 5.5s linear infinite;
-  filter: saturate(2.1) hue-rotate(0deg) brightness(1.14) contrast(1.12);
+  /* enforce black-and-white logo rendering */
+  animation: none !important;
+  filter: grayscale(1) contrast(1.2) brightness(0.96) !important;
   transform: translateZ(0);
 }
 
@@ -413,7 +409,8 @@ a {
   }
 
   .brand-logo-img {
-    filter: saturate(1.65) hue-rotate(0deg) brightness(1.03) contrast(1.05);
+    filter: grayscale(1) contrast(1.15) brightness(0.98) !important;
+    animation: none !important;
   }
 }
 

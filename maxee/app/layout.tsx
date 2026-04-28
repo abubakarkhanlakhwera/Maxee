@@ -87,7 +87,7 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-      { url: "/maxee-logo-icon.png", sizes: "48x48", type: "image/png" },
+      { url: "/maxee-logo-icon.svg", sizes: "48x48", type: "image/svg+xml" },
       { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
       { url: "/favicon.ico" },
     ],
@@ -108,7 +108,7 @@ const jsonLd = {
   "@type": "SoftwareApplication",
   name: "maxee",
   url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon.png`,
+  logo: `${siteUrl}/maxee-logo-icon.svg`,
   description:
     "Live meeting intelligence for desktop. Real-time strategic guidance, AI cost tracking, and full transparency.",
   applicationCategory: "BusinessApplication",
@@ -137,7 +137,7 @@ const orgJsonLd = {
   "@type": "Organization",
   name: "maxee",
   url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon.png`,
+  logo: `${siteUrl}/maxee-logo-icon.svg`,
 };
 
 const siteJsonLd = {
