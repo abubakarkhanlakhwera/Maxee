@@ -29,7 +29,7 @@ export default function LegalIndexPage() {
 
       <div className="mt-6 flex items-center gap-4">
         <span className="brand-logo-shell brand-logo-shell-lg">
-          <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} />
+          <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} className="brand-logo-img" />
         </span>
         <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">Legal</h1>
       </div>
@@ -45,7 +45,7 @@ export default function LegalIndexPage() {
             className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6 flex items-start gap-4"
           >
             <span className="brand-logo-shell brand-logo-shell-sm">
-              <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} />
+              <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} className="brand-logo-img" />
             </span>
             <div>
               <h2 className="text-xl font-semibold text-white">{item.title}</h2>
