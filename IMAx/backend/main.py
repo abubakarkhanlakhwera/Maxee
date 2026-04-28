@@ -29,6 +29,7 @@ from routers import (
     providers_router,
     logs_router,
     settings_router,
+    promo_router,
 )
 from routers.auth import router as auth_router
 from routers.sync import router as sync_router
@@ -98,6 +99,7 @@ app.include_router(system_prompts_router)
 app.include_router(providers_router)
 app.include_router(logs_router)
 app.include_router(settings_router)
+app.include_router(promo_router)
 app.include_router(auth_router)
 app.include_router(sync_router)
 

@@ -1,23 +1,13 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { Download, ShieldCheck, LaptopMinimalCheck, CheckCircle2 } from "lucide-react";
-
-import PromoGate from "@/components/download/PromoGate";
-
-import { PROMO_ACCESS_COOKIE_NAME } from "@/lib/admin-config";
-
-const WINDOWS_DOWNLOAD_URL =
-  process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL ||
-  "/downloads/maxee_0.1.0_x64_en-US.msi";
 
 const RELEASE_VERSION = "0.1.0";
 const RELEASE_SIZE = "9.12 MB";
 
 export const metadata: Metadata = {
   title: "Download maxee for Windows",
-  description:
-    "Enter a promo code to unlock the latest maxee desktop installer for Windows.",
+  description: "Download the latest maxee desktop installer for Windows.",
 };
 
 export default async function DownloadPage({
@@ -25,8 +15,6 @@ export default async function DownloadPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const cookieStore = await cookies();
-  const hasPromoAccess = cookieStore.has(PROMO_ACCESS_COOKIE_NAME);
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const promoRequired =
     resolvedSearchParams.promo === "required" ? "Promo access is required before download." : null;
@@ -43,17 +31,28 @@ export default async function DownloadPage({
           maxee desktop is now available to download.
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-          Install the production Windows build once your access code has been approved.
+          Install the production Windows build for your device.
         </p>
 
-        <PromoGate initiallyUnlocked={hasPromoAccess} requiredNotice={promoRequired} />
+        {promoRequired ? (
+          <div className="mt-6 rounded-2xl border border-amber-300/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            {promoRequired}
+          </div>
+        ) : null}
+
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <a
+            href="/api/download"
+            className="inline-flex items-center gap-2 rounded-full border border-[#8fc6f2]/35 bg-linear-to-r from-[#223a52] to-[#2d4c6a] px-7 py-3 text-base font-semibold text-white transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_0_36px_rgba(143,198,242,0.28)]"
+          >
+            <Download className="h-5 w-5" />
+            Download for Windows
+          </a>
+        </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-4 text-sm text-zinc-300">
           <div className="rounded-full border border-white/12 bg-black/25 px-4 py-2">
             Version {RELEASE_VERSION} • {RELEASE_SIZE}
-          </div>
-          <div className="rounded-full border border-white/12 bg-black/25 px-4 py-2">
-            Promo required for download access
           </div>
         </div>
 

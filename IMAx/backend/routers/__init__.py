@@ -9,3 +9,4 @@ from .sync import router as sync_router
 from .meetings import router as meetings_router
 from .traces import router as traces_router
 from .profile import router as profile_router
+from .promo import router as promo_router

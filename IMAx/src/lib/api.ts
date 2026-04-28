@@ -462,6 +462,26 @@ export const fetchSettings = () =>
 export const updateSettings = (data: Record<string, unknown>) =>
   api.patch("/api/settings", data);
 
+export type PromoStatus = {
+  redeemed: boolean;
+  promoCode: string | null;
+  redeemedAt: string | null;
+  message: string | null;
+};
+
+export type PromoRedeemResult = {
+  success: boolean;
+  message: string;
+  promoCode: string | null;
+  redeemedAt: string | null;
+};
+
+export const fetchPromoStatus = () =>
+  api.get<PromoStatus>("/api/promo/status");
+
+export const redeemPromoCode = (code: string) =>
+  api.post<PromoRedeemResult>("/api/promo/redeem", { code });
+
 // Health
 export const checkHealth = () =>
   api.get<HealthStatus>("/health");

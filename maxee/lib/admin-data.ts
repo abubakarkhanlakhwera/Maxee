@@ -35,6 +35,8 @@ export type AdminDashboardData = {
     activePromoCodes: number;
     totalRedemptions: number;
     promoRedemptionsLast24h: number;
+    uniqueSessionsLast24h: number;
+    downloadClicksLast24h: number;
   };
 };
 
@@ -260,7 +262,13 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  const [promoResult, eventResult, recentRedeemsResult] = await Promise.all([
+  const [
+    promoResult,
+    eventResult,
+    recentRedeemsResult,
+    downloadClicksResult,
+    sessionEventsResult,
+  ] = await Promise.all([
     supabase
       .from("promo_codes")
       .select(
@@ -278,6 +286,16 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .select("id", { count: "exact", head: true })
       .eq("event_name", "promo_redeemed")
       .gte("created_at", since),
+    supabase
+      .from("user_flow_events")
+      .select("id", { count: "exact", head: true })
+      .eq("event_name", "download_click")
+      .gte("created_at", since),
+    supabase
+      .from("user_flow_events")
+      .select("flow_session_id")
+      .gte("created_at", since)
+      .limit(5000),
   ]);
 
   if (promoResult.error) {
@@ -286,6 +304,18 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   if (eventResult.error) {
     throw new Error(`Failed to read flow events: ${eventResult.error.message}`);
+  }
+
+  if (recentRedeemsResult.error) {
+    throw new Error(`Failed to read promo redemptions: ${recentRedeemsResult.error.message}`);
+  }
+
+  if (downloadClicksResult.error) {
+    throw new Error(`Failed to read download clicks: ${downloadClicksResult.error.message}`);
+  }
+
+  if (sessionEventsResult.error) {
+    throw new Error(`Failed to read flow sessions: ${sessionEventsResult.error.message}`);
   }
 
   const promoCodes = (promoResult.data ?? []) as PromoCodeRow[];
@@ -303,6 +333,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     (sum, promo) => sum + (promo.redemption_count ?? 0),
     0,
   );
+  const uniqueSessionsLast24h = new Set(
+    (sessionEventsResult.data ?? [])
+      .map((row) => row.flow_session_id)
+      .filter((value): value is string => typeof value === "string" && value.length > 0),
+  ).size;
 
   return {
     promoCodes,
@@ -312,6 +347,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       activePromoCodes,
       totalRedemptions,
       promoRedemptionsLast24h: recentRedeemsResult.count ?? 0,
+      uniqueSessionsLast24h,
+      downloadClicksLast24h: downloadClicksResult.count ?? 0,
     },
   };
 }

@@ -5,6 +5,7 @@ import {
   AutostartToggle,
   SyncSettings,
   StealthSettings,
+  PromoAccess,
 } from "./components";
 import { PageLayout } from "@/layouts";
 import { useSettings } from "@/hooks";
@@ -29,6 +30,11 @@ const Settings = () => {
       {/* Cloud Sync */}
       <div className="pt-4 border-t border-border">
         <SyncSettings />
+      </div>
+
+      {/* Promo Access */}
+      <div className="pt-4 border-t border-border">
+        <PromoAccess />
       </div>
 
       {/* Danger Zone */}

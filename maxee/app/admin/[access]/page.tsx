@@ -163,8 +163,8 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
           User flow and promo control panel
         </h1>
         <p className="mt-3 max-w-3xl text-zinc-300">
-          Track how users move through the website and manage promo codes that gate
-          access to the download flow.
+          Track web traffic and manage promo codes that are redeemed inside the desktop
+          app.
         </p>
 
         {notice ? (
@@ -210,6 +210,24 @@ export default async function AdminPage({ params, searchParams }: AdminPageProps
           </p>
           <p className="mt-2 text-3xl font-semibold text-white">
             {dashboardData.metrics.promoRedemptionsLast24h}
+          </p>
+        </article>
+
+        <article className="bento-card rounded-2xl p-5">
+          <p className="text-xs uppercase tracking-wide text-zinc-500">
+            Unique sessions (24h)
+          </p>
+          <p className="mt-2 text-3xl font-semibold text-white">
+            {dashboardData.metrics.uniqueSessionsLast24h}
+          </p>
+        </article>
+
+        <article className="bento-card rounded-2xl p-5">
+          <p className="text-xs uppercase tracking-wide text-zinc-500">
+            Download clicks (24h)
+          </p>
+          <p className="mt-2 text-3xl font-semibold text-white">
+            {dashboardData.metrics.downloadClicksLast24h}
           </p>
         </article>
       </section>
