@@ -368,9 +368,9 @@ a {
 }
 
 .brand-logo-img {
-  mix-blend-mode: multiply;
-  animation: logoColorDrift 8s ease-in-out infinite;
-  filter: saturate(1.15) hue-rotate(0deg) brightness(1.02);
+  mix-blend-mode: normal;
+  animation: logoColorDrift 5.5s linear infinite;
+  filter: saturate(2.1) hue-rotate(0deg) brightness(1.14) contrast(1.12);
   transform: translateZ(0);
 }
 
@@ -385,19 +385,19 @@ a {
 
 @keyframes logoColorDrift {
   0% {
-    filter: saturate(1.1) hue-rotate(0deg) brightness(1.02);
+    filter: saturate(2.2) hue-rotate(0deg) brightness(1.16) contrast(1.12);
   }
   25% {
-    filter: saturate(1.2) hue-rotate(18deg) brightness(1.06);
+    filter: saturate(2.4) hue-rotate(90deg) brightness(1.12) contrast(1.14);
   }
   50% {
-    filter: saturate(1.18) hue-rotate(34deg) brightness(1.03);
+    filter: saturate(2.2) hue-rotate(180deg) brightness(1.15) contrast(1.12);
   }
   75% {
-    filter: saturate(1.22) hue-rotate(14deg) brightness(1.05);
+    filter: saturate(2.4) hue-rotate(270deg) brightness(1.12) contrast(1.14);
   }
   100% {
-    filter: saturate(1.1) hue-rotate(0deg) brightness(1.02);
+    filter: saturate(2.2) hue-rotate(360deg) brightness(1.16) contrast(1.12);
   }
 }
 
@@ -413,7 +413,7 @@ a {
   }
 
   .brand-logo-img {
-    mix-blend-mode: normal;
+    filter: saturate(1.65) hue-rotate(0deg) brightness(1.03) contrast(1.05);
   }
 }
 
