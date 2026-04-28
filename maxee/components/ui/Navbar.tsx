@@ -55,8 +55,8 @@ export default function Navbar() {
               <Image
                 src="/maxee-logo-icon.png"
                 alt="Maxee logo"
-                width={44}
-                height={44}
+                width={56}
+                height={56}
                 className="brand-logo-img"
                 priority
               />
