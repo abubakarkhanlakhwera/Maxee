@@ -6,13 +6,11 @@ import {
   Sparkles, Clock, Users,
 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
-import HomeAnimations from "@/components/ui/HomeAnimations";
 
 export default function Home() {
   return (
     <main className="w-full flex-col items-center justify-center selection:bg-white/20 selection:text-white">
       <Navbar />
-      <HomeAnimations />
 
       {/* ── Hero Section ──────────────────────────────────────── */}
       <section className="relative min-h-[100dvh] w-full flex items-center justify-center pt-24 overflow-hidden">
@@ -42,7 +40,7 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center gap-4">
-            <Link href="/download" className="group flex items-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_50px_rgba(143,198,242,0.35)] pulse-glow">
+            <Link href="/download" className="group flex items-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_50px_rgba(143,198,242,0.35)]">
               <Download className="h-5 w-5" />
               Download for Windows
               <ArrowRight className="h-4 w-4 opacity-0 -ml-2 group-hover:opacity-100 group-hover:ml-0 transition-all duration-300" />
@@ -61,6 +59,8 @@ export default function Home() {
                 alt="maxee desktop app — dashboard with cost analytics and session history"
                 width={1400}
                 height={900}
+                sizes="(max-width: 768px) 92vw, (max-width: 1200px) 80vw, 900px"
+                quality={70}
                 className="w-full h-auto rounded-2xl border border-white/10 shadow-[0_20px_80px_rgba(143,198,242,0.12)]"
                 priority
               />
@@ -76,7 +76,7 @@ export default function Home() {
             ].map((stat) => (
               <div key={stat.label} className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center shimmer">
                 <p className="text-2xl font-bold text-white mb-1 tracking-tight">{stat.value}</p>
-                <p className="text-sm font-medium text-zinc-500 uppercase tracking-wide">{stat.label}</p>
+                <p className="text-sm font-medium text-zinc-300 uppercase tracking-wide">{stat.label}</p>
               </div>
             ))}
           </div>
@@ -89,7 +89,7 @@ export default function Home() {
 
           {/* ── Social Proof ──────────────────────────────────── */}
           <section data-reveal="social-proof" className="text-center">
-            <p className="text-sm font-medium text-zinc-500 uppercase tracking-widest mb-8">
+            <p className="text-sm font-medium text-zinc-300 uppercase tracking-widest mb-8">
               Built for operators who demand precision
             </p>
             <div className="flex flex-wrap items-center justify-center gap-8 md:gap-14">
@@ -110,7 +110,7 @@ export default function Home() {
                       className="h-8 w-auto opacity-60 group-hover:opacity-100 transition-opacity" 
                     />
                   ) : badge.icon ? (
-                    <div className="flex items-center gap-2 text-zinc-500 group-hover:text-zinc-300 transition-colors duration-300">
+                    <div className="flex items-center gap-2 text-zinc-300 group-hover:text-zinc-200 transition-colors duration-300">
                       <badge.icon className="h-4 w-4" />
                       <span className="text-sm font-medium">{badge.label}</span>
                     </div>
@@ -239,7 +239,7 @@ export default function Home() {
                       <h3 className="text-xl font-semibold text-white mb-2 tracking-tight">{item.title}</h3>
                       <p className="text-zinc-400 leading-relaxed">{item.desc}</p>
                     </div>
-                    <item.icon className="hidden md:block h-8 w-8 text-zinc-600 flex-shrink-0" />
+                    <item.icon className="hidden md:block h-8 w-8 text-zinc-400 flex-shrink-0" />
                   </div>
                 </div>
               ))}
@@ -382,7 +382,7 @@ export default function Home() {
                   </div>
                   <span className="text-lg font-bold text-white tracking-tight">maxee</span>
                 </div>
-                <p className="text-sm text-zinc-500 max-w-xs leading-relaxed">
+                <p className="text-sm text-zinc-300 max-w-xs leading-relaxed">
                   Meeting intelligence for operators, founders, and teams that perform best with live, reliable context.
                 </p>
               </div>
@@ -390,38 +390,38 @@ export default function Home() {
               {/* Product */}
               <div className="flex flex-col gap-3">
                 <p className="font-semibold text-white text-sm mb-1">Product</p>
-                <Link href="/download" className="text-sm text-zinc-500 hover:text-white transition-colors">Download</Link>
-                <a href="#capabilities" className="text-sm text-zinc-500 hover:text-white transition-colors">Capabilities</a>
-                <a href="#workflow" className="text-sm text-zinc-500 hover:text-white transition-colors">How It Works</a>
-                <Link href="/status" className="text-sm text-zinc-500 hover:text-white transition-colors">System Status</Link>
+                <Link href="/download" className="text-sm text-zinc-300 hover:text-white transition-colors">Download</Link>
+                <a href="#capabilities" className="text-sm text-zinc-300 hover:text-white transition-colors">Capabilities</a>
+                <a href="#workflow" className="text-sm text-zinc-300 hover:text-white transition-colors">How It Works</a>
+                <Link href="/status" className="text-sm text-zinc-300 hover:text-white transition-colors">System Status</Link>
               </div>
 
               {/* Resources */}
               <div className="flex flex-col gap-3">
                 <p className="font-semibold text-white text-sm mb-1">Resources</p>
-                <Link href="/resources/press" className="text-sm text-zinc-500 hover:text-white transition-colors">Press</Link>
-                <Link href="/support/contact" className="text-sm text-zinc-500 hover:text-white transition-colors">Support</Link>
+                <Link href="/resources/press" className="text-sm text-zinc-300 hover:text-white transition-colors">Press</Link>
+                <Link href="/support/contact" className="text-sm text-zinc-300 hover:text-white transition-colors">Support</Link>
               </div>
 
               {/* Legal */}
               <div className="flex flex-col gap-3">
                 <p className="font-semibold text-white text-sm mb-1">Legal</p>
-                <Link href="/legal/privacy-policy" className="text-sm text-zinc-500 hover:text-white transition-colors">Privacy Policy</Link>
-                <Link href="/legal/terms-of-service" className="text-sm text-zinc-500 hover:text-white transition-colors">Terms of Service</Link>
-                <Link href="/legal/subprocessors" className="text-sm text-zinc-500 hover:text-white transition-colors">Subprocessors</Link>
+                <Link href="/legal/privacy-policy" className="text-sm text-zinc-300 hover:text-white transition-colors">Privacy Policy</Link>
+                <Link href="/legal/terms-of-service" className="text-sm text-zinc-300 hover:text-white transition-colors">Terms of Service</Link>
+                <Link href="/legal/subprocessors" className="text-sm text-zinc-300 hover:text-white transition-colors">Subprocessors</Link>
               </div>
             </div>
 
             {/* Bottom bar */}
             <div className="border-t border-white/10 pt-6 pb-4 flex flex-col md:flex-row justify-between items-center gap-4">
-              <p className="text-xs text-zinc-600">
+              <p className="text-xs text-zinc-400">
                 © {new Date().getFullYear()} maxee. All rights reserved.
               </p>
               <div className="flex items-center gap-6">
-                <a href="https://github.com" target="_blank" rel="noopener noreferrer" className="text-zinc-600 hover:text-white transition-colors text-xs">
+                <a href="https://github.com" target="_blank" rel="noopener noreferrer" className="text-zinc-400 hover:text-white transition-colors text-xs">
                   GitHub
                 </a>
-                <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" className="text-zinc-600 hover:text-white transition-colors text-xs">
+                <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" className="text-zinc-400 hover:text-white transition-colors text-xs">
                   X / Twitter
                 </a>
               </div>

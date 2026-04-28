@@ -56,18 +56,28 @@ export async function POST(request: NextRequest) {
     setFlowSessionCookie = true;
   }
 
-  await logFlowEvent({
-    flowSessionId,
-    eventName: toSafeEventName(payload.eventName),
-    path: toSafePath(payload.path, request.nextUrl.pathname),
-    promoCode: typeof payload.promoCode === "string" ? payload.promoCode : null,
-    metadata: {
-      ...toSafeMetadata(payload.metadata),
-      source: "flow_api",
-    },
-  });
+  const canLog = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY,
+  );
 
-  const response = NextResponse.json({ ok: true });
+  if (canLog) {
+    try {
+      await logFlowEvent({
+        flowSessionId,
+        eventName: toSafeEventName(payload.eventName),
+        path: toSafePath(payload.path, request.nextUrl.pathname),
+        promoCode: typeof payload.promoCode === "string" ? payload.promoCode : null,
+        metadata: {
+          ...toSafeMetadata(payload.metadata),
+          source: "flow_api",
+        },
+      });
+    } catch (error) {
+      console.error("Flow tracking failed", { error });
+    }
+  }
+
+  const response = NextResponse.json({ ok: true, logged: canLog });
 
   if (setFlowSessionCookie) {
     response.cookies.set(
