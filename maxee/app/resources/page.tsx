@@ -1,4 +1,6 @@
 import Link from "next/link";
+import Image from "next/image";
+import type { Metadata } from "next";
 
 const resourceLinks = [
   {
@@ -20,7 +22,10 @@ export default function ResourcesIndexPage() {
         Back to home
       </Link>
 
-      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">Resources</h1>
+      <div className="mt-6 flex items-center gap-4">
+        <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} />
+        <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">Resources</h1>
+      </div>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
         Documentation and reference pages related to Maxee.
       </p>
@@ -30,13 +35,21 @@ export default function ResourcesIndexPage() {
           <Link
             key={item.href}
             href={item.href}
-            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6"
+            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6 flex items-start gap-4"
           >
-            <h2 className="text-xl font-semibold text-white">{item.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
+            <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} />
+            <div>
+              <h2 className="text-xl font-semibold text-white">{item.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
+            </div>
           </Link>
         ))}
       </section>
     </main>
   );
 }
+
+export const metadata: Metadata = {
+  title: "Resources — Maxee",
+  description: "Resources from Maxee — press, manifesto, docs, and downloads.",
+};

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import Image from "next/image";
+import type { Metadata } from "next";
 
 const legalLinks = [
   {
@@ -25,7 +27,10 @@ export default function LegalIndexPage() {
         Back to home
       </Link>
 
-      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">Legal</h1>
+      <div className="mt-6 flex items-center gap-4">
+        <Image src="/maxee-logo-icon.png" alt="maxee" width={40} height={40} />
+        <h1 className="text-4xl font-semibold tracking-tight text-white sm:text-5xl">Legal</h1>
+      </div>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
         Legal pages for privacy, terms, and vendor processing disclosures.
       </p>
@@ -35,13 +40,21 @@ export default function LegalIndexPage() {
           <Link
             key={item.href}
             href={item.href}
-            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6"
+            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6 flex items-start gap-4"
           >
-            <h2 className="text-xl font-semibold text-white">{item.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
+            <Image src="/maxee-logo-icon.png" alt="icon" width={28} height={28} />
+            <div>
+              <h2 className="text-xl font-semibold text-white">{item.title}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
+            </div>
           </Link>
         ))}
       </section>
     </main>
   );
 }
+
+export const metadata: Metadata = {
+  title: "Legal — Maxee",
+  description: "Legal pages for Maxee including Privacy Policy, Terms, and Subprocessors.",
+};
