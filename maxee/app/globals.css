@@ -53,26 +53,15 @@ a {
   text-decoration: none;
 }
 
-/* ── Three.js Canvas ──────────────────────────────────────────── */
-.hero-canvas {
-  position: absolute !important;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.hero-scene-shell {
+/* ── Hero Background ──────────────────────────────────────────── */
+.hero-static-bg {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.hero-scene-fallback {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(ellipse at 50% 40%, rgba(143, 198, 242, 0.06) 0%, transparent 70%);
+  background:
+    radial-gradient(60% 60% at 50% 30%, rgba(143, 198, 242, 0.16) 0%, transparent 70%),
+    radial-gradient(50% 50% at 18% 82%, rgba(17, 213, 191, 0.14) 0%, transparent 68%),
+    radial-gradient(40% 40% at 82% 18%, rgba(248, 217, 164, 0.12) 0%, transparent 66%),
+    linear-gradient(180deg, rgba(6, 10, 16, 0.85) 0%, rgba(2, 4, 8, 1) 100%);
 }
 
 /* ── Bento Cards ──────────────────────────────────────────────── */

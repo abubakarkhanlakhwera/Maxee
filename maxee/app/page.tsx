@@ -5,7 +5,6 @@ import {
   ArrowRight, CheckCircle2, Lock, Eye, BarChart3,
   Sparkles, Clock, Users,
 } from "lucide-react";
-import HeroScene from "@/components/three/HeroScene";
 import Navbar from "@/components/ui/Navbar";
 import HomeAnimations from "@/components/ui/HomeAnimations";
 
@@ -17,9 +16,7 @@ export default function Home() {
 
       {/* ── Hero Section ──────────────────────────────────────── */}
       <section className="relative min-h-[100dvh] w-full flex items-center justify-center pt-24 overflow-hidden">
-        <div className="absolute inset-0 z-0 pointer-events-none">
-          <HeroScene />
-        </div>
+        <div className="absolute inset-0 z-0 pointer-events-none hero-static-bg" aria-hidden="true" />
         <div className="absolute inset-0 z-[1] bg-[#020408]/55" aria-hidden="true" />
         <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-[#020408] to-transparent z-[2]" />
 
