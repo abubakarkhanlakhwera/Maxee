@@ -1,9 +1,12 @@
 import "server-only";
 
+import { timingSafeEqual } from "node:crypto";
+
 import { createClient } from "@supabase/supabase-js";
 
 import {
-  getAdminAllowedEmails,
+  getAdminAccessCode,
+  getAdminAllowedEmail,
   getSupabaseAnonKey,
   getSupabaseUrl,
 } from "@/lib/admin-config";
@@ -11,6 +14,28 @@ import {
 export type AdminAuthResult =
   | { ok: true; user: { id: string; email: string } }
   | { ok: false; status: number; error: string };
+
+export function isAdminAccessValid(candidate: string): boolean {
+  if (!candidate) {
+    return false;
+  }
+
+  let expected: string;
+  try {
+    expected = getAdminAccessCode();
+  } catch {
+    return false;
+  }
+
+  const candidateBytes = Buffer.from(candidate);
+  const expectedBytes = Buffer.from(expected);
+
+  if (candidateBytes.length !== expectedBytes.length) {
+    return false;
+  }
+
+  return timingSafeEqual(candidateBytes, expectedBytes);
+}
 
 export async function authorizeAdminRequest(request: Request): Promise<AdminAuthResult> {
   const authHeader = request.headers.get("authorization") || "";
@@ -26,11 +51,11 @@ export async function authorizeAdminRequest(request: Request): Promise<AdminAuth
 
   let supabaseUrl = "";
   let anonKey = "";
-  let allowedEmails: string[] = [];
+  let allowedEmail = "";
   try {
     supabaseUrl = getSupabaseUrl();
     anonKey = getSupabaseAnonKey();
-    allowedEmails = getAdminAllowedEmails();
+    allowedEmail = getAdminAllowedEmail();
   } catch (err) {
     const message = err instanceof Error ? err.message : "Server configuration error.";
     return { ok: false, status: 500, error: message };
@@ -57,12 +82,7 @@ export async function authorizeAdminRequest(request: Request): Promise<AdminAuth
     return { ok: false, status: 401, error: "Invalid or expired session." };
   }
 
-  const normalizedEmail = userEmail.trim().toLowerCase();
-  const isAllowed =
-    normalizedEmail.length > 0 &&
-    allowedEmails.some((email) => email.toLowerCase() === normalizedEmail);
-
-  if (!isAllowed) {
+  if (!userEmail || userEmail.toLowerCase() !== allowedEmail.toLowerCase()) {
     return { ok: false, status: 403, error: "Not authorized for admin access." };
   }
 

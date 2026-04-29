@@ -14,32 +14,12 @@ export function requireServerEnv(name: string): string {
   return value;
 }
 
-const DEFAULT_ADMIN_EMAILS = ["abubakarkhanlakhwara@gmail.com"];
-
-function parseEmailList(value: string | undefined): string[] {
-  if (!value) return [];
-  return value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-}
-
-export function getAdminAllowedEmails(): string[] {
-  const explicit = parseEmailList(process.env.MAXEE_ADMIN_EMAILS);
-  if (explicit.length > 0) return explicit;
-
-  const legacy = parseEmailList(process.env.MAXEE_ADMIN_EMAIL);
-  if (legacy.length > 0) return legacy;
-
-  return DEFAULT_ADMIN_EMAILS;
+export function getAdminAccessCode(): string {
+  return requireServerEnv("MAXEE_ADMIN_ACCESS_CODE");
 }
 
 export function getAdminAllowedEmail(): string {
-  const emails = getAdminAllowedEmails();
-  if (emails.length === 0) {
-    throw new Error("Missing required admin email configuration.");
-  }
-  return emails[0];
+  return requireServerEnv("MAXEE_ADMIN_EMAIL");
 }
 
 export function getSupabaseUrl(): string {
