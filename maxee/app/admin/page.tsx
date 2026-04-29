@@ -586,6 +586,7 @@ export default function AdminPage() {
                       ...prev,
                       expiresAt: event.target.value,
                     }))
+                  }
                   className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
                 />
               </label>

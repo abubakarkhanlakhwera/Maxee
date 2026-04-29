@@ -14,10 +14,6 @@ export function requireServerEnv(name: string): string {
   return value;
 }
 
-export function getAdminAccessCode(): string {
-  return requireServerEnv("MAXEE_ADMIN_ACCESS_CODE");
-}
-
 const DEFAULT_ADMIN_EMAILS = ["abubakarkhanlakhwara@gmail.com"];
 
 function parseEmailList(value: string | undefined): string[] {

@@ -1,11 +1,8 @@
 import "server-only";
 
-import { timingSafeEqual } from "node:crypto";
-
 import { createClient } from "@supabase/supabase-js";
 
 import {
-  getAdminAccessCode,
   getAdminAllowedEmails,
   getSupabaseAnonKey,
   getSupabaseUrl,
@@ -14,28 +11,6 @@ import {
 export type AdminAuthResult =
   | { ok: true; user: { id: string; email: string } }
   | { ok: false; status: number; error: string };
-
-export function isAdminAccessValid(candidate: string): boolean {
-  if (!candidate) {
-    return false;
-  }
-
-  let expected: string;
-  try {
-    expected = getAdminAccessCode();
-  } catch {
-    return false;
-  }
-
-  const candidateBytes = Buffer.from(candidate);
-  const expectedBytes = Buffer.from(expected);
-
-  if (candidateBytes.length !== expectedBytes.length) {
-    return false;
-  }
-
-  return timingSafeEqual(candidateBytes, expectedBytes);
-}
 
 export async function authorizeAdminRequest(request: Request): Promise<AdminAuthResult> {
   const authHeader = request.headers.get("authorization") || "";
