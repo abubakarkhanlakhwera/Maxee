@@ -22,13 +22,15 @@ export interface ThreadSummary {
   updated_at: string;
 }
 
-export const useThreads = () => {
+export const useThreads = (options?: { enabled?: boolean }) => {
+  const enabled = options?.enabled ?? true;
   const [threads, setThreads] = useState<ThreadSummary[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadedRef = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (!enabled) return;
     // Skip API call if not authenticated — avoids 401 spam from overlay window
     if (!api.hasAuthSession()) return;
     setIsLoading(true);
@@ -53,15 +55,16 @@ export const useThreads = () => {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [enabled]);
 
   // Load once on mount
   useEffect(() => {
+    if (!enabled) return;
     if (!loadedRef.current) {
       loadedRef.current = true;
       refresh();
     }
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   const remove = useCallback(
     async (id: string) => {

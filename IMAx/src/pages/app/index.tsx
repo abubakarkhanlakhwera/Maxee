@@ -3,7 +3,7 @@ import { ChatArea } from "./components/completion/ChatArea";
 import { CompletionInput } from "./components/completion/CompletionInput";
 import { TranscriptPanel } from "@/components/TranscriptPanel";
 import { ThreadList } from "@/components/ThreadList";
-import { useAppOverlay, useCompletion, useSystemAudio, useThreads, useModes, useShortcuts } from "@/hooks";
+import { useAppOverlay, useCompletion, useSystemAudio, useThreads, useModes, useShortcuts, usePromoAccess } from "@/hooks";
 import { useApp } from "@/contexts/app.context";
 import { ModeSelector } from "@/components/ModeSelector";
 import { ScreenPicker } from "@/components/ScreenPicker";
@@ -84,7 +84,8 @@ const App = () => {
   const { status, endSession, pauseSession, elapsed, currentSession, updateSessionMeta } = useSession();
   const completion = useCompletion(currentSession?.id);
   const systemAudio = useSystemAudio();
-  const threadList = useThreads();
+  const { hasAccess: hasPromoAccess } = usePromoAccess();
+  const threadList = useThreads({ enabled: hasPromoAccess });
   // Register global shortcuts on mount — reads bindings from localStorage
   // and calls invoke("update_shortcuts") to register them with the OS.
   useShortcuts();

@@ -22,12 +22,13 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLinkIcon,
+  KeyRound,
 } from "lucide-react";
 import { useState, useEffect, useRef, useMemo } from "react";
 import moment from "moment";
 import { useParams, useNavigate } from "react-router-dom";
 import { PageLayout } from "@/layouts";
-import { useChatCompletion } from "@/hooks";
+import { useChatCompletion, usePromoAccess } from "@/hooks";
 import { useApp } from "@/contexts/app.context";
 import { exportConversation, deleteConversation } from "@/lib/api";
 import { useSession } from "@/contexts/session.context";
@@ -47,8 +48,8 @@ const View = () => {
   const navigate = useNavigate();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { sessions, resumeSession, startSession } = useSession();
-
-  const completion = useChatCompletion(conversationId as string);
+  const { hasAccess, loading: promoLoading } = usePromoAccess();
+  const completion = useChatCompletion(conversationId as string, { enabled: hasAccess });
   const { selectedAIProvider } = useApp();
   const [isDownloaded, setIsDownloaded] = useState(false);
   const [reasoningEnabled, setReasoningEnabled] = useState(true);
@@ -173,6 +174,40 @@ const View = () => {
       }
     }
   };
+
+  if (promoLoading) {
+    return (
+      <PageLayout
+        title="Conversation"
+        description="Chat history"
+      >
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Checking promo access...
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (!hasAccess) {
+    return (
+      <PageLayout
+        title="Conversation"
+        description="Chat history"
+      >
+        <div className="flex flex-col items-center gap-4 py-12">
+          <Empty
+            icon={KeyRound}
+            title="Promo access required"
+            description="Redeem a promo code in Settings to view chat history."
+          />
+          <Button variant="outline" onClick={() => navigate("/settings")}>
+            Open Settings
+          </Button>
+        </div>
+      </PageLayout>
+    );
+  }
 
   return (
     <PageLayout

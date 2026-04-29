@@ -10,7 +10,8 @@ import type { ChatConversation } from "@/types/completion";
 
 const PAGE_SIZE = 30;
 
-export const useHistory = () => {
+export const useHistory = (options?: { enabled?: boolean }) => {
+  const enabled = options?.enabled ?? true;
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -22,6 +23,7 @@ export const useHistory = () => {
     search?: string,
     options?: { append?: boolean; offset?: number }
   ) => {
+    if (!enabled) return;
     const append = options?.append ?? false;
     const nextOffset = options?.offset ?? 0;
     if (append) {
@@ -50,23 +52,24 @@ export const useHistory = () => {
         setIsLoading(false);
       }
     }
-  }, []);
+  }, [enabled]);
 
   const searchConversations = useCallback(
     async (query: string) => {
       setSearchQuery(query);
+      if (!enabled) return;
       await loadConversations(query, { append: false, offset: 0 });
     },
-    [loadConversations]
+    [enabled, loadConversations]
   );
 
   const loadMoreConversations = useCallback(async () => {
-    if (isLoading || isLoadingMore || !hasMore) return;
+    if (!enabled || isLoading || isLoadingMore || !hasMore) return;
     await loadConversations(searchQuery || undefined, {
       append: true,
       offset,
     });
-  }, [hasMore, isLoading, isLoadingMore, loadConversations, offset, searchQuery]);
+  }, [enabled, hasMore, isLoading, isLoadingMore, loadConversations, offset, searchQuery]);
 
   const removeConversation = useCallback(
     async (id: string) => {
@@ -132,8 +135,9 @@ export const useHistory = () => {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     loadConversations(undefined, { append: false, offset: 0 });
-  }, [loadConversations]);
+  }, [enabled, loadConversations]);
 
   return {
     conversations,

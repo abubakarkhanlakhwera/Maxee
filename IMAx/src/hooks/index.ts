@@ -1,6 +1,7 @@
 export { useApp } from "@/contexts/app.context";
 export { useTheme } from "@/contexts/theme.context";
 export { useHistory } from "./useHistory";
+export { usePromoAccess } from "./usePromoAccess";
 export { useSystemPrompts } from "./useSystemPrompts";
 export { useCompletion } from "./useCompletion";
 export { useChatCompletion } from "./useChatCompletion";

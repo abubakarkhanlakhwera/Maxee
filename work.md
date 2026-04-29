@@ -49,12 +49,6 @@
 - Add an admin page to manage promo codes.
 - Promo code entry should happen in the desktop Tauri app (IMAx), not on the web download flow.
 
-## Implementation notes
-- Web download no longer requires a promo gate; direct download CTA in [maxee/app/download/page.tsx](maxee/app/download/page.tsx).
-- Download redirect no longer checks the promo cookie in [maxee/app/api/download/route.ts](maxee/app/api/download/route.ts).
-- Desktop promo redemption endpoints added in [IMAx/backend/routers/promo.py](IMAx/backend/routers/promo.py) and registered in [IMAx/backend/main.py](IMAx/backend/main.py).
-- Desktop settings now include promo entry UI in [IMAx/src/pages/settings/components/PromoAccess.tsx](IMAx/src/pages/settings/components/PromoAccess.tsx) and [IMAx/src/pages/settings/index.tsx](IMAx/src/pages/settings/index.tsx).
-
 ## Cross-app trace correlation
 - Promo redemption logs attach `flow_session_id` metadata for correlation with IMAx traces (see [maxee/app/download/actions.ts](maxee/app/download/actions.ts) and [maxee/lib/admin-data.ts](maxee/lib/admin-data.ts)).
 

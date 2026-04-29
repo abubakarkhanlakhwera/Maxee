@@ -10,15 +10,7 @@ export const metadata: Metadata = {
   description: "Download the latest maxee desktop installer for Windows.",
 };
 
-export default async function DownloadPage({
-  searchParams,
-}: {
-  searchParams?: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const resolvedSearchParams = searchParams ? await searchParams : {};
-  const promoRequired =
-    resolvedSearchParams.promo === "required" ? "Promo access is required before download." : null;
-
+export default function DownloadPage() {
   return (
     <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-24 pt-24 sm:px-10">
       <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
@@ -33,12 +25,6 @@ export default async function DownloadPage({
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
           Install the production Windows build for your device.
         </p>
-
-        {promoRequired ? (
-          <div className="mt-6 rounded-2xl border border-amber-300/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-            {promoRequired}
-          </div>
-        ) : null}
 
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <a

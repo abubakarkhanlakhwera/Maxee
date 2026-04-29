@@ -1,15 +1,25 @@
 import { useState, useRef, useEffect } from "react";
-import { Badge, Input, Card, Empty } from "@/components";
-import { useHistory } from "@/hooks";
+import { Badge, Button, Input, Card, Empty } from "@/components";
+import { useHistory, usePromoAccess } from "@/hooks";
 import { PageLayout } from "@/layouts";
 import { updateConversation } from "@/lib/api";
-import { MessageCircleIcon, Search, PlayIcon, PauseCircleIcon, PencilIcon, CheckIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  Search,
+  PlayIcon,
+  PauseCircleIcon,
+  PencilIcon,
+  CheckIcon,
+  KeyRound,
+  Loader2,
+} from "lucide-react";
 import moment from "moment";
 import { useNavigate } from "react-router-dom";
 import { useSession } from "@/contexts/session.context";
 
 const Chats = () => {
-  const conversations = useHistory();
+  const { hasAccess, loading: promoLoading } = usePromoAccess();
+  const conversations = useHistory({ enabled: hasAccess });
   const navigate = useNavigate();
   const { sessions, resumeSession } = useSession();
 
@@ -62,6 +72,41 @@ const Chats = () => {
       }
     })();
   };
+
+  if (promoLoading) {
+    return (
+      <PageLayout
+        title="All conversations"
+        description="View all your conversations"
+      >
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Checking promo access...
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (!hasAccess) {
+    return (
+      <PageLayout
+        title="All conversations"
+        description="View all your conversations"
+      >
+        <div className="flex flex-col items-center gap-4 py-12">
+          <Empty
+            icon={KeyRound}
+            title="Promo access required"
+            description="Redeem a promo code in Settings to view chat history."
+          />
+          <Button variant="outline" onClick={() => navigate("/settings")}
+          >
+            Open Settings
+          </Button>
+        </div>
+      </PageLayout>
+    );
+  }
 
   // Group conversations by date
   const groupedConversations = conversations.conversations.reduce(

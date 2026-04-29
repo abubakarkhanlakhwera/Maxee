@@ -8,7 +8,8 @@ import {
   submitTraceFeedback,
 } from "@/lib/api";
 import { PageLayout } from "@/layouts";
-import { Card, Badge, Empty, Input } from "@/components";
+import { Button, Card, Badge, Empty, Input } from "@/components";
+import { usePromoAccess } from "@/hooks";
 import {
   ActivityIcon,
   Search,
@@ -22,6 +23,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   Loader2,
+  KeyRound,
   BarChart3Icon,
   GaugeIcon,
   LayersIcon,
@@ -30,6 +32,7 @@ import {
 } from "lucide-react";
 import moment from "moment";
 import { useSession, type Session } from "@/contexts/session.context";
+import { useNavigate } from "react-router-dom";
 
 const TRACE_PAGE_SIZE = 60;
 
@@ -697,7 +700,9 @@ const SessionTraceGroup = ({
 // ── Main Page ───────────────────────────────────────────────────────────
 
 const Traces = () => {
+  const navigate = useNavigate();
   const { sessions } = useSession();
+  const { hasAccess, loading: promoLoading } = usePromoAccess();
   const [isLoading, setIsLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState("all");
@@ -739,6 +744,7 @@ const Traces = () => {
 
   const loadSessionTraces = useCallback(
     async (sessionId: string) => {
+      if (!hasAccess) return;
       if (sessionTraces[sessionId]) return; // already loaded
       setLoadingSessionId(sessionId);
       try {
@@ -766,10 +772,11 @@ const Traces = () => {
         setLoadingSessionId(null);
       }
     },
-    [sessionTraces, sessions],
+    [hasAccess, sessionTraces, sessions],
   );
 
   const loadAllTraces = useCallback(async (append = false) => {
+    if (!hasAccess) return;
     const nextOffset = append ? allTracesOffset : 0;
     if (append) {
       setIsLoadingMoreTraces(true);
@@ -809,7 +816,7 @@ const Traces = () => {
         setIsLoading(false);
       }
     }
-  }, [allTracesOffset, period]);
+  }, [allTracesOffset, hasAccess, period]);
 
   const loadMoreAllTraces = useCallback(async () => {
     if (isLoading || isLoadingMoreTraces || !allTracesHasMore) return;
@@ -817,6 +824,7 @@ const Traces = () => {
   }, [allTracesHasMore, isLoading, isLoadingMoreTraces, loadAllTraces]);
 
   const loadAnalytics = useCallback(async () => {
+    if (!hasAccess) return;
     try {
       const [summaryData, percentilesData, modelsData] =
         await Promise.all([
@@ -830,20 +838,23 @@ const Traces = () => {
     } catch (error) {
       console.error("Failed to fetch analytics:", error);
     }
-  }, [period]);
+  }, [hasAccess, period]);
 
   useEffect(() => {
+    if (!hasAccess) return;
     loadAnalytics();
-  }, [loadAnalytics]);
+  }, [hasAccess, loadAnalytics]);
 
   useEffect(() => {
+    if (!hasAccess) return;
     if (viewMode === "all" && !allTracesLoaded) {
       loadAllTraces();
     }
-  }, [viewMode, allTracesLoaded, loadAllTraces]);
+  }, [hasAccess, viewMode, allTracesLoaded, loadAllTraces]);
 
   // When selecting a session, load its traces
   const handleSelectSession = (sessionId: string) => {
+    if (!hasAccess) return;
     if (selectedSessionId === sessionId) {
       setSelectedSessionId(null);
     } else {
@@ -859,6 +870,40 @@ const Traces = () => {
       t.provider_key?.toLowerCase().includes(search.toLowerCase()) ||
       t.id?.toLowerCase().includes(search.toLowerCase()),
   );
+
+  if (promoLoading) {
+    return (
+      <PageLayout
+        title="Traces"
+        description="LangSmith-style observability — track every AI request with latency, cost, and status"
+      >
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Checking promo access...
+        </div>
+      </PageLayout>
+    );
+  }
+
+  if (!hasAccess) {
+    return (
+      <PageLayout
+        title="Traces"
+        description="LangSmith-style observability — track every AI request with latency, cost, and status"
+      >
+        <div className="flex flex-col items-center gap-4 py-12">
+          <Empty
+            icon={KeyRound}
+            title="Promo access required"
+            description="Redeem a promo code in Settings to view trace history and analytics."
+          />
+          <Button variant="outline" onClick={() => navigate("/settings")}>
+            Open Settings
+          </Button>
+        </div>
+      </PageLayout>
+    );
+  }
 
   return (
     <PageLayout

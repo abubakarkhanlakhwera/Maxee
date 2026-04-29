@@ -12,6 +12,7 @@ import {
 import { Header } from "@/components";
 import { ImageCropDialog } from "@/components/ImageCropDialog";
 import { useAuthContext } from "@/contexts";
+import { usePromoAccess } from "@/hooks";
 import {
   fetchProfile,
   updateProfile as apiUpdateProfile,
@@ -23,6 +24,7 @@ import {
   Camera,
   Save,
   Loader2,
+  KeyRound,
   User,
   Mail,
   Building2,
@@ -76,6 +78,7 @@ interface TraceItem {
 const Profile = () => {
   const { session, logout, updateSession } = useAuthContext();
   const navigate = useNavigate();
+  const { hasAccess: hasPromoAccess, loading: promoLoading } = usePromoAccess();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -101,13 +104,14 @@ const Profile = () => {
 
   // Load profile on mount
   useEffect(() => {
+    let active = true;
+
     const loadProfile = async () => {
+      setLoading(true);
       try {
-        const [profile, conversationsRes, tracesRes] = await Promise.all([
-          fetchProfile(),
-          fetchConversations({ limit: 5, offset: 0 }),
-          fetchTraces({ limit: 5, offset: 0 }),
-        ]);
+        const profile = await fetchProfile();
+
+        if (!active) return;
 
         setForm({
           full_name: profile.full_name || session?.fullName || "",
@@ -119,9 +123,7 @@ const Profile = () => {
           location: profile.location || "",
           website: profile.website || "",
         });
-        setRecentConversations((conversationsRes?.conversations || []) as ConversationItem[]);
-        setRecentTraces((tracesRes?.traces || []) as TraceItem[]);
-        setActivityError("");
+
         // Set avatar: prefer local base64, then Google avatar
         if (profile.avatar_base64) {
           setAvatarPreview(profile.avatar_base64);
@@ -130,23 +132,49 @@ const Profile = () => {
         } else if (session?.avatarUrl) {
           setAvatarPreview(session.avatarUrl);
         }
+
+        if (!promoLoading && hasPromoAccess) {
+          const [conversationsRes, tracesRes] = await Promise.all([
+            fetchConversations({ limit: 5, offset: 0 }),
+            fetchTraces({ limit: 5, offset: 0 }),
+          ]);
+          if (!active) return;
+          setRecentConversations((conversationsRes?.conversations || []) as ConversationItem[]);
+          setRecentTraces((tracesRes?.traces || []) as TraceItem[]);
+          setActivityError("");
+        } else {
+          setRecentConversations([]);
+          setRecentTraces([]);
+          setActivityError("");
+        }
       } catch {
+        if (!active) return;
         // If backend is down, use session data
         setForm((prev) => ({
           ...prev,
           full_name: session?.fullName || "",
           email: session?.email || "",
         }));
-        setActivityError("Could not load recent chats and traces right now.");
+        if (hasPromoAccess && !promoLoading) {
+          setActivityError("Could not load recent chats and traces right now.");
+        } else {
+          setActivityError("");
+        }
         if (session?.avatarUrl) {
           setAvatarPreview(session.avatarUrl);
         }
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
+
     loadProfile();
-  }, [session?.fullName, session?.email, session?.avatarUrl]);
+    return () => {
+      active = false;
+    };
+  }, [hasPromoAccess, promoLoading, session?.fullName, session?.email, session?.avatarUrl]);
 
   const handleChange = (
     field: keyof ProfileFormData,
@@ -436,52 +464,70 @@ const Profile = () => {
           description="Your recent chats and traces/cost logs"
           isMainTitle={false}
         />
+        {promoLoading ? (
+          <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" />
+            Checking promo access...
+          </div>
+        ) : !hasPromoAccess ? (
+          <div className="mt-4 flex flex-col gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+            <div className="flex items-center gap-2 font-medium">
+              <KeyRound className="size-4" />
+              Promo access required to view chats and traces.
+            </div>
+            <Button variant="outline" onClick={() => navigate("/settings")}>
+              Open Settings
+            </Button>
+          </div>
+        ) : (
+          <>
+            {activityError && (
+              <p className="mt-4 text-sm text-destructive">{activityError}</p>
+            )}
 
-        {activityError && (
-          <p className="mt-4 text-sm text-destructive">{activityError}</p>
+            <div className="mt-4 grid gap-6 lg:grid-cols-2">
+              <div>
+                <h3 className="text-sm font-medium">Recent Chats</h3>
+                {recentConversations.length === 0 ? (
+                  <p className="mt-2 text-sm text-muted-foreground">No chats yet.</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {recentConversations.map((chat) => (
+                      <li key={chat.id} className="rounded-md border border-border p-2 text-sm">
+                        <p className="font-medium line-clamp-1">{chat.title || "Untitled chat"}</p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {chat.updated_at
+                            ? new Date(chat.updated_at).toLocaleString()
+                            : "Updated time unavailable"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div>
+                <h3 className="text-sm font-medium">Recent Traces / Cost Logs</h3>
+                {recentTraces.length === 0 ? (
+                  <p className="mt-2 text-sm text-muted-foreground">No traces yet.</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {recentTraces.map((trace) => (
+                      <li key={trace.id} className="rounded-md border border-border p-2 text-sm">
+                        <p className="font-medium line-clamp-1">
+                          {(trace.provider_key || "provider") + " / " + (trace.model || "model")}
+                        </p>
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          Cost: ${Number(trace.total_cost_usd || 0).toFixed(6)} | Status: {trace.status || "unknown"}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </>
         )}
-
-        <div className="mt-4 grid gap-6 lg:grid-cols-2">
-          <div>
-            <h3 className="text-sm font-medium">Recent Chats</h3>
-            {recentConversations.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">No chats yet.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {recentConversations.map((chat) => (
-                  <li key={chat.id} className="rounded-md border border-border p-2 text-sm">
-                    <p className="font-medium line-clamp-1">{chat.title || "Untitled chat"}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {chat.updated_at
-                        ? new Date(chat.updated_at).toLocaleString()
-                        : "Updated time unavailable"}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-
-          <div>
-            <h3 className="text-sm font-medium">Recent Traces / Cost Logs</h3>
-            {recentTraces.length === 0 ? (
-              <p className="mt-2 text-sm text-muted-foreground">No traces yet.</p>
-            ) : (
-              <ul className="mt-2 space-y-2">
-                {recentTraces.map((trace) => (
-                  <li key={trace.id} className="rounded-md border border-border p-2 text-sm">
-                    <p className="font-medium line-clamp-1">
-                      {(trace.provider_key || "provider") + " / " + (trace.model || "model")}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Cost: ${Number(trace.total_cost_usd || 0).toFixed(6)} | Status: {trace.status || "unknown"}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </div>
       </Card>
 
       {/* Save Button */}

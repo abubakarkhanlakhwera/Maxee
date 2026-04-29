@@ -9,7 +9,11 @@ import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
 import { useApiKeys } from "./useApiKeys";
 import { useModes } from "./useModes";
 
-export const useChatCompletion = (conversationId: string) => {
+export const useChatCompletion = (
+  conversationId: string,
+  options?: { enabled?: boolean }
+) => {
+  const enabled = options?.enabled ?? true;
   const { systemPrompt, selectedAIProvider } = useApp();
   const { getApiKey } = useApiKeys();
   const { activeMode } = useModes();
@@ -29,7 +33,7 @@ export const useChatCompletion = (conversationId: string) => {
 
   // Load existing conversation
   const loadConversation = useCallback(async () => {
-    if (!conversationId) return;
+    if (!enabled || !conversationId) return;
     try {
       const result = await fetchConversation(conversationId);
       if (result?.conversation) {
@@ -54,11 +58,12 @@ export const useChatCompletion = (conversationId: string) => {
     } catch (err) {
       console.error("Failed to load conversation:", err);
     }
-  }, [conversationId]);
+  }, [conversationId, enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     loadConversation();
-  }, [loadConversation]);
+  }, [enabled, loadConversation]);
 
   const stopGeneration = useCallback(() => {
     if (abortControllerRef.current) {
@@ -70,6 +75,7 @@ export const useChatCompletion = (conversationId: string) => {
 
   const submitMessage = useCallback(
     async (messageText?: string, options?: { reasoning_effort?: string; web_search?: boolean }) => {
+      if (!enabled) return;
       const text = messageText || input;
       const reasoningEffort = options?.reasoning_effort;
       const webSearch = options?.web_search;
@@ -224,7 +230,7 @@ export const useChatCompletion = (conversationId: string) => {
         setIsLoading(false);
       }
     },
-    [input, attachedFiles, messages, conversationId, systemPrompt, selectedAIProvider, activeMode]
+    [enabled, input, attachedFiles, messages, conversationId, systemPrompt, selectedAIProvider, activeMode]
   );
 
   const addFiles = useCallback(

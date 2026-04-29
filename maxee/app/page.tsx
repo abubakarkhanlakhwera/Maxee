@@ -251,13 +251,13 @@ export default function Home() {
           {/* ── Access / Promo Gate ────────────────────────────── */}
           <section id="access" className="scroll-mt-32" data-reveal="access">
             <div className="mb-14">
-              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">Get Access</p>
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#11d5bf] mb-4">Download</p>
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white max-w-4xl">
-                Enter your access code to unlock maxee.
+                Download maxee and get started in minutes.
               </h2>
               <p className="mt-4 text-lg text-zinc-400 max-w-2xl">
-                maxee is currently available to select users with an access code.
-                Enter your code on the download page to unlock the installer.
+                The desktop app is available for Windows. Download the installer and sign in to
+                start your first session.
               </p>
             </div>
 
@@ -266,7 +266,7 @@ export default function Home() {
                 {
                   icon: Download,
                   title: "Download the app",
-                  desc: "Get the Windows installer after entering your access code. 9 MB, installs in under a minute.",
+                  desc: "Get the Windows installer. 9 MB, installs in under a minute.",
                 },
                 {
                   icon: Key,
