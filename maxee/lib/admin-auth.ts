@@ -78,7 +78,7 @@ export async function authorizeAdminRequest(request: Request): Promise<AdminAuth
     }
     userEmail = data.user.email || "";
     userId = data.user.id;
-  } catch (err) {
+  } catch {
     return { ok: false, status: 401, error: "Invalid or expired session." };
   }
 

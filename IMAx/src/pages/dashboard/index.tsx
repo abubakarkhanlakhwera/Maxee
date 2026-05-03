@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useSession } from "@/contexts/session.context";
 import { SYNC_HEARTBEAT_EVENT, SYNC_HEARTBEAT_KEY } from "@/lib/storage/sync-heartbeat";
-import { PlayIcon, Loader2, PauseIcon } from "lucide-react";
+import { PlayIcon, Loader2, PauseIcon, KeyRound } from "lucide-react";
+import { usePromoAccess } from "@/hooks";
 
 interface PeriodSummary {
   total_requests: number;
@@ -49,8 +50,19 @@ const Dashboard = () => {
   const lastRefreshAtRef = useRef(0);
 
   const { status, startSession, endSession, pauseSession, resumeSession, renameSession, elapsed, sessions, currentSession } = useSession();
+  const {
+    hasAccess: hasAnalyticsAccess,
+    loading: analyticsAccessLoading,
+  } = usePromoAccess();
 
   const fetchData = useCallback(async () => {
+    if (!hasAnalyticsAccess) {
+      setSummary(null);
+      setDailyCosts([]);
+      setModelUsage([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [summaryData, dailyData, modelData] = await Promise.all([
@@ -66,11 +78,13 @@ const Dashboard = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [hasAnalyticsAccess]);
 
   useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+    if (!analyticsAccessLoading) {
+      fetchData();
+    }
+  }, [analyticsAccessLoading, fetchData]);
 
   const refreshDashboardData = useCallback(() => {
     const now = Date.now();
@@ -296,13 +310,39 @@ const Dashboard = () => {
       <div className="flex-1 overflow-y-auto">
         <div className="px-4 sm:px-6 py-6 flex flex-col gap-6">
           {/* Cost Analytics Overview */}
-          <CostOverview
-            loading={loading}
-            onRefresh={fetchData}
-            summary={summary}
-            dailyCosts={dailyCosts}
-            modelUsage={modelUsage}
-          />
+          {analyticsAccessLoading ? (
+            <div className="flex items-center gap-2 rounded-xl border border-border/70 px-4 py-6 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" />
+              Checking analytics access...
+            </div>
+          ) : hasAnalyticsAccess ? (
+            <CostOverview
+              loading={loading}
+              onRefresh={fetchData}
+              summary={summary}
+              dailyCosts={dailyCosts}
+              modelUsage={modelUsage}
+            />
+          ) : (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <KeyRound className="mt-0.5 size-4 text-amber-500" />
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">
+                      Analytics access required
+                    </h2>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Redeem a user-bound code to unlock cost dashboards and traces.
+                    </p>
+                  </div>
+                </div>
+                <Button variant="outline" onClick={() => { window.location.href = "/settings"; }}>
+                  Open Settings
+                </Button>
+              </div>
+            </div>
+          )}
 
           {/* Session History */}
           <div className="min-h-90">

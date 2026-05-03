@@ -1,17 +1,32 @@
-# Tauri + React + Typescript
+# IMAx Desktop App
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+IMAx is the main desktop application for maxee. It combines a Tauri shell,
+React dashboard and overlay UI, and a FastAPI sidecar backend.
 
-## Recommended IDE Setup
+## Launch Model
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+- Users authenticate with Supabase Auth before using user-owned data features.
+- Core assistant workflows use local SQLite first and continue to support
+  offline use after authentication.
+- Cost logs and traces are always recorded by the backend.
+- Cost dashboards, detailed cost logs, traces, and trace analytics require an
+  active user-bound `analytics` entitlement.
+- The backend enforces locked analytics routes with HTTP 403 and code
+  `ANALYTICS_LOCKED`; UI hiding alone is not sufficient.
 
-## Backend URL / Vercel Setup
+## Local Development
 
-1. Deploy the backend folder as a Vercel project using [backend/vercel.json](backend/vercel.json).
-2. In the frontend app, set `VITE_BACKEND_URL` (see [.env.example](.env.example)) to your deployed backend URL.
-3. In backend env vars, set `CORS_ORIGINS` (and optionally `CORS_ORIGIN_REGEX`) to include your frontend domain(s).
+1. Install frontend dependencies in this directory.
+2. Install backend dependencies from `backend/requirements.txt`.
+3. Configure environment variables from `.env.example` and
+   `backend/.env.example`.
+4. Run the FastAPI backend and Vite frontend for browser development, or run
+   the Tauri app for desktop validation.
 
-Example backend URL:
+## Verification
 
-`https://your-backend.vercel.app`
+- `npm run build`
+- `uvicorn backend.main:app`
+- Windows Tauri debug build before desktop release
+- Locked analytics check: unauthenticated or non-entitled users cannot read
+  `/api/logs/*` or `/api/traces/*`

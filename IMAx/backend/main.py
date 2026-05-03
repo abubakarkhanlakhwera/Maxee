@@ -48,14 +48,13 @@ async def lifespan(app: FastAPI):
 
     # Pre-configure sync service if Supabase credentials are available.
     # Actual polling starts when a user authenticates (POST /api/sync/start).
-    # Prefer service_role_key if available for long-lived desktop sync.
-    # Sync operations are explicitly user-scoped in SyncService.
+    # Desktop sync uses the anon key plus the authenticated user's token.
+    # Service-role credentials must stay out of packaged desktop builds.
     sync_service = get_sync_service()
     db = get_db()
     if settings.supabase_url and settings.supabase_anon_key:
         try:
-            sync_key = settings.supabase_service_role_key or settings.supabase_anon_key
-            client = get_supabase_from_settings(settings.supabase_url, sync_key)
+            client = get_supabase_from_settings(settings.supabase_url, settings.supabase_anon_key)
             sync_service.configure(client, settings.supabase_sync_interval_sec)
             logger.info("Supabase sync pre-configured — will start when user authenticates.")
         except Exception as e:

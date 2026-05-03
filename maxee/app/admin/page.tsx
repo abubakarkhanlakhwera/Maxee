@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
+import { KeyRound, Loader2, LogOut } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 
 import type {
@@ -34,8 +34,19 @@ function PromoCodeTableRow({
     <tr className="border-b border-white/8 text-sm text-zinc-200">
       <td className="px-3 py-3 font-mono text-xs text-[#f8d9a4]">{promo.code}</td>
       <td className="px-3 py-3 text-zinc-300">{promo.description || "-"}</td>
+      <td className="px-3 py-3 text-xs text-zinc-300">{promo.feature_key || "analytics"}</td>
+      <td className="px-3 py-3 text-xs text-zinc-300">
+        {promo.assigned_email || promo.assigned_user_id || "any signed-in user"}
+      </td>
       <td className="px-3 py-3">{promo.redemption_count}</td>
       <td className="px-3 py-3">{promo.max_redemptions ?? "unlimited"}</td>
+      <td className="px-3 py-3">
+        {promo.grant_duration_days
+          ? `${promo.grant_duration_days} days`
+          : promo.grant_expires_at
+            ? formatDate(promo.grant_expires_at)
+            : "no expiry"}
+      </td>
       <td className="px-3 py-3">{formatDate(promo.expires_at)}</td>
       <td className="px-3 py-3">
         <span
@@ -146,13 +157,16 @@ export default function AdminPage() {
   const [promoForm, setPromoForm] = useState({
     code: "",
     description: "",
+    assignedEmail: "",
+    assignedUserId: "",
     maxRedemptions: "",
+    grantDurationDays: "",
+    grantExpiresAt: "",
     expiresAt: "",
   });
 
   useEffect(() => {
     if (!supabase) {
-      setAuthLoading(false);
       return;
     }
 
@@ -166,6 +180,9 @@ export default function AdminPage() {
 
     const { data } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
+      if (!newSession) {
+        setDashboard(null);
+      }
     });
 
     return () => {
@@ -174,7 +191,7 @@ export default function AdminPage() {
     };
   }, [supabase]);
 
-  const fetchDashboard = async (accessToken: string) => {
+  const fetchDashboard = useCallback(async (accessToken: string) => {
     setDashboardLoading(true);
     setDashboardError("");
 
@@ -202,16 +219,17 @@ export default function AdminPage() {
     } finally {
       setDashboardLoading(false);
     }
-  };
+  }, [supabase]);
 
   useEffect(() => {
-    if (!session?.access_token) {
-      setDashboard(null);
-      return;
-    }
+    if (session?.access_token) {
+      const refreshTimer = window.setTimeout(() => {
+        void fetchDashboard(session.access_token);
+      }, 0);
 
-    void fetchDashboard(session.access_token);
-  }, [session?.access_token]);
+      return () => window.clearTimeout(refreshTimer);
+    }
+  }, [fetchDashboard, session?.access_token]);
 
   const handleEmailSignIn = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -262,6 +280,9 @@ export default function AdminPage() {
     const maxRedemptions = promoForm.maxRedemptions
       ? Number.parseInt(promoForm.maxRedemptions, 10)
       : null;
+    const grantDurationDays = promoForm.grantDurationDays
+      ? Number.parseInt(promoForm.grantDurationDays, 10)
+      : null;
 
     setNotice("");
     setDashboardError("");
@@ -275,7 +296,13 @@ export default function AdminPage() {
       body: JSON.stringify({
         code: promoForm.code,
         description: promoForm.description || undefined,
+        assignedEmail: promoForm.assignedEmail || null,
+        assignedUserId: promoForm.assignedUserId || null,
         maxRedemptions: Number.isFinite(maxRedemptions) ? maxRedemptions : null,
+        grantDurationDays: Number.isFinite(grantDurationDays)
+          ? grantDurationDays
+          : null,
+        grantExpiresAt: promoForm.grantExpiresAt || null,
         expiresAt: promoForm.expiresAt || null,
         isActive: true,
       }),
@@ -287,7 +314,16 @@ export default function AdminPage() {
       return;
     }
 
-    setPromoForm({ code: "", description: "", maxRedemptions: "", expiresAt: "" });
+    setPromoForm({
+      code: "",
+      description: "",
+      assignedEmail: "",
+      assignedUserId: "",
+      maxRedemptions: "",
+      grantDurationDays: "",
+      grantExpiresAt: "",
+      expiresAt: "",
+    });
     setNotice("Promo code saved successfully.");
     await fetchDashboard(session.access_token);
   };
@@ -514,6 +550,15 @@ export default function AdminPage() {
                 {dashboard.metrics.downloadClicksLast24h}
               </p>
             </article>
+
+            <article className="bento-card rounded-2xl p-5">
+              <p className="text-xs uppercase tracking-wide text-zinc-500">
+                Active analytics access
+              </p>
+              <p className="mt-2 text-3xl font-semibold text-white">
+                {dashboard.metrics.activeAnalyticsEntitlements}
+              </p>
+            </article>
           </section>
 
           <section className="mt-8 rounded-3xl border border-white/10 bg-white/3 p-6 sm:p-7">
@@ -576,7 +621,74 @@ export default function AdminPage() {
               </label>
 
               <label className="flex flex-col gap-2 text-sm text-zinc-300">
-                Expires at (optional)
+                Assigned email (optional)
+                <input
+                  name="assignedEmail"
+                  type="email"
+                  placeholder="user@example.com"
+                  value={promoForm.assignedEmail}
+                  onChange={(event) =>
+                    setPromoForm((prev) => ({
+                      ...prev,
+                      assignedEmail: event.target.value,
+                    }))
+                  }
+                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                />
+              </label>
+
+              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                Assigned Supabase user ID (optional)
+                <input
+                  name="assignedUserId"
+                  placeholder="00000000-0000-0000-0000-000000000000"
+                  value={promoForm.assignedUserId}
+                  onChange={(event) =>
+                    setPromoForm((prev) => ({
+                      ...prev,
+                      assignedUserId: event.target.value,
+                    }))
+                  }
+                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                />
+              </label>
+
+              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                Grant duration days (optional)
+                <input
+                  name="grantDurationDays"
+                  type="number"
+                  min={1}
+                  placeholder="30"
+                  value={promoForm.grantDurationDays}
+                  onChange={(event) =>
+                    setPromoForm((prev) => ({
+                      ...prev,
+                      grantDurationDays: event.target.value,
+                    }))
+                  }
+                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                />
+              </label>
+
+              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                Grant expires at (optional)
+                <input
+                  name="grantExpiresAt"
+                  type="datetime-local"
+                  value={promoForm.grantExpiresAt}
+                  onChange={(event) =>
+                    setPromoForm((prev) => ({
+                      ...prev,
+                      grantExpiresAt: event.target.value,
+                    }))
+                  }
+                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                />
+              </label>
+
+              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                Code expires at (optional)
                 <input
                   name="expiresAt"
                   type="datetime-local"
@@ -586,6 +698,7 @@ export default function AdminPage() {
                       ...prev,
                       expiresAt: event.target.value,
                     }))
+                  }
                   className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
                 />
               </label>
@@ -609,9 +722,12 @@ export default function AdminPage() {
                   <tr>
                     <th className="px-3 py-3">Code</th>
                     <th className="px-3 py-3">Description</th>
+                    <th className="px-3 py-3">Feature</th>
+                    <th className="px-3 py-3">Assigned to</th>
                     <th className="px-3 py-3">Redeemed</th>
                     <th className="px-3 py-3">Max</th>
-                    <th className="px-3 py-3">Expires</th>
+                    <th className="px-3 py-3">Grant</th>
+                    <th className="px-3 py-3">Code expires</th>
                     <th className="px-3 py-3">Status</th>
                     <th className="px-3 py-3">Action</th>
                   </tr>

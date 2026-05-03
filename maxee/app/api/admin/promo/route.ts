@@ -21,6 +21,14 @@ export async function POST(request: NextRequest) {
   const maxRedemptions =
     typeof payload.maxRedemptions === "number" ? payload.maxRedemptions : null;
   const expiresAt = typeof payload.expiresAt === "string" ? payload.expiresAt : null;
+  const assignedUserId =
+    typeof payload.assignedUserId === "string" ? payload.assignedUserId : null;
+  const assignedEmail =
+    typeof payload.assignedEmail === "string" ? payload.assignedEmail : null;
+  const grantDurationDays =
+    typeof payload.grantDurationDays === "number" ? payload.grantDurationDays : null;
+  const grantExpiresAt =
+    typeof payload.grantExpiresAt === "string" ? payload.grantExpiresAt : null;
   const isActive = typeof payload.isActive === "boolean" ? payload.isActive : true;
 
   try {
@@ -29,6 +37,10 @@ export async function POST(request: NextRequest) {
       description,
       maxRedemptions,
       expiresAt,
+      assignedUserId,
+      assignedEmail,
+      grantDurationDays,
+      grantExpiresAt,
       isActive,
     });
     return NextResponse.json({ ok: true });

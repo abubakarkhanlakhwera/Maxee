@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import uuid
 from datetime import datetime, timezone
@@ -12,8 +11,12 @@ from pydantic import BaseModel
 
 from config.settings import settings
 from services.auth_middleware import get_current_user
-from services.database_service import get_db
-from services.supabase_service import get_supabase_from_settings
+from services.entitlement_service import (
+    ANALYTICS_FEATURE_KEY,
+    cache_analytics_entitlement,
+    get_analytics_entitlement_status,
+)
+from services.supabase_service import get_supabase_for_user
 
 logger = logging.getLogger(__name__)
 
@@ -28,43 +31,36 @@ def _normalize_code(raw_code: str) -> str:
     return "".join(raw_code.strip().upper().split())
 
 
-def _parse_extra_settings(raw_value: object) -> dict:
-    if not raw_value:
-        return {}
-    if isinstance(raw_value, dict):
-        return raw_value
-    if isinstance(raw_value, str):
-        try:
-            return json.loads(raw_value)
-        except json.JSONDecodeError:
-            return {}
-    return {}
+def _get_supabase_client(access_token: str):
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise HTTPException(
+            400,
+            "Supabase is not configured on this server.",
+        )
+    if not access_token:
+        raise HTTPException(401, "Sign in is required before redeeming a code.")
 
-
-def _get_supabase_client():
-    url = settings.supabase_url
-    key = settings.supabase_service_role_key or settings.supabase_anon_key
-    if not url or not key:
-        raise HTTPException(400, "Supabase is not configured on this server.")
-
-    client = get_supabase_from_settings(url, key)
-    if not client:
+    try:
+        client = get_supabase_for_user(access_token)
+    except Exception:
         raise HTTPException(502, "Unable to connect to Supabase.")
     return client
 
 
 @router.get("/status")
 async def get_promo_status(user: dict = Depends(get_current_user)):
-    db = get_db()
-    settings_row = await db.get_or_create_settings(user_id=user["user_id"])
-    extra = _parse_extra_settings(settings_row.get("extra_settings"))
-    promo = extra.get("promo") if isinstance(extra.get("promo"), dict) else {}
-
+    entitlement = await get_analytics_entitlement_status(user)
     return {
-        "redeemed": bool(promo.get("code")),
-        "promoCode": promo.get("code"),
-        "redeemedAt": promo.get("redeemed_at"),
-        "message": promo.get("message"),
+        "redeemed": bool(entitlement.get("hasAccess")),
+        "hasAccess": bool(entitlement.get("hasAccess")),
+        "featureKey": entitlement.get("featureKey") or ANALYTICS_FEATURE_KEY,
+        "promoCode": entitlement.get("promoCode"),
+        "promoCodeId": entitlement.get("promoCodeId"),
+        "redeemedAt": entitlement.get("redeemedAt"),
+        "startsAt": entitlement.get("startsAt"),
+        "expiresAt": entitlement.get("expiresAt"),
+        "source": entitlement.get("source"),
+        "message": entitlement.get("message"),
     }
 
 
@@ -78,12 +74,13 @@ async def redeem_promo(
     if not code:
         raise HTTPException(400, "Promo code is required.")
 
-    client = _get_supabase_client()
+    client = _get_supabase_client(user.get("access_token") or "")
     flow_session_id = str(uuid.uuid4())
     user_agent = request.headers.get("user-agent") or None
     metadata = {
         "source": "desktop_app",
         "user_id": user.get("user_id"),
+        "feature_key": ANALYTICS_FEATURE_KEY,
     }
 
     try:
@@ -91,6 +88,8 @@ async def redeem_promo(
             "redeem_promo_code",
             {
                 "p_code": code,
+                "p_user_id": user.get("user_id"),
+                "p_user_email": user.get("email") or None,
                 "p_flow_session_id": flow_session_id,
                 "p_path": "/desktop",
                 "p_user_agent": user_agent,
@@ -122,24 +121,33 @@ async def redeem_promo(
         if isinstance(row.get("promo_code"), str)
         else (code if success else None)
     )
+    feature_key = (
+        row.get("feature_key")
+        if isinstance(row.get("feature_key"), str)
+        else ANALYTICS_FEATURE_KEY
+    )
+    expires_at = row.get("entitlement_expires_at") or row.get("expires_at")
+    promo_code_id = row.get("promo_code_id")
 
     redeemed_at = None
     if success:
         redeemed_at = datetime.now(timezone.utc).isoformat()
-        db = get_db()
-        settings_row = await db.get_or_create_settings(user_id=user["user_id"])
-        extra = _parse_extra_settings(settings_row.get("extra_settings"))
-        extra["promo"] = {
-            "code": promo_code,
-            "redeemed_at": redeemed_at,
-            "message": message,
-            "source": "supabase",
-        }
-        await db.update_settings({"extra_settings": extra}, user_id=user["user_id"])
+        if feature_key == ANALYTICS_FEATURE_KEY:
+            await cache_analytics_entitlement(
+                user["user_id"],
+                promo_code=promo_code,
+                promo_code_id=promo_code_id if isinstance(promo_code_id, str) else None,
+                redeemed_at=redeemed_at,
+                expires_at=expires_at if isinstance(expires_at, str) else None,
+                message=message,
+            )
 
     return {
         "success": success,
         "message": message,
         "promoCode": promo_code if success else None,
+        "featureKey": feature_key if success else None,
+        "hasAccess": bool(success and feature_key == ANALYTICS_FEATURE_KEY),
         "redeemedAt": redeemed_at,
+        "expiresAt": expires_at if success else None,
     }

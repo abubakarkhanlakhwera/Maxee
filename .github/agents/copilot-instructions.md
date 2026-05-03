@@ -1,37 +1,41 @@
-﻿# IMAx-001 Development Guidelines
+# IMAx-001 Development Guidelines
 
-Auto-generated from all feature plans. Last updated: 2026-02-23
+Auto-generated guidance has been normalized for the current launch model.
+Follow `.specify/memory/constitution.md` first when instructions conflict.
 
 ## Active Technologies
-- Python 3.11+ (backend), TypeScript 5.8.3 (frontend), Rust (Tauri shell) + FastAPI 0.115.x, React 19.1, Tauri v2, Supabase Python SDK 2.12.x, aiosqlite 0.20.x, httpx 0.28.x, tiktoken 0.8.x, cryptography 44.x (001-offline-db-sync)
-- SQLite via aiosqlite (local primary), Supabase PostgreSQL (cloud sync target) (001-offline-db-sync)
-- TypeScript 5.8.3 (frontend), Rust 1.x (Tauri shell), Python 3.x (backend) + Tauri v2, React 19.1, FastAPI 0.115.6, Radix UI (11 packages), Zustand 5.0.3, aiosqlite 0.20.0, supabase-py 2.12.0 (002-cluely-parity)
-- SQLite (local, 12 tables) + Supabase PostgreSQL (cloud, 10 tables with RLS) (002-cluely-parity)
-- Rust 2021 edition, TypeScript 5.x, Python 3.11+ + Tauri v2 (desktop shell), React 19 (UI), FastAPI 0.115+ (backend sidecar), wasapi 0.19 (WASAPI loopback), xcap 0.0.14 (screenshots), tauri-plugin-global-shortcut v2 (shortcuts) (002-cluely-parity)
-- SQLite via aiosqlite 0.20+ (local-first), Supabase PostgreSQL (cloud sync) (002-cluely-parity)
 
-- Python 3.11+ (backend), TypeScript 5.8 (frontend) + FastAPI 0.115.6, aiosqlite (NEW), supabase-py 2.12.0, React 19, Tauri v2, shadcn/ui (001-offline-db-sync)
+- Desktop: Tauri v2, React 19, TypeScript 5, Vite 7, Tailwind CSS v4,
+  Radix UI.
+- Backend: FastAPI, Python 3.11+, aiosqlite, Supabase Python SDK,
+  PyJWT, cryptography, tiktoken.
+- Web/Admin: Next.js 16, React 19, Supabase JS.
+- Data: SQLite local-first storage, Supabase PostgreSQL for Auth, sync,
+  promo codes, flow events, and user feature entitlements.
 
-## Project Structure
+## Launch Rules
 
-```text
-src/
-tests/
-```
+- `IMAx/` is the desktop app.
+- `maxee/` is the public website, download flow, and admin control panel.
+- Cost logs and traces are recorded for every AI interaction.
+- Analytics disclosure is gated by a user-bound `analytics` entitlement.
+- Desktop backend routes under `/api/logs/*` and `/api/traces/*` must reject
+  non-entitled users with HTTP 403 and code `ANALYTICS_LOCKED`.
+- Supabase service-role keys are server-only. Never add them to browser code,
+  Tauri frontend code, or `NEXT_PUBLIC_*` variables.
+- Public Supabase tables storing user, entitlement, promo, redemption, or flow
+  data require reviewed RLS policies.
 
-## Commands
+## Verification Commands
 
-cd src; pytest; ruff check .
-
-## Code Style
-
-Python 3.11+ (backend), TypeScript 5.8 (frontend): Follow standard conventions
+- Desktop frontend: `cd IMAx && npm run build`
+- Desktop backend: `cd IMAx && uvicorn backend.main:app`
+- Web/admin: `cd maxee && npm run lint && npm run build`
 
 ## Recent Changes
-- 002-cluely-parity: Added Rust 2021 edition, TypeScript 5.x, Python 3.11+ + Tauri v2 (desktop shell), React 19 (UI), FastAPI 0.115+ (backend sidecar), wasapi 0.19 (WASAPI loopback), xcap 0.0.14 (screenshots), tauri-plugin-global-shortcut v2 (shortcuts)
-- 002-cluely-parity: Added TypeScript 5.8.3 (frontend), Rust 1.x (Tauri shell), Python 3.x (backend) + Tauri v2, React 19.1, FastAPI 0.115.6, Radix UI (11 packages), Zustand 5.0.3, aiosqlite 0.20.0, supabase-py 2.12.0
-- 001-offline-db-sync: Added Python 3.11+ (backend), TypeScript 5.8.3 (frontend), Rust (Tauri shell) + FastAPI 0.115.x, React 19.1, Tauri v2, Supabase Python SDK 2.12.x, aiosqlite 0.20.x, httpx 0.28.x, tiktoken 0.8.x, cryptography 44.x
 
+- Constitution v3.0.0 replaces the old no-gating rule with launch-ready,
+  user-bound analytics entitlements.
 
 <!-- MANUAL ADDITIONS START -->
 <!-- MANUAL ADDITIONS END -->

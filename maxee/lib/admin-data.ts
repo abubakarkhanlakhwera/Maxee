@@ -9,9 +9,14 @@ export type PromoCodeRow = {
   id: string;
   code: string;
   description: string | null;
+  feature_key: string;
+  assigned_user_id: string | null;
+  assigned_email: string | null;
   is_active: boolean;
   max_redemptions: number | null;
   redemption_count: number;
+  grant_duration_days: number | null;
+  grant_expires_at: string | null;
   expires_at: string | null;
   created_at: string;
   updated_at: string;
@@ -37,6 +42,7 @@ export type AdminDashboardData = {
     promoRedemptionsLast24h: number;
     uniqueSessionsLast24h: number;
     downloadClicksLast24h: number;
+    activeAnalyticsEntitlements: number;
   };
 };
 
@@ -45,21 +51,11 @@ export type PromoUpsertInput = {
   description?: string;
   maxRedemptions?: number | null;
   expiresAt?: string | null;
+  assignedUserId?: string | null;
+  assignedEmail?: string | null;
+  grantDurationDays?: number | null;
+  grantExpiresAt?: string | null;
   isActive?: boolean;
-};
-
-export type PromoRedeemInput = {
-  code: string;
-  flowSessionId: string;
-  path: string;
-  userAgent?: string | null;
-  metadata?: JsonObject;
-};
-
-export type PromoRedeemResult = {
-  success: boolean;
-  message: string;
-  promoCode: string | null;
 };
 
 const METADATA_KEY_LIMIT = 20;
@@ -131,54 +127,6 @@ export async function logFlowEvent(input: {
   }
 }
 
-export async function redeemPromoCode(
-  input: PromoRedeemInput,
-): Promise<PromoRedeemResult> {
-  const code = normalizePromoCode(input.code);
-  if (!code) {
-    return {
-      success: false,
-      message: "Promo code is required.",
-      promoCode: null,
-    };
-  }
-
-  const supabase = getSupabaseAdminClient();
-
-  const { data, error } = await supabase.rpc("redeem_promo_code", {
-    p_code: code,
-    p_flow_session_id: input.flowSessionId,
-    p_path: input.path,
-    p_user_agent: input.userAgent ?? null,
-    p_metadata: normalizeMetadata(input.metadata),
-  });
-
-  if (error) {
-    console.error("Promo redemption failed", { error, code });
-    return {
-      success: false,
-      message: "Unable to validate promo code right now.",
-      promoCode: null,
-    };
-  }
-
-  const row = Array.isArray(data) ? data[0] : null;
-  if (!row) {
-    return {
-      success: false,
-      message: "Unexpected promo validation response.",
-      promoCode: null,
-    };
-  }
-
-  return {
-    success: Boolean(row.success),
-    message:
-      typeof row.message === "string" ? row.message : "Promo validation complete.",
-    promoCode: typeof row.promo_code === "string" ? row.promo_code : null,
-  };
-}
-
 export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
   const code = normalizePromoCode(input.code);
   if (!code) {
@@ -188,6 +136,12 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
   const description = input.description?.trim() || null;
   const maxRedemptions =
     input.maxRedemptions && input.maxRedemptions > 0 ? input.maxRedemptions : null;
+  const assignedUserId = input.assignedUserId?.trim() || null;
+  const assignedEmail = input.assignedEmail?.trim().toLowerCase() || null;
+  const grantDurationDays =
+    input.grantDurationDays && input.grantDurationDays > 0
+      ? input.grantDurationDays
+      : null;
 
   let expiresAt: string | null = null;
   if (input.expiresAt) {
@@ -196,6 +150,15 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
       throw new Error("Promo expiry date is invalid.");
     }
     expiresAt = parsed.toISOString();
+  }
+
+  let grantExpiresAt: string | null = null;
+  if (input.grantExpiresAt) {
+    const parsed = new Date(input.grantExpiresAt);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new Error("Grant expiry date is invalid.");
+    }
+    grantExpiresAt = parsed.toISOString();
   }
 
   const supabase = getSupabaseAdminClient();
@@ -213,7 +176,12 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
   const payload = {
     code,
     description,
+    feature_key: "analytics",
+    assigned_user_id: assignedUserId,
+    assigned_email: assignedEmail,
     max_redemptions: maxRedemptions,
+    grant_duration_days: grantDurationDays,
+    grant_expires_at: grantExpiresAt,
     expires_at: expiresAt,
     is_active: input.isActive ?? true,
   };
@@ -268,11 +236,12 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     recentRedeemsResult,
     downloadClicksResult,
     sessionEventsResult,
+    entitlementResult,
   ] = await Promise.all([
     supabase
       .from("promo_codes")
       .select(
-        "id, code, description, is_active, max_redemptions, redemption_count, expires_at, created_at, updated_at",
+        "id, code, description, feature_key, assigned_user_id, assigned_email, is_active, max_redemptions, redemption_count, grant_duration_days, grant_expires_at, expires_at, created_at, updated_at",
       )
       .order("created_at", { ascending: false })
       .limit(200),
@@ -296,6 +265,11 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .select("flow_session_id")
       .gte("created_at", since)
       .limit(5000),
+    supabase
+      .from("user_feature_entitlements")
+      .select("id", { count: "exact", head: true })
+      .eq("feature_key", "analytics")
+      .eq("is_active", true),
   ]);
 
   if (promoResult.error) {
@@ -316,6 +290,10 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   if (sessionEventsResult.error) {
     throw new Error(`Failed to read flow sessions: ${sessionEventsResult.error.message}`);
+  }
+
+  if (entitlementResult.error) {
+    throw new Error(`Failed to read analytics entitlements: ${entitlementResult.error.message}`);
   }
 
   const promoCodes = (promoResult.data ?? []) as PromoCodeRow[];
@@ -349,6 +327,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       promoRedemptionsLast24h: recentRedeemsResult.count ?? 0,
       uniqueSessionsLast24h,
       downloadClicksLast24h: downloadClicksResult.count ?? 0,
+      activeAnalyticsEntitlements: entitlementResult.count ?? 0,
     },
   };
 }

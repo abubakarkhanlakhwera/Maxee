@@ -37,7 +37,7 @@ export const usePromoAccess = (): PromoAccessState => {
     status,
     loading,
     error,
-    hasAccess: Boolean(status?.redeemed),
+    hasAccess: Boolean(status?.hasAccess ?? status?.redeemed),
     refresh,
   };
 };

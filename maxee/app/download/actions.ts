@@ -1,13 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 
-import {
-  PROMO_ACCESS_COOKIE_NAME,
-  PROMO_ACCESS_MAX_AGE_SECONDS,
-} from "@/lib/admin-config";
-import { logFlowEvent, normalizePromoCode, redeemPromoCode } from "@/lib/admin-data";
+import { logFlowEvent, normalizePromoCode } from "@/lib/admin-data";
 import { getOrCreateFlowSessionId } from "@/lib/flow-session";
 
 export type PromoFormState = {
@@ -38,52 +34,23 @@ export async function submitPromoCodeAction(
     flow_session_id: flowSessionId, // Include for cross-app trace correlation
   };
 
-  const result = await redeemPromoCode({
-    code: rawCode,
-    flowSessionId,
-    path: "/download",
-    userAgent,
-    metadata: correlationMetadata,
-  });
-
-  if (!result.success) {
-    await logFlowEvent({
-      flowSessionId,
-      eventName: "promo_rejected",
-      path: "/download",
-      promoCode: normalizedCode || null,
-      metadata: correlationMetadata,
-    });
-
-    return {
-      success: false,
-      message: result.message,
-      promoCode: null,
-    };
-  }
-
-  const cookieStore = await cookies();
-  cookieStore.set(PROMO_ACCESS_COOKIE_NAME, "granted", {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: PROMO_ACCESS_MAX_AGE_SECONDS,
-  });
-
   await logFlowEvent({
     flowSessionId,
-    eventName: "promo_gate_unlocked",
+    eventName: "promo_rejected",
     path: "/download",
-    promoCode: result.promoCode,
-    metadata: correlationMetadata,
+    promoCode: normalizedCode || null,
+    metadata: {
+      ...correlationMetadata,
+      user_agent: userAgent,
+      reason: "desktop_redeem_required",
+    },
   });
 
   revalidatePath("/download");
 
   return {
-    success: true,
-    message: result.message,
-    promoCode: result.promoCode,
+    success: false,
+    message: "Analytics codes are redeemed inside the signed-in desktop app.",
+    promoCode: null,
   };
 }

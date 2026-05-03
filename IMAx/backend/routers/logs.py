@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, Query, HTTPException
 from typing import Optional
 from services.database_service import get_db
-from services.auth_middleware import get_current_user
+from services.entitlement_service import require_analytics_entitlement
 from services.supabase_read_service import select_rows, SupabaseReadError
 from config.settings import settings
 
@@ -67,7 +67,7 @@ async def get_cost_logs(
     success: Optional[bool] = None,
     from_date: Optional[str] = None,
     to_date: Optional[str] = None,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Get cost logs with filtering."""
     if _supabase_reads_enabled():
@@ -111,7 +111,7 @@ async def get_cost_logs(
 
 
 @router.get("/summary")
-async def get_usage_summary(user: dict = Depends(get_current_user)):
+async def get_usage_summary(user: dict = Depends(require_analytics_entitlement)):
     """Get comprehensive usage summary — today, week, month, all-time."""
     if _supabase_reads_enabled():
         try:
@@ -164,7 +164,7 @@ async def get_usage_summary(user: dict = Depends(get_current_user)):
 
 
 @router.get("/daily")
-async def get_daily_costs(days: int = Query(30, le=365), user: dict = Depends(get_current_user)):
+async def get_daily_costs(days: int = Query(30, le=365), user: dict = Depends(require_analytics_entitlement)):
     """Get daily cost breakdown for charting."""
     if _supabase_reads_enabled():
         try:
@@ -214,7 +214,7 @@ async def get_daily_costs(days: int = Query(30, le=365), user: dict = Depends(ge
 
 
 @router.get("/models")
-async def get_model_usage(user: dict = Depends(get_current_user)):
+async def get_model_usage(user: dict = Depends(require_analytics_entitlement)):
     """Get usage breakdown by model."""
     if _supabase_reads_enabled():
         try:

@@ -464,8 +464,14 @@ export const updateSettings = (data: Record<string, unknown>) =>
 
 export type PromoStatus = {
   redeemed: boolean;
+  hasAccess?: boolean;
+  featureKey?: string | null;
   promoCode: string | null;
+  promoCodeId?: string | null;
   redeemedAt: string | null;
+  startsAt?: string | null;
+  expiresAt?: string | null;
+  source?: string | null;
   message: string | null;
 };
 
@@ -473,7 +479,10 @@ export type PromoRedeemResult = {
   success: boolean;
   message: string;
   promoCode: string | null;
+  featureKey?: string | null;
+  hasAccess?: boolean;
   redeemedAt: string | null;
+  expiresAt?: string | null;
 };
 
 export const fetchPromoStatus = () =>

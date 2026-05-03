@@ -59,9 +59,12 @@ export const PromoAccess = () => {
     try {
       const result = await redeemPromoCode(trimmed);
       setStatus({
-        redeemed: result.success,
+        redeemed: Boolean(result.hasAccess ?? result.success),
+        hasAccess: Boolean(result.hasAccess ?? result.success),
+        featureKey: result.featureKey,
         promoCode: result.promoCode,
         redeemedAt: result.redeemedAt,
+        expiresAt: result.expiresAt,
         message: result.message,
       });
       setMessage(result.message || "");
@@ -75,22 +78,22 @@ export const PromoAccess = () => {
     }
   };
 
-  const hasRedeemed = Boolean(status?.redeemed);
+  const hasRedeemed = Boolean(status?.hasAccess ?? status?.redeemed);
   const redeemedLabel = status?.promoCode || "";
   const redeemedAt = formatRedeemedAt(status?.redeemedAt ?? null);
 
   return (
     <div className="space-y-4">
       <Header
-        title="Promo Access"
-        description="Redeem a promo code issued by the admin to unlock desktop access"
+        title="Analytics Access"
+        description="Redeem a user-bound code to unlock cost analytics and traces"
         isMainTitle
       />
 
       {loading ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
-          Loading promo status...
+          Loading analytics access...
         </div>
       ) : (
         <div
@@ -106,7 +109,7 @@ export const PromoAccess = () => {
             ) : (
               <KeyRound className="size-4" />
             )}
-            <span>{hasRedeemed ? "Promo access active" : "No promo code redeemed"}</span>
+            <span>{hasRedeemed ? "Analytics access active" : "No analytics code redeemed"}</span>
           </div>
           {hasRedeemed ? (
             <span className="text-xs text-muted-foreground">
@@ -115,7 +118,7 @@ export const PromoAccess = () => {
               {redeemedAt ? `Redeemed ${redeemedAt}` : ""}
             </span>
           ) : (
-            <span className="text-xs">Redeem a code below to activate access.</span>
+            <span className="text-xs">Redeem a code below to activate analytics.</span>
           )}
         </div>
       )}
@@ -123,14 +126,14 @@ export const PromoAccess = () => {
       <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-2">
           <Label htmlFor="promo-code" className="text-sm">
-            Promo code
+            Analytics code
           </Label>
           <Input
             id="promo-code"
             name="promoCode"
             value={promoCode}
             onChange={(event) => setPromoCode(event.target.value)}
-            placeholder="EXAMPLE2026"
+            placeholder="ANALYTICS2026"
             maxLength={64}
           />
         </div>

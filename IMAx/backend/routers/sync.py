@@ -187,10 +187,9 @@ async def start_sync(user: dict = Depends(get_current_user)):
         raise HTTPException(400, "Supabase not configured — set SUPABASE_URL and SUPABASE_ANON_KEY")
 
     try:
-        # Prefer service_role_key if available for long-lived desktop sync.
-        # Sync service enforces explicit user_id scoping on push/pull operations.
-        sync_key = settings.supabase_service_role_key or key
-        client = get_supabase_from_settings(url, sync_key)
+        # Desktop sync uses the anon key plus the authenticated user's token.
+        # Service-role credentials must stay out of packaged desktop builds.
+        client = get_supabase_from_settings(url, key)
         sync.configure(client, settings.supabase_sync_interval_sec)
         sync._user_id = user.get("user_id")
         sync._access_token = user.get("access_token")

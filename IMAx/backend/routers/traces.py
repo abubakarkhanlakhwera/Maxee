@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Query, HTTPException
 from typing import Optional
 from pydantic import BaseModel, Field
 from services.database_service import get_db
-from services.auth_middleware import get_current_user
+from services.entitlement_service import require_analytics_entitlement
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ async def list_traces(
     to_date: Optional[str] = None,
     limit: int = Query(50, le=500),
     offset: int = 0,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """List traces with filters — paginated, newest first."""
     db = get_db()
@@ -125,7 +125,7 @@ async def list_traces(
 @router.get("/summary")
 async def get_trace_summary(
     period: str = Query("7d", description="Time period: 1d, 7d, 30d, 90d, all"),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Aggregate trace statistics for the analytics dashboard."""
     db = get_db()
@@ -135,7 +135,7 @@ async def get_trace_summary(
 @router.get("/latency")
 async def get_latency_percentiles(
     period: str = Query("7d", description="Time period: 1d, 7d, 30d, 90d, all"),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Get p50/p90/p95/p99 latency percentiles from successful traces."""
     db = get_db()
@@ -145,7 +145,7 @@ async def get_latency_percentiles(
 @router.get("/timeline")
 async def get_trace_timeline(
     period: str = Query("7d", description="Time period: 1d, 7d, 30d, 90d, all"),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Hourly trace count, avg latency, cost, and error count for timeline charts."""
     db = get_db()
@@ -156,7 +156,7 @@ async def get_trace_timeline(
 @router.get("/models")
 async def get_model_breakdown(
     period: str = Query("7d", description="Time period: 1d, 7d, 30d, 90d, all"),
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Breakdown by provider + model with success/error rates and costs."""
     db = get_db()
@@ -167,7 +167,7 @@ async def get_model_breakdown(
 @router.get("/{trace_id}")
 async def get_trace_detail(
     trace_id: str,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Get a single trace with all its spans and feedback (LangSmith trace view)."""
     db = get_db()
@@ -184,7 +184,7 @@ async def get_trace_detail(
 async def submit_feedback(
     trace_id: str,
     body: FeedbackRequest,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """Submit feedback (thumbs up/down, rating, comment) for a trace."""
     db = get_db()
@@ -210,7 +210,7 @@ async def submit_feedback(
 @router.get("/{trace_id}/feedback")
 async def list_trace_feedback(
     trace_id: str,
-    user: dict = Depends(get_current_user),
+    user: dict = Depends(require_analytics_entitlement),
 ):
     """List all feedback for a specific trace."""
     db = get_db()

@@ -31,7 +31,15 @@
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-[Gates determined based on constitution file]
+| Gate | Requirement | Status/Notes |
+|------|-------------|--------------|
+| Launch Product Structure | `IMAx/` remains the desktop app and `maxee/` remains the web/download/admin app. | [PASS/FAIL + notes] |
+| Auth Required | User-facing app functionality requires Supabase Auth where user data is involved. | [PASS/FAIL + notes] |
+| Analytics Entitlement | Cost dashboards, cost logs, traces, trace analytics, and trace/cost profile surfaces require an active `analytics` entitlement. | [PASS/FAIL + notes] |
+| Backend Enforcement | Protected analytics routes reject non-entitled users with HTTP 403 and code `ANALYTICS_LOCKED`. | [PASS/FAIL + notes] |
+| RLS And Secrets | Supabase public tables have RLS where required; service-role keys stay server-only. | [PASS/FAIL + notes] |
+| Offline-First Desktop | SQLite remains the local source of truth for desktop user data; Supabase sync does not block core offline use after auth. | [PASS/FAIL + notes] |
+| Windows Verification | Windows-first Tauri, backend, and frontend verification steps are defined. | [PASS/FAIL + notes] |
 
 ## Project Structure
 

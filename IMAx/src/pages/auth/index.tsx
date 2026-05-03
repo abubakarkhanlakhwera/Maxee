@@ -113,6 +113,12 @@ const AuthPage = () => {
         }, 5 * 60 * 1000);
       } else {
         // ── Browser: use Supabase JS with in-page redirect ──
+        if (!supabase) {
+          setLocalError("Supabase is not configured for browser sign-in.");
+          setGoogleLoading(false);
+          return;
+        }
+
         const { error: oauthErr } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {

@@ -1,460 +1,335 @@
 <!--
 Sync Impact Report
-===================
-Version change: 2.0.0 → 2.1.0 (add Windows-first debugging
-  principle and platform-specific guidance)
+==================
+Version change: 2.1.0 -> 3.0.0
 
 Modified principles:
-  - None renamed or redefined
+  - I. Free & Open Source (NON-NEGOTIABLE) -> Launch-Ready Product &
+    Entitlement Control
+  - II. Comprehensive Cost & Usage Tracking -> Comprehensive Cost & Usage
+    Tracking With Gated Disclosure
+  - VIII. Supabase Authentication & Auth Gating -> Supabase Authentication &
+    Feature Entitlements
+  - XII. Per-User Data Isolation & Supabase Sync -> Per-User Data And
+    Entitlement Isolation
 
 Added sections:
-  - Principle XIII: Systematic Debugging & Windows-First Fixing
-  - Technology Stack row: Windows 10/11 (primary target platform)
+  - Launch readiness checks in Development Workflow
+  - User-bound analytics entitlement requirements
+  - Supabase MCP/live-schema verification requirement for entitlement changes
 
-Removed sections: None
+Removed sections:
+  - Absolute ban on activation keys, entitlement checks, and gated
+    functionality
 
 Templates requiring updates:
-  - plan-template.md   ✅ no update needed (generic template)
-  - spec-template.md   ✅ no update needed (generic template)
-  - tasks-template.md  ✅ no update needed (generic template)
-  - (no commands/ directory exists)
+  - ✅ .specify/templates/plan-template.md   updated
+  - ✅ .specify/templates/spec-template.md   updated
+  - ✅ .specify/templates/tasks-template.md  updated
+  - ⚠ .specify/templates/commands/*.md      pending: directory is not present
+  - ✅ IMAx/README.md                        updated
+  - ✅ maxee/README.md                       updated
+  - ✅ .github/agents/copilot-instructions.md updated
 
-Follow-up TODOs: None
-
-Previous Report (1.2.0 → 2.0.0):
-  - IV: Pluely-Compatible UI & Window Architecture → Collapsed-Bar
-    Overlay & Multi-Window Architecture (completely redefined)
-  - IX: Stealth & Content Protection → expanded
-  - Added Principles X, XI, XII
-  - Added tauri_plugin_global_shortcut, tauri_plugin_autostart
-
-Previous Report (1.1.0 → 1.2.0):
-  - IV: Pluely-Compatible UI → added multi-window architecture
-  - Added Principle VIII & IX
-  - Added Supabase Auth to Technology Stack
-
-Previous Report (1.0.0 → 1.1.0):
-  - III: Backend-Mediated Storage → Offline-First Local Storage
-  - VII: Updated "No ORM" clause for aiosqlite
-  - Added aiosqlite to Technology Stack
+Follow-up items:
+  - Live Supabase MCP inspection and migration application remain pending
+    because the registered MCP server is not exposed as callable tools in
+    this running Codex session.
 -->
 
 # IMAx Constitution
 
 ## Core Principles
 
-### I. Free & Open Source (NON-NEGOTIABLE)
-IMAx MUST remain free and open-source software with no licensing
-gates, premium tiers, paywalls, or telemetry/analytics tracking.
+### I. Launch-Ready Product & Entitlement Control
+IMAx MUST be developed as a launch-ready product with explicit control over
+which authenticated users can access sensitive or commercial features.
 
-- All features MUST be available to every user without restriction.
-- No license validation, activation keys, or entitlement checks.
-- No analytics SDKs (PostHog, Mixpanel, etc.) collecting user data.
-- No premium API endpoints or gated functionality.
-- Rationale: IMAx exists as a free alternative. Introducing any
-  form of monetization gate or user tracking violates the project's
-  purpose.
+- The desktop app in `IMAx/` is the primary product.
+- The web app in `maxee/` is the public website, download surface, and admin
+  control panel.
+- Core assistant usage MUST remain available after Supabase authentication and
+  user API-key setup.
+- Analytics features MAY be gated by user-bound feature entitlements.
+- Analytics gates MUST be enforced by the backend, not only hidden in the UI.
+- Entitlement codes MUST be scoped to a Supabase user ID or assigned email
+  whenever the admin intends access for a specific user.
+- Service-role secrets MUST remain server-only and MUST NOT be exposed in
+  browser bundles, desktop frontend code, or packaged client assets.
+- Rationale: The project is moving from a purely open distribution model to a
+  controlled launch model. Access control is now a product requirement, and it
+  must be implemented without weakening user-data security.
 
-### II. Comprehensive Cost & Usage Tracking
-Every AI interaction MUST be logged with full metadata so users have
-complete visibility into their spending and usage patterns.
+### II. Comprehensive Cost & Usage Tracking With Gated Disclosure
+Every AI interaction MUST be logged with enough metadata to support accurate
+cost accounting, debugging, and analytics. Disclosure of that analytics data
+MUST require an active `analytics` entitlement.
 
-- Every completion request MUST record: provider, model, input
-  tokens, output tokens, cost (USD), latency (ms), timestamp, and
-  conversation context.
-- Cost calculations MUST use per-model pricing tables maintained
-  in `backend/config/pricing.py`.
-- Supabase triggers MUST automatically update conversation-level
-  aggregates (message_count, total_tokens, total_cost_usd).
-- The frontend MUST expose dashboards for daily costs, model usage
-  breakdown, per-request cost logs, and summary statistics
-  (today/week/month/all-time).
-- Rationale: Users pay for API keys out of pocket; they deserve
-  granular, accurate cost tracking without relying on provider
-  dashboards.
+- Every completion request MUST record provider, model, input tokens, output
+  tokens, cost in USD, latency in milliseconds, timestamp, success state, and
+  conversation or session context.
+- Cost calculations MUST use per-model pricing tables maintained in
+  `backend/config/pricing.py`.
+- Cost logs and traces MUST continue to be recorded even when analytics access
+  is locked.
+- The `/api/logs/*` and `/api/traces/*` endpoints MUST reject users without an
+  active analytics entitlement using HTTP 403 and a stable error code.
+- Dashboard cost widgets, detailed cost logs, trace lists, trace detail,
+  trace summaries, and trace feedback surfaces MUST remain locked until the
+  entitlement is active.
+- Rationale: Launch analytics are valuable operational data. The system must
+  keep collecting them for accuracy while only disclosing them to entitled
+  users.
 
 ### III. Offline-First Local Storage
-All persistent data MUST be stored locally in SQLite as the primary
-storage layer. The FastAPI backend mediates all data access. Supabase
-cloud sync is an optional, user-enabled feature.
+All persistent desktop data MUST use SQLite as the primary local storage layer.
+The FastAPI backend mediates all data access. Supabase cloud sync is optional
+except for authentication and launch entitlements.
 
-- The local SQLite database (`backend/data/imax.db`) is the
-  single source of truth for all entities.
-- Frontend state persistence uses the REST API (`src/lib/api.ts`)
-  for conversations, system prompts, provider configs, cost logs,
-  and user settings.
-- Ephemeral UI state (theme, shortcuts, response settings) MAY use
-  localStorage via `src/lib/storage/`.
-- No SQLite, no Tauri SQL plugin, no direct database drivers in
-  the frontend.
-- Cloud sync via Supabase is opt-in and MUST NOT be required for
-  core functionality. The app MUST work fully offline.
-- When sync is enabled, changes are enqueued to a local sync_queue
-  and pushed to Supabase in the background.
-- Rationale: Centralizing data access through the backend enables
-  server-side validation, consistent cost tracking, and
-  offline-first operation. Optional cloud sync adds multi-device
-  capability without creating a hard dependency on external
-  services.
+- The local SQLite database is the source of truth for offline operation.
+- Frontend persistence MUST use the REST API in `src/lib/api.ts` for user data.
+- Ephemeral UI state MAY use localStorage through `src/lib/storage/`.
+- Frontend code MUST NOT use direct SQLite drivers or direct database access.
+- Cloud sync via Supabase MUST be opt-in for user data and MUST NOT be required
+  for the core assistant workflow after authentication.
+- Entitlement status MAY be cached locally after successful redemption, but
+  Supabase remains authoritative when configured and reachable.
+- Rationale: Offline-first storage keeps the desktop app responsive and usable
+  while Supabase provides identity, sync, and controlled launch access.
 
 ### IV. Collapsed-Bar Overlay & Multi-Window Architecture
-The main AI interaction surface MUST be a minimal collapsed bar
-that expands on demand, matching pluely's proven UX pattern. The
-app MUST use window-label-based routing to render different UIs
-per Tauri window.
+The main AI interaction surface MUST be a minimal collapsed bar that expands
+on demand. The app MUST route UI by Tauri window label.
 
-- The overlay window MUST be a ~54px tall, transparent,
-  decorationless, always-on-top, skip-taskbar bar anchored at the
-  top-center of the screen. It MUST contain only a text input and
-  minimal control buttons (hide, dashboard, drag handle, close).
-- When the user submits a query, the overlay MUST dynamically
-  expand (via `invoke("set_window_height", { height })`) to
-  display a popover with the streamed AI response. When the
-  popover closes, the window MUST shrink back to ~54px.
-- `main.tsx` MUST check `getCurrentWindow().label` at mount time
-  and render either the overlay component (for the `"main"`
-  window) or the full dashboard tree (for the `"dashboard"`
-  window). Capture overlay windows MUST render a minimal overlay
-  component with no provider wrappers.
-- The dashboard MUST be a separate Tauri window (standard
-  decorations, ~1200×800) opened on demand via
-  `invoke("open_dashboard")`. Closing the dashboard MUST hide it
-  rather than destroy it (preserve React state).
-- A "Keep Engaged" / conversation mode toggle (via shortcut or
-  button) MUST allow the user to switch between single-response
-  mode and multi-turn chat within the overlay.
-- All Radix UI primitives, Tailwind CSS v4 styling, and pluely
-  component patterns MUST be preserved.
-- New IMAx-specific pages (Cost Analytics, Traces, API Keys,
-  Profile) MUST follow the same component patterns and design
-  language.
-- Rationale: The collapsed-bar pattern makes the AI assistant feel
-  like an OS-level utility, not a full application. It minimizes
-  visual footprint, avoids stealing focus from the user's active
-  work, and is critical for stealth during interviews, sales
-  calls, and screen-shared meetings.
+- The overlay window MUST be transparent, decorationless, always on top, and
+  skip the taskbar when configured for stealth.
+- The overlay MUST expand only when the user submits or requests assistance,
+  then collapse when the response view closes.
+- `main.tsx` MUST branch by `getCurrentWindow().label` and render the correct
+  component tree for main, dashboard, and capture overlay windows.
+- The dashboard MUST run in a separate Tauri window opened on demand.
+- New pages MUST follow the same component patterns, Radix UI primitives, and
+  Tailwind CSS v4 design language.
+- Rationale: The collapsed overlay keeps the assistant available without
+  turning it into a distracting full-screen application.
 
 ### V. Multi-Provider Support
-IMAx MUST support multiple AI providers through a unified interface
-with no provider lock-in.
+IMAx MUST support multiple AI providers through a unified interface with no
+provider lock-in.
 
-- Built-in providers: OpenAI, Anthropic, Google Gemini, Groq,
-  Mistral, Cohere, Perplexity, OpenRouter, Ollama.
-- Users MUST be able to add custom providers via curl-based
-  configuration templates.
-- API keys MUST be encrypted at rest using Fernet symmetric
-  encryption (`backend/services/encryption.py`).
-- Provider selection and API key management MUST be entirely
-  user-controlled with no default keys shipped.
-- Rationale: Users should bring their own API keys and choose
-  providers freely. The application MUST NOT favor or lock users
-  into any specific provider.
+- Built-in providers include OpenAI, Anthropic, Google Gemini, Groq, Mistral,
+  Cohere, Perplexity, OpenRouter, and Ollama.
+- Users MUST be able to add custom providers through curl-based templates.
+- API keys MUST be encrypted at rest with Fernet symmetric encryption in
+  `backend/services/encryption.py`.
+- Provider selection and API-key management MUST be user-controlled.
+- Rationale: Users bring their own providers and keys. The app must not force
+  one vendor or one hosted key strategy.
 
 ### VI. Graceful Tauri Degradation
-All Tauri-specific functionality MUST degrade gracefully when
-running outside Tauri context (e.g., in a browser during
-development).
+Tauri-specific functionality MUST degrade gracefully in browser development
+mode.
 
-- Tauri API imports MUST use dynamic `import()` wrapped in
-  try/catch blocks.
-- Features requiring Tauri (shortcuts, autostart, window
-  management) MUST provide fallback behavior or silently skip.
-- The core chat/completion workflow MUST function without any
-  Tauri APIs available.
-- Rationale: Development velocity requires browser-based testing.
-  Hard Tauri dependencies break `vite dev` and make debugging
-  unnecessarily difficult.
+- Tauri API imports MUST use dynamic `import()` wrapped in error handling.
+- Shortcuts, autostart, window management, and content protection MUST skip or
+  provide browser-safe fallback behavior outside Tauri.
+- Core chat and completion workflows MUST run without Tauri APIs available.
+- Rationale: Browser-based development is required for velocity, and hard
+  Tauri dependencies block routine debugging.
 
 ### VII. Simplicity & YAGNI
-Features MUST NOT be added speculatively. Every addition MUST
-solve a concrete, present user need.
+Features MUST solve a current product need and avoid speculative complexity.
 
-- No abstraction layers beyond what the current architecture
-  requires.
-- No microservice decomposition—the FastAPI backend is a single
-  service.
-- No ORM—aiosqlite provides async SQLite access for local
-  storage, and the Supabase client SDK handles cloud sync
-  operations. Raw SQL is used intentionally for transparency and
-  control.
-- Rationale: IMAx is a desktop tool for individual users.
-  Enterprise patterns (service mesh, event sourcing, CQRS) add
-  complexity without value at this scale.
+- The FastAPI backend MUST remain a single service.
+- Raw SQL and the Supabase SDK are preferred over new ORM layers.
+- New abstractions MUST remove real duplication or enforce a concrete
+  security or product invariant.
+- Launch entitlements MUST reuse Supabase Auth and existing promo/admin flows
+  instead of adding a separate licensing system.
+- Rationale: IMAx is a desktop product with a web launch surface. Extra
+  architecture must earn its maintenance cost.
 
-### VIII. Supabase Authentication & Auth Gating
-Users MUST authenticate via Supabase Auth before accessing the
-application. Both email/password and Google OAuth sign-in MUST be
-supported.
+### VIII. Supabase Authentication & Feature Entitlements
+Users MUST authenticate with Supabase Auth before accessing the app. Analytics
+features MUST also require an active Supabase-backed entitlement.
 
-- The app MUST display a login/signup screen as the initial view.
-  No other functionality is accessible until authentication
-  succeeds.
-- Authentication MUST use Supabase Auth with email/password signup
-  and Google OAuth as supported sign-in methods.
-- The backend MUST proxy auth operations through
-  `backend/routers/auth.py` to avoid exposing Supabase service
-  role keys to the frontend.
-- Authenticated sessions MUST persist across app restarts using
-  stored refresh tokens.
-- The `user_id` column in all database tables MUST be populated
-  from the authenticated user's Supabase UID.
-- Logout MUST clear the session and return the user to the login
-  screen.
-- Rationale: Authentication ties data ownership to a user
-  identity, enabling secure cloud sync via RLS policies and
-  preventing unauthorized access to stored API keys and
-  conversation history.
+- Email/password and Google OAuth sign-in MUST be supported.
+- The backend MUST proxy auth operations and MUST NOT expose service-role keys
+  to frontend clients.
+- Authenticated sessions MUST persist across app restarts through refresh
+  tokens.
+- The authenticated Supabase UID MUST populate `user_id` for user-owned data.
+- A user has analytics access only when an active `analytics` entitlement
+  exists for that Supabase UID and is within its validity window.
+- Promo/code redemption MUST validate assignment by user ID or email when the
+  code is user-bound.
+- Rationale: Authentication proves identity; entitlements determine which
+  launch features that identity may use.
 
 ### IX. Stealth & Content Protection
-All application windows MUST be invisible to screen capture,
-screen recording, screen sharing, and OS-level previews. The app
-MUST provide controls to vanish from visual detection entirely.
+Application windows MUST protect sensitive content from screen capture, OS
+previews, and accidental visual disclosure.
 
-- Every Tauri window MUST set `contentProtected: true` in its
-  configuration or builder call. On Windows this invokes
-  `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`; on macOS it
-  calls `setContentProtection(true)`.
-- Capture overlay windows (temporary selection surfaces) are
-  exempt from content protection.
-- The app MUST NOT expose sensitive content (API keys,
-  conversation text) in OS-level previews, thumbnails, or task
-  switcher views.
-- **Invisible cursor mode**: The overlay MUST support a mode where
-  the OS cursor is hidden (`cursor: none` CSS) and replaced by a
-  custom-rendered `<MousePointer2>` icon or no cursor at all.
-  This prevents screen recordings from revealing mouse interaction
-  with the overlay.
-- **App icon visibility toggle**: The `set_app_icon_visibility`
-  Rust command MUST actually hide/show the app from the
-  taskbar (Windows) and dock (macOS). The current no-op stub
-  MUST be replaced with platform-specific implementations.
-- **Global shortcut instant toggle**: A single hotkey MUST
-  instantly show/hide all IMAx windows without any visible
-  animation, enabling the user to vanish the app before a
-  screen-share participant notices.
-- **Runtime content protection control**: Content protection
-  MUST be toggleable at runtime (not only at window creation)
-  for scenarios where the user needs to screenshot their own
-  content.
-- Rationale: IMAx is designed for use during interviews, sales
-  calls, and other screen-shared contexts. Any visible trace of
-  the app (cursor interaction, taskbar icon, screen-capture
-  output) could compromise the user's credibility. Stealth MUST
-  be comprehensive and instantaneous.
+- Every non-capture Tauri window MUST enable content protection.
+- Sensitive content such as API keys, conversation text, traces, and costs MUST
+  NOT appear in OS task switchers, previews, or capture output when protection
+  is enabled.
+- A global shortcut MUST instantly show or hide IMAx windows.
+- Runtime content protection controls MUST exist for user-approved screenshots.
+- Rationale: IMAx is designed for high-stakes calls and screen-shared contexts.
+  Stealth failures are product failures.
 
 ### X. Global Shortcuts & Keyboard-First Interaction
-The app MUST register global keyboard shortcuts via
-`tauri_plugin_global_shortcut` and expose a fully keyboard-driven
-workflow.
+The app MUST expose critical workflows through global keyboard shortcuts.
 
-- The Rust backend MUST register shortcuts via a centralized
-  handler in `shortcuts.rs` (or equivalent) using
-  `tauri_plugin_global_shortcut`.
-- Required shortcut actions: toggle overlay visibility, toggle
-  dashboard, focus input, move overlay window (arrow keys),
-  start/stop audio recording, trigger screenshot, toggle system
-  audio capture.
-- The `update_shortcuts` Rust command MUST NOT be a no-op. It
-  MUST unregister old shortcuts and register new ones at runtime.
-- Shortcut configuration MUST be stored in localStorage and
-  synced to the backend. Users MUST be able to customize all
-  key bindings from the Shortcuts settings page.
-- Per-platform default shortcuts MUST be provided (macOS uses
-  `Cmd`, Windows/Linux uses `Ctrl`).
-- Rationale: During interviews and calls, the user cannot
-  click UI buttons without risking detection on screen share.
-  Every critical action MUST be triggerable by keyboard alone.
-  Keyboard shortcuts are not optional polish—they are a core
-  stealth requirement.
+- Shortcut registration MUST use `tauri_plugin_global_shortcut`.
+- Required actions include overlay visibility, dashboard visibility, input
+  focus, overlay movement, audio recording, screenshot, and system audio
+  capture.
+- Shortcut updates MUST unregister old bindings and register new bindings at
+  runtime.
+- Users MUST be able to customize all key bindings.
+- Rationale: Keyboard-first interaction is required when mouse interaction
+  would reveal or disrupt the assistant.
 
 ### XI. Interview & Sales Optimization
-IMAx MUST provide purpose-built modes for interview coaching and
-sales assistance, with AI behavior tuned for each context.
+IMAx MUST provide purpose-built modes for interview coaching and sales
+assistance.
 
-- The app MUST support named modes (at minimum: Interview, Sales,
-  General) selectable from the overlay and dashboard.
-- Each mode MUST define: a specialized system prompt, suggested
-  quick actions, and context-aware UI hints.
-- **Interview mode** MUST: provide behavioral question coaching
-  (STAR method prompts), generate follow-up questions, offer
-  real-time "what should I say?" assistance, and support live
-  transcript analysis when audio capture is active.
-- **Sales mode** MUST: provide objection handling suggestions,
-  competitive positioning prompts, pricing discussion guidance,
+- Built-in modes MUST include Interview, Sales, and General.
+- Each mode MUST define a system prompt, quick actions, and context-aware UI
+  hints.
+- Interview mode MUST support STAR-method coaching, follow-up questions, and
+  real-time answer assistance.
+- Sales mode MUST support objection handling, positioning, pricing guidance,
   and meeting recap generation.
-- Quick actions in the overlay (e.g., "Assist", "What should I
-  say?", "Follow-up questions", "Recap") MUST dispatch
-  mode-aware prompts to the AI with conversation context.
-- Response settings (length: short/medium/long/auto, language
-  selection) MUST be configurable globally and MUST modify the
-  system prompt sent to the AI provider. Per-mode overrides
-  MAY be added in a future iteration.
-- Rationale: IMAx's primary differentiation is helping users
-  perform in high-stakes real-time conversations. Generic chat
-  is table stakes; mode-specific coaching with contextual quick
-  actions is the core value proposition.
+- Rationale: Mode-specific real-time assistance is the product's core value,
+  not optional polish.
 
-### XII. Per-User Data Isolation & Supabase Sync
-Every data query—local and remote—MUST be scoped to the
-authenticated user. Cross-user data leakage is a critical defect.
+### XII. Per-User Data And Entitlement Isolation
+Every local and remote data query MUST be scoped to the authenticated user.
+Cross-user data or entitlement leakage is a critical defect.
 
-- Every SQLite query that touches user-owned data MUST include
-  `WHERE user_id = ?` with the authenticated user's UID.
-- The backend MUST extract `user_id` from the JWT via
-  `Depends(get_current_user)` and pass it to every database
-  service method. No endpoint MAY omit user scoping.
-- When Supabase sync is enabled, the Supabase client MUST be
-  initialized per-request with the user's access token
-  (`client.postgrest.auth(access_token)`) so that Row Level
-  Security (RLS) policies enforce server-side isolation.
-- RLS policies MUST be defined for every Supabase table using
-  `auth.uid() = user_id` predicates. Tables without RLS enabled
-  MUST NOT store user data.
-- On login, the app MUST pull the user's data from Supabase
-  (conversations, system prompts, provider configs, settings)
-  and merge it into the local SQLite database. Conflicts MUST
-  be resolved with a last-write-wins strategy using
-  `updated_at` timestamps.
-- On every write operation, the change MUST be enqueued to
-  `sync_queue` for background push to Supabase when online.
-- Rationale: IMAx is a multi-user application with cloud sync.
-  Failing to scope data by user exposes API keys, conversation
-  history, and personal configuration to other users—an
-  unacceptable security and privacy violation.
+- Every SQLite query for user-owned data MUST include `user_id` scoping.
+- Backend routes MUST derive `user_id` from the verified JWT.
+- Supabase sync MUST use per-user access tokens for RLS-protected data
+  operations unless a server-only administrative action explicitly requires
+  service-role access.
+- RLS policies MUST exist for every Supabase table in an exposed schema that
+  stores user data, entitlements, promo redemptions, or flow events.
+- Analytics entitlements MUST be keyed by `user_id` and `feature_key`.
+- Direct authenticated-user writes to entitlement tables MUST be prohibited.
+- Rationale: API keys, conversations, traces, cost logs, and launch access are
+  user-specific assets.
 
 ### XIII. Systematic Debugging & Windows-First Fixing
-The primary development and deployment target is Windows 10/11.
-All debugging, fixing, and testing workflows MUST prioritize
-Windows behavior. Fixes MUST follow a structured diagnostic
-process across the full stack (Tauri/Rust ↔ React/TS ↔
-FastAPI/Python ↔ Supabase).
+Windows 10/11 is the primary target. Fixes MUST follow a layered diagnostic
+process across Tauri/Rust, React/TypeScript, FastAPI/Python, and Supabase.
 
-- **Windows is the primary platform**. Every build, runtime
-  behavior, and path handling assumption MUST be validated on
-  Windows first. macOS/Linux support is secondary.
-- **Layered diagnosis is mandatory**. Before applying a fix, the
-  root cause MUST be isolated to the correct layer:
-  1. **Tauri/Rust** — window management, IPC commands, plugin
-     initialization, content protection, global shortcuts,
-     sidecar process management.
-  2. **React/TypeScript** — component rendering, state
-     management, Tauri API invocations, routing by window label,
-     build/type errors.
-  3. **FastAPI/Python** — endpoint errors, database queries,
-     SSE streaming, authentication middleware, encryption,
-     sidecar startup.
-  4. **Supabase** — RLS policy failures, auth token issues,
-     sync conflicts, migration errors.
-- **Reproduce before fixing**. Every reported bug MUST be
-  reproduced locally (or via logs) before code changes are made.
-  Speculative fixes without reproduction are prohibited.
-- **Build verification after every fix**. After any code change:
-  - `npx tsc --noEmit` MUST pass (frontend type safety).
-  - `npx tauri build --debug` MUST compile without errors.
-  - `uvicorn backend.main:app` MUST start without exceptions.
-  - The specific bug scenario MUST be retested.
-- **Windows-specific considerations**:
-  - File paths MUST use platform-aware APIs (never hardcode
-    `/` separators; prefer `std::path::PathBuf` in Rust,
-    `pathlib.Path` in Python, `path.join` in Node).
-  - Process management (sidecar, backend) MUST handle Windows
-    process lifecycle (no POSIX signals; use `taskkill`,
-    `TerminateProcess`, or Tauri sidecar kill APIs).
-  - Windows Defender, SmartScreen, and firewall interactions
-    MUST be considered when debugging network or startup issues.
-  - `SetWindowDisplayAffinity` (content protection) and
-    `HWND`-level window operations MUST be tested on Windows
-    with actual screen-capture tools.
-- **Error context MUST be preserved**. Fix commits MUST include
-  a concise root-cause description: what layer failed, why, and
-  what the fix changes. "Fixed bug" without context is
-  insufficient.
-- Rationale: IMAx is a Windows-first desktop application. The
-  interplay between Tauri's Rust backend, the React frontend,
-  the FastAPI sidecar, and Supabase cloud creates a complex
-  debugging surface. Without structured diagnosis and
-  platform-aware fixing, regressions compound and fixes address
-  symptoms rather than root causes.
+- Windows behavior MUST be validated before declaring launch readiness.
+- Bugs MUST be reproduced locally or through logs before code changes.
+- Fixes MUST identify the failed layer and include root-cause context.
+- After code changes, TypeScript, Tauri, backend startup, and the affected
+  scenario MUST be verified when tool availability permits.
+- Rationale: The product spans desktop shell, web UI, backend sidecar, and
+  Supabase. Unstructured fixes create regressions.
 
 ## Technology Stack
 
-All technology choices are binding. Changes require a constitution
-amendment with migration plan.
+All technology choices are binding. Changes require a constitution amendment
+with a migration plan.
 
 | Layer | Technology | Version Constraint |
-|-------|-----------|-------------------|
+|-------|------------|-------------------|
 | Desktop Shell | Tauri | v2.x |
-| Frontend | React + TypeScript | React 19.x, TS 5.x |
-| Bundler | Vite | v7.x |
+| Desktop Frontend | React + TypeScript | React 19.x, TS 5.x |
+| Desktop Bundler | Vite | v7.x |
+| Public Website | Next.js + React | Next 16.x, React 19.x |
 | Styling | Tailwind CSS v4 + Radix UI | Current stable |
 | Backend | FastAPI (Python) | 0.115.x+ |
 | Local Database | aiosqlite (SQLite) | 0.20.x+ |
-| Cloud Database | Supabase (PostgreSQL) | Hosted or self-hosted |
-| Authentication | Supabase Auth | Hosted (email + Google OAuth) |
+| Cloud Database | Supabase (PostgreSQL) | Hosted project |
+| Authentication | Supabase Auth | Email/password + Google OAuth |
+| Entitlements | Supabase PostgreSQL + RLS; service role only in maxee server routes | User-bound analytics |
 | Encryption | cryptography (Fernet) | Current stable |
 | Tokenization | tiktoken | Current stable |
 | Global Shortcuts | tauri_plugin_global_shortcut | v2.x |
 | Autostart | tauri_plugin_autostart | v2.x |
-| Target Platform | Windows 10/11 (primary) | 22H2+ |
+| Target Platform | Windows 10/11 primary | 22H2+ |
 
 ## Development Workflow
 
 ### Code Organization
-- Frontend source lives in `IMAx/src/` with `@/` path alias.
-- Backend source lives in `IMAx/backend/` with standard Python
-  module structure.
-- Barrel exports (`index.ts`) MUST be maintained for every module
-  directory.
+- Desktop frontend source lives in `IMAx/src/` with the `@/` path alias.
+- Desktop backend source lives in `IMAx/backend/`.
+- Tauri shell source lives in `IMAx/src-tauri/`.
+- Public website, download, and admin source lives in `maxee/`.
+- Barrel exports MUST be maintained for module directories that already use
+  them.
+
+### Launch Readiness
+- The app MUST start from a clean install with documented environment
+  variables.
+- The web app MUST provide a working download path and admin promo/code
+  management.
+- Protected analytics UI MUST show a locked state without making protected API
+  calls.
+- Direct calls to protected analytics endpoints MUST return HTTP 403 without
+  an entitlement.
+- A valid assigned code MUST activate analytics only for the intended user.
+- Invalid, expired, disabled, exhausted, or wrong-user codes MUST NOT create an
+  entitlement.
 
 ### Build Verification
-- `npx tsc --noEmit` MUST pass with zero errors before any commit.
-- `npx vite build` MUST produce a valid dist/ output.
-- Backend MUST start without errors via
-  `uvicorn backend.main:app`.
+- `npx tsc --noEmit` or the project build script MUST pass before release.
+- `npx vite build` MUST produce a valid desktop frontend bundle.
+- `npm run build` in `maxee/` MUST pass before publishing the web app.
+- The backend MUST start without errors through `uvicorn backend.main:app`.
+- Windows Tauri debug builds MUST compile before desktop release.
 
 ### API Contract
 - Frontend-to-backend communication uses REST over HTTP.
-- Streaming completions use Server-Sent Events (SSE).
-- All API routes are prefixed with `/api/`.
-- Response shapes MUST match the Pydantic models in
-  `backend/models/`.
+- Streaming completions use Server-Sent Events.
+- All backend API routes are prefixed with `/api/`.
+- Response shapes MUST match backend models or documented typed API helpers.
+- Locked analytics responses MUST use HTTP 403 with code
+  `ANALYTICS_LOCKED`.
 
-### Window-Label Routing Contract
-- `main.tsx` MUST branch on `getCurrentWindow().label`:
-  - `"main"` → render overlay bar component (minimal providers).
-  - `"dashboard"` → render full dashboard app tree with
-    `AuthProvider`, `SessionProvider`, `AppProvider`, router.
-  - Labels starting with `"capture-overlay-"` → render bare
-    capture overlay component (no providers, no router).
-- This contract MUST be enforced by code review. Rendering the
-  wrong component for a window label is a critical defect.
+### Supabase Change Control
+- Supabase schema changes MUST be inspected against the live project before
+  application.
+- RLS MUST be enabled on public tables that store user, entitlement, promo, or
+  flow data.
+- Service-role operations MUST remain server-only.
+- Security-definer functions MUST NOT be introduced in exposed schemas unless
+  there is no safer design and the function sets an explicit `search_path`.
+- MCP, SQL editor, or CLI verification MUST confirm policies and redemption
+  behavior after entitlement migrations.
 
 ## Governance
 
-This constitution supersedes all other development practices and
-conventions for the IMAx project. When in doubt, the principles
-above take precedence.
+This constitution supersedes other development practices and conventions for
+the IMAx project. When in doubt, the principles above take precedence.
 
 ### Amendment Procedure
-1. Propose the change with rationale in a pull request modifying
-   this file.
-2. Document the version bump type (MAJOR/MINOR/PATCH) with
-   justification.
-3. Update dependent templates if principle changes affect their
-   structure.
-4. Merge requires explicit approval.
+1. Propose the change with rationale in a pull request modifying this file.
+2. Document the version bump type with justification.
+3. Update dependent templates and runtime guidance when principles change.
+4. Include migration and rollout steps for Supabase or entitlement changes.
+5. Merge requires explicit approval.
 
 ### Versioning Policy
-- **MAJOR**: Removing or redefining an existing principle.
-- **MINOR**: Adding a new principle or materially expanding
-  guidance.
-- **PATCH**: Clarifications, typo fixes, non-semantic refinements.
+- MAJOR: Removing or redefining a principle, including changing access or
+  entitlement policy.
+- MINOR: Adding a principle or materially expanding governance.
+- PATCH: Clarifications, typo fixes, or non-semantic refinements.
 
 ### Compliance Review
-- Every pull request MUST be verified against these principles.
+- Every pull request MUST be checked against these principles.
 - Constitution violations MUST be resolved before merge.
-- Complexity beyond what principles allow MUST be justified in
-  the PR description with reference to the specific principle
-  being waived and why.
+- Entitlement, auth, RLS, and service-role changes MUST receive explicit
+  security review.
+- Complexity beyond what principles allow MUST be justified in the pull
+  request with reference to the affected principle.
 
-**Version**: 2.1.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2026-02-26
+**Version**: 3.0.0 | **Ratified**: 2025-07-18 | **Last Amended**: 2026-05-03

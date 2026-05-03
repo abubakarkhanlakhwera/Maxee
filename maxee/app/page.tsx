@@ -1,9 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import {
-  Bot, Cpu, Zap, Download, Shield, Key, Activity,
-  ArrowRight, CheckCircle2, Lock, Eye, BarChart3,
-  Sparkles, Clock, Users,
+  Bot, Cpu, Zap, Download, Key, Activity,
+  ArrowRight, Eye, BarChart3,
+  Sparkles,
 } from "lucide-react";
 import Navbar from "@/components/ui/Navbar";
 

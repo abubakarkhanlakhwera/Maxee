@@ -68,6 +68,10 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] T007 Create base models/entities that all stories depend on
 - [ ] T008 Configure error handling and logging infrastructure
 - [ ] T009 Setup environment configuration management
+- [ ] TXXX [P] Define Supabase RLS policies for user-owned and entitlement data
+- [ ] TXXX [P] Implement backend entitlement checks for gated analytics routes
+- [ ] TXXX Add locked UI states that avoid protected API calls before entitlement
+- [ ] TXXX Verify service-role keys are server-only and absent from client bundles
 
 **Checkpoint**: Foundation ready - user story implementation can now begin in parallel
 
@@ -155,6 +159,8 @@ Examples of foundational tasks (adjust based on your project):
 - [ ] TXXX Performance optimization across all stories
 - [ ] TXXX [P] Additional unit tests (if requested) in tests/unit/
 - [ ] TXXX Security hardening
+- [ ] TXXX Supabase MCP or SQL verification for RLS, policies, and RPC behavior
+- [ ] TXXX Locked/unlocked entitlement regression checks
 - [ ] TXXX Run quickstart.md validation
 
 ---

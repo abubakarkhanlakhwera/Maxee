@@ -879,7 +879,7 @@ const Traces = () => {
       >
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
-          Checking promo access...
+          Checking analytics access...
         </div>
       </PageLayout>
     );
@@ -894,8 +894,8 @@ const Traces = () => {
         <div className="flex flex-col items-center gap-4 py-12">
           <Empty
             icon={KeyRound}
-            title="Promo access required"
-            description="Redeem a promo code in Settings to view trace history and analytics."
+            title="Analytics access required"
+            description="Redeem a user-bound code in Settings to view trace history and analytics."
           />
           <Button variant="outline" onClick={() => navigate("/settings")}>
             Open Settings

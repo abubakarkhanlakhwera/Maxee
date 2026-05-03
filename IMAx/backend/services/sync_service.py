@@ -517,6 +517,11 @@ class SyncService:
 
         # Use the configured client configured at startup / start endpoint.
         client = self._supabase
+        if client and self._access_token:
+            try:
+                client.postgrest.auth(self._access_token)
+            except Exception as exc:
+                logger.warning("Failed to attach Supabase user token for sync: %s", exc)
 
         start = time.monotonic()
 

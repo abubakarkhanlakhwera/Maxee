@@ -467,13 +467,13 @@ const Profile = () => {
         {promoLoading ? (
           <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" />
-            Checking promo access...
+            Checking analytics access...
           </div>
         ) : !hasPromoAccess ? (
           <div className="mt-4 flex flex-col gap-3 rounded-lg border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
             <div className="flex items-center gap-2 font-medium">
               <KeyRound className="size-4" />
-              Promo access required to view chats and traces.
+              Analytics access required to view recent traces and cost logs.
             </div>
             <Button variant="outline" onClick={() => navigate("/settings")}>
               Open Settings

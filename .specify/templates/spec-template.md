@@ -82,6 +82,13 @@
   Fill them out with the right functional requirements.
 -->
 
+### Access Control & Entitlements *(mandatory for gated features)*
+
+- Identify whether the feature is public, authenticated-only, or entitlement-gated.
+- If entitlement-gated, specify the feature key, required entitlement state, locked UI behavior, and backend rejection behavior.
+- For analytics surfaces, the required feature key is `analytics` and locked API responses must use HTTP 403 with code `ANALYTICS_LOCKED`.
+- Specify whether Supabase RLS, service-role access, or local entitlement caching is involved.
+
 ### Functional Requirements
 
 - **FR-001**: System MUST [specific capability, e.g., "allow users to create accounts"]

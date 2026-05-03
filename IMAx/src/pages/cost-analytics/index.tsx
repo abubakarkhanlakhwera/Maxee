@@ -7,8 +7,10 @@ import {
   Empty,
   Input,
 } from "@/components";
-import { BarChart3Icon, Search, DollarSign, Clock, Zap } from "lucide-react";
+import { BarChart3Icon, Search, DollarSign, Clock, Zap, KeyRound, Loader2 } from "lucide-react";
 import moment from "moment";
+import { usePromoAccess } from "@/hooks";
+import { useNavigate } from "react-router-dom";
 
 const formatCost = (cost: number): string => {
   if (cost < 0.01) return `$${cost.toFixed(6)}`;
@@ -17,6 +19,8 @@ const formatCost = (cost: number): string => {
 };
 
 const CostAnalytics = () => {
+  const navigate = useNavigate();
+  const { hasAccess, loading: promoLoading } = usePromoAccess();
   const [logs, setLogs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -25,6 +29,11 @@ const CostAnalytics = () => {
   const [toDate, setToDate] = useState("");
 
   const loadLogs = useCallback(async () => {
+    if (!hasAccess) {
+      setLogs([]);
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
     try {
       const params: Record<string, string> = { limit: "500" };
@@ -38,11 +47,13 @@ const CostAnalytics = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [providerFilter, fromDate, toDate]);
+  }, [hasAccess, providerFilter, fromDate, toDate]);
 
   useEffect(() => {
-    loadLogs();
-  }, [loadLogs]);
+    if (!promoLoading) {
+      loadLogs();
+    }
+  }, [loadLogs, promoLoading]);
 
   const filteredLogs = logs.filter(
     (log) =>
@@ -68,7 +79,26 @@ const CostAnalytics = () => {
       title="Cost Analytics"
       description="Detailed breakdown of every AI request, tokens, and costs"
     >
-      {logs.length === 0 ? (
+      {promoLoading ? (
+        <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+          <Loader2 className="size-4 animate-spin" />
+          Checking analytics access...
+        </div>
+      ) : !hasAccess ? (
+        <div className="flex flex-col items-center gap-4 py-12">
+          <Empty
+            icon={KeyRound}
+            title="Analytics access required"
+            description="Redeem a user-bound code in Settings to view cost analytics."
+          />
+          <button
+            className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted"
+            onClick={() => navigate("/settings")}
+          >
+            Open Settings
+          </button>
+        </div>
+      ) : logs.length === 0 ? (
         <Empty
           isLoading={isLoading}
           icon={BarChart3Icon}
