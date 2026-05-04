@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     # Supabase
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
     supabase_jwt_secret: str = ""
 
     # Server
@@ -24,11 +25,6 @@ class Settings(BaseSettings):
         "tauri://localhost",
         "http://tauri.localhost",
     ]
-    cors_origin_regex: Optional[str] = None
-    backend_public_url: str = ""
-    auth_email_redirect_to: str = ""
-    auth_google_desktop_redirect_uri: str = "imax://auth/callback"
-    auth_browser_redirect_uri: str = "http://localhost:3000/auth/callback"
 
     # Encryption
     encryption_key: str = ""
@@ -52,7 +48,6 @@ class Settings(BaseSettings):
     class Config:
         env_file = str(_BACKEND_DIR / ".env")
         env_file_encoding = "utf-8"
-        extra = "ignore"
 
 
 settings = Settings()
