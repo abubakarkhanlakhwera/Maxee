@@ -11,10 +11,16 @@ from typing import Optional
 from pydantic import BaseModel, Field
 from services.database_service import get_db
 from services.entitlement_service import require_analytics_entitlement
+from services.supabase_read_service import select_rows, SupabaseReadError
+from config.settings import settings
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/traces", tags=["traces"])
+
+
+def _supabase_reads_enabled() -> bool:
+    return bool(settings.supabase_url and settings.supabase_anon_key)
 
 
 def _to_bool(value) -> bool:
@@ -49,7 +55,7 @@ def _trace_from_cost_log(row: dict) -> dict:
         "user_id": row.get("user_id"),
         "conversation_id": row.get("conversation_id"),
         "session_id": row.get("session_id"),
-        "name": row.get("name") or "chat_completion",
+        "name": row.get("name") or row.get("request_type") or "chat_completion",
         "run_type": row.get("run_type") or "chain",
         "status": "success" if _to_bool(row.get("success")) else "error",
         "input": row.get("input") or {},
@@ -65,6 +71,83 @@ def _trace_from_cost_log(row: dict) -> dict:
         "updated_at": row.get("created_at"),
         "feedback_score": None,
     }
+
+
+def _parse_row_datetime(row: dict) -> datetime | None:
+    raw = str(row.get("created_at") or "")
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _summary_from_cost_logs(rows: list[dict]) -> dict:
+    total_traces = len(rows)
+    success_count = sum(1 for row in rows if _to_bool(row.get("success")))
+    error_count = total_traces - success_count
+    total_tokens = sum(
+        _to_int(row.get("input_tokens")) + _to_int(row.get("output_tokens"))
+        for row in rows
+    )
+    total_cost = sum(_to_float(row.get("cost_usd")) for row in rows)
+    avg_latency = (
+        sum(_to_float(row.get("latency_ms")) for row in rows) / total_traces
+        if total_traces
+        else 0.0
+    )
+    latencies = [_to_float(row.get("latency_ms")) for row in rows]
+    return {
+        "total_traces": total_traces,
+        "success_count": success_count,
+        "error_count": error_count,
+        "total_tokens": total_tokens,
+        "total_cost_usd": round(total_cost, 6),
+        "avg_latency_ms": round(avg_latency, 1),
+        "min_latency_ms": min(latencies) if latencies else 0,
+        "max_latency_ms": max(latencies) if latencies else 0,
+        "avg_feedback_score": 0.0,
+    }
+
+
+async def _read_cloud_cost_logs(
+    user: dict,
+    *,
+    from_date: str | None = None,
+    to_date: str | None = None,
+    conversation_id: str | None = None,
+    session_id: str | None = None,
+    status: str | None = None,
+    name: str | None = None,
+    limit: int = 100000,
+    offset: int = 0,
+    order: str = "created_at.desc",
+) -> list[dict]:
+    params: dict[str, str] = {
+        "select": "*",
+        "user_id": f"eq.{user['user_id']}",
+        "order": order,
+        "limit": str(limit),
+        "offset": str(offset),
+    }
+    if conversation_id:
+        params["conversation_id"] = f"eq.{conversation_id}"
+    if session_id:
+        params["session_id"] = f"eq.{session_id}"
+    if status == "success":
+        params["success"] = "eq.true"
+    elif status == "error":
+        params["success"] = "eq.false"
+    if name:
+        params["request_type"] = f"eq.{name}"
+    if from_date:
+        params["created_at"] = f"gte.{from_date}"
+
+    rows = await select_rows("cost_logs", access_token=user["access_token"], params=params)
+    if to_date:
+        rows = [row for row in rows if str(row.get("created_at", "")) <= to_date]
+    return rows
 
 
 def _percentile(sorted_values: list[float], p: float) -> float:
@@ -107,6 +190,23 @@ async def list_traces(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """List traces with filters — paginated, newest first."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await _read_cloud_cost_logs(
+                user,
+                conversation_id=conversation_id,
+                session_id=session_id,
+                status=status,
+                from_date=from_date,
+                to_date=to_date,
+                name=name,
+                limit=limit,
+                offset=offset,
+            )
+            return {"traces": [_trace_from_cost_log(row) for row in rows], "count": len(rows)}
+        except SupabaseReadError as exc:
+            logger.warning("Supabase list_traces failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     traces = await db.list_traces(
         user_id=user["user_id"],
@@ -128,6 +228,18 @@ async def get_trace_summary(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """Aggregate trace statistics for the analytics dashboard."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await _read_cloud_cost_logs(
+                user,
+                from_date=_period_to_date(period),
+                limit=100000,
+                order="created_at.asc",
+            )
+            return _summary_from_cost_logs(rows)
+        except SupabaseReadError as exc:
+            logger.warning("Supabase trace summary failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     return await db.get_trace_summary(_period_to_date(period), user_id=user["user_id"])
 
@@ -138,6 +250,30 @@ async def get_latency_percentiles(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """Get p50/p90/p95/p99 latency percentiles from successful traces."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await _read_cloud_cost_logs(
+                user,
+                from_date=_period_to_date(period),
+                status="success",
+                limit=100000,
+                order="latency_ms.asc",
+            )
+            latencies = sorted(
+                _to_float(row.get("latency_ms"))
+                for row in rows
+                if _to_float(row.get("latency_ms")) > 0
+            )
+            return {
+                "p50": round(_percentile(latencies, 0.50), 1),
+                "p90": round(_percentile(latencies, 0.90), 1),
+                "p95": round(_percentile(latencies, 0.95), 1),
+                "p99": round(_percentile(latencies, 0.99), 1),
+                "count": len(latencies),
+            }
+        except SupabaseReadError as exc:
+            logger.warning("Supabase trace latency failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     return await db.get_latency_percentiles(_period_to_date(period), user_id=user["user_id"])
 
@@ -148,6 +284,49 @@ async def get_trace_timeline(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """Hourly trace count, avg latency, cost, and error count for timeline charts."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await _read_cloud_cost_logs(
+                user,
+                from_date=_period_to_date(period),
+                limit=100000,
+                order="created_at.asc",
+            )
+            buckets: dict[str, dict] = {}
+            for row in rows:
+                ts = _parse_row_datetime(row)
+                if not ts:
+                    continue
+                hour = ts.replace(minute=0, second=0, microsecond=0).isoformat()
+                bucket = buckets.setdefault(
+                    hour,
+                    {
+                        "hour": hour,
+                        "trace_count": 0,
+                        "avg_latency_ms": 0.0,
+                        "total_cost_usd": 0.0,
+                        "error_count": 0,
+                        "_latency_total": 0.0,
+                    },
+                )
+                bucket["trace_count"] += 1
+                bucket["_latency_total"] += _to_float(row.get("latency_ms"))
+                bucket["total_cost_usd"] += _to_float(row.get("cost_usd"))
+                if not _to_bool(row.get("success")):
+                    bucket["error_count"] += 1
+
+            timeline = []
+            for key in sorted(buckets.keys()):
+                bucket = buckets[key]
+                count = max(bucket["trace_count"], 1)
+                bucket["avg_latency_ms"] = round(bucket["_latency_total"] / count, 1)
+                bucket["total_cost_usd"] = round(bucket["total_cost_usd"], 6)
+                bucket.pop("_latency_total", None)
+                timeline.append(bucket)
+            return {"timeline": timeline}
+        except SupabaseReadError as exc:
+            logger.warning("Supabase trace timeline failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     timeline = await db.get_trace_timeline(_period_to_date(period), user_id=user["user_id"])
     return {"timeline": timeline}
@@ -159,6 +338,54 @@ async def get_model_breakdown(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """Breakdown by provider + model with success/error rates and costs."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await _read_cloud_cost_logs(
+                user,
+                from_date=_period_to_date(period),
+                limit=100000,
+                order="created_at.asc",
+            )
+            grouped: dict[tuple[str, str], dict] = {}
+            for row in rows:
+                provider = str(row.get("provider_key") or "unknown")
+                model = str(row.get("model") or "unknown")
+                key = (provider, model)
+                item = grouped.setdefault(
+                    key,
+                    {
+                        "provider": provider,
+                        "model": model,
+                        "total_traces": 0,
+                        "success_count": 0,
+                        "error_count": 0,
+                        "total_tokens": 0,
+                        "total_cost_usd": 0.0,
+                        "avg_latency_ms": 0.0,
+                        "_latency_total": 0.0,
+                    },
+                )
+                item["total_traces"] += 1
+                item["total_tokens"] += _to_int(row.get("input_tokens")) + _to_int(row.get("output_tokens"))
+                item["total_cost_usd"] += _to_float(row.get("cost_usd"))
+                item["_latency_total"] += _to_float(row.get("latency_ms"))
+                if _to_bool(row.get("success")):
+                    item["success_count"] += 1
+                else:
+                    item["error_count"] += 1
+
+            models = []
+            for item in grouped.values():
+                count = max(item["total_traces"], 1)
+                item["avg_latency_ms"] = round(item["_latency_total"] / count, 1)
+                item["total_cost_usd"] = round(item["total_cost_usd"], 6)
+                item.pop("_latency_total", None)
+                models.append(item)
+            models.sort(key=lambda item: item["total_traces"], reverse=True)
+            return {"models": models}
+        except SupabaseReadError as exc:
+            logger.warning("Supabase trace models failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     models = await db.get_trace_model_breakdown(_period_to_date(period), user_id=user["user_id"])
     return {"models": models}
@@ -170,6 +397,26 @@ async def get_trace_detail(
     user: dict = Depends(require_analytics_entitlement),
 ):
     """Get a single trace with all its spans and feedback (LangSmith trace view)."""
+    if _supabase_reads_enabled():
+        try:
+            rows = await select_rows(
+                "cost_logs",
+                access_token=user["access_token"],
+                params={
+                    "select": "*",
+                    "user_id": f"eq.{user['user_id']}",
+                    "id": f"eq.{trace_id}",
+                    "limit": "1",
+                },
+            )
+            if rows:
+                trace = _trace_from_cost_log(rows[0])
+                trace["spans"] = []
+                trace["feedback"] = []
+                return trace
+        except SupabaseReadError as exc:
+            logger.warning("Supabase trace detail failed, falling back to SQLite: %s", exc)
+
     db = get_db()
     trace = await db.get_trace_with_spans(trace_id, user_id=user["user_id"])
     if not trace:
