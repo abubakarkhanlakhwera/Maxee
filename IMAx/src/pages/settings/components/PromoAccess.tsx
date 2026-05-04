@@ -17,6 +17,9 @@ const formatRedeemedAt = (value: string | null): string => {
 
 const formatApiError = (error: unknown, fallback: string): string => {
   if (error instanceof Error) {
+    if (/failed to fetch/i.test(error.message)) {
+      return "Cannot reach the local backend. Make sure the maxee backend is running on port 8000, then try again.";
+    }
     const match = error.message.match(/API error \d+:\s*(.*)$/i);
     return (match?.[1] || error.message).trim();
   }

@@ -1,5 +1,9 @@
 import type { NextConfig } from "next";
 
+const isDevelopment = process.env.NODE_ENV !== "production";
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const supabaseOrigin = supabaseUrl ? new URL(supabaseUrl).origin : "";
+
 const securityHeaders = [
 	{
 		key: "Strict-Transport-Security",
@@ -44,13 +48,17 @@ const securityHeaders = [
 			"img-src 'self' data: https:",
 			"font-src 'self' data:",
 			"style-src 'self' 'unsafe-inline'",
-			"script-src 'self' 'unsafe-inline'",
-			"connect-src 'self'",
+			`script-src 'self' 'unsafe-inline'${isDevelopment ? " 'unsafe-eval'" : ""}`,
+			["connect-src 'self'", supabaseOrigin].filter(Boolean).join(" "),
 		].join("; "),
 	},
 ];
 
 const nextConfig: NextConfig = {
+	allowedDevOrigins: ["127.0.0.1"],
+	images: {
+		qualities: [70, 75],
+	},
 	async headers() {
 		return [
 			{

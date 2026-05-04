@@ -22,13 +22,13 @@ export default function Home() {
         <div className="gradient-orb gradient-orb-blue w-[600px] h-[600px] -top-48 -right-48 z-[1]" />
         <div className="gradient-orb gradient-orb-teal w-[400px] h-[400px] bottom-20 -left-32 z-[1]" />
 
-        <div className="relative z-10 w-full max-w-7xl px-6 md:px-12 flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-[#11d5bf]/25 bg-[#11d5bf]/10 text-[#11d5bf] mb-8 font-mono text-xs uppercase tracking-[0.2em]">
+        <div className="relative z-10 w-full min-w-0 max-w-7xl px-4 sm:px-6 md:px-12 flex flex-col items-center text-center">
+          <div className="inline-flex max-w-full items-center justify-center gap-2 whitespace-normal px-4 py-1.5 rounded-full border border-[#11d5bf]/25 bg-[#11d5bf]/10 text-[#11d5bf] mb-8 font-mono text-[0.68rem] uppercase tracking-[0.14em] sm:text-xs sm:tracking-[0.2em]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#11d5bf] animate-pulse" />
             Desktop Intelligence — Now Available
           </div>
 
-          <h1 className="text-5xl sm:text-6xl md:text-[5.5rem] leading-[1.05] tracking-tighter font-semibold max-w-5xl mx-auto mb-8">
+          <h1 className="w-full max-w-5xl break-words text-4xl sm:text-6xl md:text-[5.5rem] leading-[1.05] tracking-tighter font-semibold mx-auto mb-8">
             <span className="text-gradient">Think faster in every meeting</span>
             <br />
             <span className="text-gradient-cool">with live strategic guidance.</span>
@@ -40,12 +40,12 @@ export default function Home() {
           </p>
 
           <div className="flex flex-col sm:flex-row items-center gap-4">
-            <Link href="/download" className="group flex items-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_50px_rgba(143,198,242,0.35)]">
+            <Link href="/download" className="group flex w-full max-w-xs items-center justify-center gap-2 bg-gradient-to-r from-[#1a3a52] to-[#234d6b] text-white px-8 py-4 rounded-full font-semibold text-base sm:w-auto sm:text-lg border border-[#8fc6f2]/30 hover:scale-105 transition-all duration-300 shadow-[0_0_30px_rgba(143,198,242,0.2)] hover:shadow-[0_0_50px_rgba(143,198,242,0.35)]">
               <Download className="h-5 w-5" />
               Download for Windows
               <ArrowRight className="h-4 w-4 opacity-0 -ml-2 group-hover:opacity-100 group-hover:ml-0 transition-all duration-300" />
             </Link>
-            <a href="#capabilities" className="flex items-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-lg hover:bg-white/10 transition-all duration-300">
+            <a href="#capabilities" className="flex w-full max-w-xs items-center justify-center gap-2 bg-white/5 border border-white/10 text-white px-8 py-4 rounded-full font-medium text-base sm:w-auto sm:text-lg hover:bg-white/10 transition-all duration-300">
               Explore platform
             </a>
           </div>

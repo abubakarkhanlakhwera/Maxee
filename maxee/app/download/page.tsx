@@ -12,14 +12,14 @@ export const metadata: Metadata = {
 
 export default function DownloadPage() {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-24 pt-24 sm:px-10">
+    <main className="mx-auto min-h-screen w-full max-w-5xl overflow-x-hidden px-4 pb-24 pt-24 sm:px-10">
       <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
         Back to home
       </Link>
 
-      <section className="mt-8 rounded-4xl border border-white/10 bg-white/3 p-8 sm:p-10">
+      <section className="mt-8 min-w-0 rounded-3xl border border-white/10 bg-white/3 p-5 sm:rounded-4xl sm:p-10">
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">Release</p>
-        <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+        <h1 className="mt-4 break-words text-3xl font-semibold tracking-tight text-white sm:text-5xl">
           maxee desktop is now available to download.
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
@@ -29,7 +29,7 @@ export default function DownloadPage() {
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <a
             href="/api/download"
-            className="inline-flex items-center gap-2 rounded-full border border-[#8fc6f2]/35 bg-linear-to-r from-[#223a52] to-[#2d4c6a] px-7 py-3 text-base font-semibold text-white transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_0_36px_rgba(143,198,242,0.28)]"
+            className="inline-flex w-full max-w-xs items-center justify-center gap-2 rounded-full border border-[#8fc6f2]/35 bg-linear-to-r from-[#223a52] to-[#2d4c6a] px-7 py-3 text-base font-semibold text-white transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_0_36px_rgba(143,198,242,0.28)] sm:w-auto"
           >
             <Download className="h-5 w-5" />
             Download for Windows

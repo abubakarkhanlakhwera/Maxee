@@ -32,17 +32,47 @@ export type UserFlowEventRow = {
   created_at: string;
 };
 
+export type PromoRedemptionRow = {
+  id: string;
+  promo_code_id: string;
+  promo_code: string | null;
+  user_id: string | null;
+  feature_key: string;
+  flow_session_id: string | null;
+  path: string | null;
+  metadata: JsonObject;
+  redeemed_at: string;
+  expires_at: string;
+};
+
+export type UserFeatureEntitlementRow = {
+  id: string;
+  user_id: string;
+  feature_key: string;
+  is_active: boolean;
+  starts_at: string;
+  expires_at: string | null;
+  source: string;
+  promo_code_id: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type AdminDashboardData = {
   promoCodes: PromoCodeRow[];
+  promoRedemptions: PromoRedemptionRow[];
+  entitlements: UserFeatureEntitlementRow[];
   recentEvents: UserFlowEventRow[];
   metrics: {
     totalPromoCodes: number;
     activePromoCodes: number;
+    assignedPromoCodes: number;
     totalRedemptions: number;
     promoRedemptionsLast24h: number;
     uniqueSessionsLast24h: number;
     downloadClicksLast24h: number;
     activeAnalyticsEntitlements: number;
+    totalAnalyticsEntitlements: number;
   };
 };
 
@@ -138,6 +168,9 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
     input.maxRedemptions && input.maxRedemptions > 0 ? input.maxRedemptions : null;
   const assignedUserId = input.assignedUserId?.trim() || null;
   const assignedEmail = input.assignedEmail?.trim().toLowerCase() || null;
+  if (!assignedUserId && !assignedEmail) {
+    throw new Error("Assign the analytics code to a Supabase user ID or email.");
+  }
   const grantDurationDays =
     input.grantDurationDays && input.grantDurationDays > 0
       ? input.grantDurationDays
@@ -232,6 +265,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   const [
     promoResult,
+    redemptionResult,
+    entitlementListResult,
     eventResult,
     recentRedeemsResult,
     downloadClicksResult,
@@ -244,6 +279,20 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         "id, code, description, feature_key, assigned_user_id, assigned_email, is_active, max_redemptions, redemption_count, grant_duration_days, grant_expires_at, expires_at, created_at, updated_at",
       )
       .order("created_at", { ascending: false })
+      .limit(200),
+    supabase
+      .from("promo_redemptions")
+      .select(
+        "id, promo_code_id, promo_code, user_id, feature_key, flow_session_id, path, metadata, redeemed_at, expires_at",
+      )
+      .order("redeemed_at", { ascending: false })
+      .limit(200),
+    supabase
+      .from("user_feature_entitlements")
+      .select(
+        "id, user_id, feature_key, is_active, starts_at, expires_at, source, promo_code_id, created_at, updated_at",
+      )
+      .order("updated_at", { ascending: false })
       .limit(200),
     supabase
       .from("user_flow_events")
@@ -276,6 +325,16 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     throw new Error(`Failed to read promo codes: ${promoResult.error.message}`);
   }
 
+  if (redemptionResult.error) {
+    throw new Error(`Failed to read promo redemptions: ${redemptionResult.error.message}`);
+  }
+
+  if (entitlementListResult.error) {
+    throw new Error(
+      `Failed to read feature entitlements: ${entitlementListResult.error.message}`,
+    );
+  }
+
   if (eventResult.error) {
     throw new Error(`Failed to read flow events: ${eventResult.error.message}`);
   }
@@ -297,6 +356,14 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
   }
 
   const promoCodes = (promoResult.data ?? []) as PromoCodeRow[];
+  const promoRedemptions = (redemptionResult.data ?? []).map((row) => ({
+    ...row,
+    metadata:
+      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+        ? (row.metadata as JsonObject)
+        : {},
+  })) as PromoRedemptionRow[];
+  const entitlements = (entitlementListResult.data ?? []) as UserFeatureEntitlementRow[];
   const recentEvents = (eventResult.data ?? []).map((row) => ({
     ...row,
     metadata:
@@ -307,6 +374,9 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   const totalPromoCodes = promoCodes.length;
   const activePromoCodes = promoCodes.filter((promo) => promo.is_active).length;
+  const assignedPromoCodes = promoCodes.filter(
+    (promo) => promo.assigned_email || promo.assigned_user_id,
+  ).length;
   const totalRedemptions = promoCodes.reduce(
     (sum, promo) => sum + (promo.redemption_count ?? 0),
     0,
@@ -319,15 +389,21 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   return {
     promoCodes,
+    promoRedemptions,
+    entitlements,
     recentEvents,
     metrics: {
       totalPromoCodes,
       activePromoCodes,
+      assignedPromoCodes,
       totalRedemptions,
       promoRedemptionsLast24h: recentRedeemsResult.count ?? 0,
       uniqueSessionsLast24h,
       downloadClicksLast24h: downloadClicksResult.count ?? 0,
       activeAnalyticsEntitlements: entitlementResult.count ?? 0,
+      totalAnalyticsEntitlements: entitlements.filter(
+        (entitlement) => entitlement.feature_key === "analytics",
+      ).length,
     },
   };
 }

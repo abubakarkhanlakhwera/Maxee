@@ -26,15 +26,24 @@ html {
   scroll-behavior: smooth;
   background-color: var(--background);
   color: var(--foreground);
+  overflow-x: hidden;
 }
 
 body {
   position: relative;
   margin: 0;
+  width: 100%;
   min-height: 100vh;
   font-family: var(--font-space-grotesk), "Inter", sans-serif;
   background-color: var(--background);
   overflow-x: hidden;
+}
+
+img,
+video,
+canvas,
+svg {
+  max-width: 100%;
 }
 
 /* Subtle noise texture for premium depth */

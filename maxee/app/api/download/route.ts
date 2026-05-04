@@ -31,8 +31,12 @@ export async function GET(request: NextRequest) {
     },
   });
 
-  const targetUrl = new URL(WINDOWS_DOWNLOAD_URL, request.nextUrl.origin);
-  const response = NextResponse.redirect(targetUrl);
+  const response = new NextResponse(null, {
+    status: 307,
+    headers: {
+      Location: WINDOWS_DOWNLOAD_URL,
+    },
+  });
 
   if (setFlowSessionCookie) {
     response.cookies.set(

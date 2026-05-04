@@ -1,7 +1,6 @@
 from pathlib import Path
 from pydantic_settings import BaseSettings
 from typing import Optional
-import os
 
 # Resolve the backend directory so env_file works regardless of CWD
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -21,10 +20,19 @@ class Settings(BaseSettings):
     port: int = 8000
     cors_origins: list[str] = [
         "http://localhost:1420",
+        "http://127.0.0.1:1420",
         "http://localhost:5173",
+        "http://127.0.0.1:5173",
         "tauri://localhost",
         "http://tauri.localhost",
     ]
+    cors_origin_regex: str | None = (
+        r"^(https?://(localhost|tauri\.localhost|127\.0\.0\.1)(:\d+)?|tauri://localhost)$"
+    )
+    backend_public_url: str = ""
+    auth_email_redirect_to: str = ""
+    auth_google_desktop_redirect_uri: str = "imax://auth/callback"
+    auth_browser_redirect_uri: str = "http://localhost:3000/auth/callback"
 
     # Encryption
     encryption_key: str = ""
@@ -48,6 +56,7 @@ class Settings(BaseSettings):
     class Config:
         env_file = str(_BACKEND_DIR / ".env")
         env_file_encoding = "utf-8"
+        extra = "ignore"
 
 
 settings = Settings()

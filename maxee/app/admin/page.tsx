@@ -2,23 +2,173 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { KeyRound, Loader2, LogOut } from "lucide-react";
+import {
+  Activity,
+  BarChart3,
+  CheckCircle2,
+  Clock3,
+  Database,
+  Download,
+  History,
+  KeyRound,
+  Loader2,
+  LockKeyhole,
+  LogOut,
+  ShieldCheck,
+  Ticket,
+  UserCheck,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import type { Session } from "@supabase/supabase-js";
 
 import type {
   AdminDashboardData,
   PromoCodeRow,
+  PromoRedemptionRow,
+  UserFeatureEntitlementRow,
   UserFlowEventRow,
 } from "@/lib/admin-data";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 
 type AdminResponse<T> = { data?: T; error?: string };
+type MetricTone = "blue" | "emerald" | "amber" | "violet";
+
+const panelClass =
+  "border border-white/10 bg-[#050a11]/85 shadow-[0_18px_70px_rgba(0,0,0,0.32)]";
+const inputClass =
+  "rounded-xl border border-white/15 bg-[#02060d] px-3 py-2.5 text-sm text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-[#8fc6f2]/70 focus:ring-2 focus:ring-[#8fc6f2]/10";
+const metricToneClass: Record<MetricTone, string> = {
+  blue: "border-[#8fc6f2]/25 bg-[#8fc6f2]/10 text-[#8fc6f2]",
+  emerald: "border-emerald-300/25 bg-emerald-400/10 text-emerald-200",
+  amber: "border-[#f8d9a4]/25 bg-[#f8d9a4]/10 text-[#f8d9a4]",
+  violet: "border-violet-300/25 bg-violet-400/10 text-violet-200",
+};
 
 function formatDate(value?: string | null): string {
   if (!value) return "-";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "-";
   return parsed.toLocaleString();
+}
+
+function formatShortId(value?: string | null): string {
+  if (!value) return "-";
+  if (value.length <= 12) return value;
+  return `${value.slice(0, 8)}...${value.slice(-4)}`;
+}
+
+function StatusPill({
+  active,
+  activeLabel = "active",
+  inactiveLabel = "disabled",
+}: {
+  active: boolean;
+  activeLabel?: string;
+  inactiveLabel?: string;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+        active
+          ? "border border-emerald-300/30 bg-emerald-500/10 text-emerald-200"
+          : "border border-zinc-300/20 bg-zinc-500/10 text-zinc-300"
+      }`}
+    >
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          active ? "bg-emerald-300" : "bg-zinc-500"
+        }`}
+      />
+      {active ? activeLabel : inactiveLabel}
+    </span>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  icon: Icon,
+  tone,
+  detail,
+}: {
+  label: string;
+  value: number;
+  icon: LucideIcon;
+  tone: MetricTone;
+  detail?: string;
+}) {
+  return (
+    <article className={`${panelClass} rounded-2xl p-5`}>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
+            {label}
+          </p>
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-white">
+            {value.toLocaleString()}
+          </p>
+          {detail ? <p className="mt-2 text-xs text-zinc-500">{detail}</p> : null}
+        </div>
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${metricToneClass[tone]}`}
+        >
+          <Icon className="h-5 w-5" />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function SectionHeader({
+  title,
+  description,
+  icon: Icon,
+}: {
+  title: string;
+  description?: string;
+  icon?: LucideIcon;
+}) {
+  return (
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+      <div>
+        <div className="flex items-center gap-2">
+          {Icon ? (
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#8fc6f2]/20 bg-[#8fc6f2]/10 text-[#8fc6f2]">
+              <Icon className="h-4 w-4" />
+            </div>
+          ) : null}
+          <h2 className="text-2xl font-semibold tracking-tight text-white">{title}</h2>
+        </div>
+        {description ? (
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">{description}</p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function EmptyState({
+  title,
+  description,
+  icon: Icon,
+}: {
+  title: string;
+  description: string;
+  icon: LucideIcon;
+}) {
+  return (
+    <div className={`${panelClass} rounded-2xl p-6`}>
+      <div className="flex items-start gap-4">
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-[#8fc6f2]">
+          <Icon className="h-5 w-5" />
+        </div>
+        <div>
+          <p className="font-semibold text-white">{title}</p>
+          <p className="mt-1 text-sm leading-6 text-zinc-400">{description}</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function PromoCodeTableRow({
@@ -31,40 +181,34 @@ function PromoCodeTableRow({
   busy: boolean;
 }) {
   return (
-    <tr className="border-b border-white/8 text-sm text-zinc-200">
-      <td className="px-3 py-3 font-mono text-xs text-[#f8d9a4]">{promo.code}</td>
-      <td className="px-3 py-3 text-zinc-300">{promo.description || "-"}</td>
-      <td className="px-3 py-3 text-xs text-zinc-300">{promo.feature_key || "analytics"}</td>
-      <td className="px-3 py-3 text-xs text-zinc-300">
+    <tr className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]">
+      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#f8d9a4]">
+        {promo.code}
+      </td>
+      <td className="px-4 py-3 text-zinc-300">{promo.description || "-"}</td>
+      <td className="px-4 py-3 text-xs text-zinc-300">{promo.feature_key || "analytics"}</td>
+      <td className="px-4 py-3 text-xs text-zinc-300">
         {promo.assigned_email || promo.assigned_user_id || "any signed-in user"}
       </td>
-      <td className="px-3 py-3">{promo.redemption_count}</td>
-      <td className="px-3 py-3">{promo.max_redemptions ?? "unlimited"}</td>
-      <td className="px-3 py-3">
+      <td className="px-4 py-3 font-semibold text-white">{promo.redemption_count}</td>
+      <td className="px-4 py-3">{promo.max_redemptions ?? "unlimited"}</td>
+      <td className="px-4 py-3 text-xs text-zinc-300">
         {promo.grant_duration_days
           ? `${promo.grant_duration_days} days`
           : promo.grant_expires_at
             ? formatDate(promo.grant_expires_at)
             : "no expiry"}
       </td>
-      <td className="px-3 py-3">{formatDate(promo.expires_at)}</td>
-      <td className="px-3 py-3">
-        <span
-          className={`rounded-full px-2 py-1 text-xs ${
-            promo.is_active
-              ? "border border-emerald-300/30 bg-emerald-500/10 text-emerald-200"
-              : "border border-zinc-300/20 bg-zinc-500/10 text-zinc-300"
-          }`}
-        >
-          {promo.is_active ? "active" : "disabled"}
-        </span>
+      <td className="px-4 py-3 text-xs text-zinc-300">{formatDate(promo.expires_at)}</td>
+      <td className="px-4 py-3">
+        <StatusPill active={promo.is_active} />
       </td>
-      <td className="px-3 py-3">
+      <td className="px-4 py-3">
         <button
           type="button"
           onClick={() => onToggle(promo.id, !promo.is_active)}
           disabled={busy}
-          className="rounded-lg border border-white/15 px-2 py-1 text-xs font-medium text-zinc-100 transition-colors hover:bg-white/6 disabled:cursor-not-allowed disabled:opacity-70"
+          className="rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-[#8fc6f2]/35 hover:bg-[#8fc6f2]/10 disabled:cursor-not-allowed disabled:opacity-70"
         >
           {promo.is_active ? "Disable" : "Enable"}
         </button>
@@ -73,45 +217,149 @@ function PromoCodeTableRow({
   );
 }
 
-function FlowEventsTable({ events }: { events: UserFlowEventRow[] }) {
-  if (events.length === 0) {
+function EntitlementsTable({ entitlements }: { entitlements: UserFeatureEntitlementRow[] }) {
+  if (entitlements.length === 0) {
     return (
-      <div className="rounded-2xl border border-white/10 bg-white/3 p-5 text-sm text-zinc-400">
-        No flow events captured yet.
-      </div>
+      <EmptyState
+        icon={ShieldCheck}
+        title="No entitlements yet"
+        description="Analytics access will appear here after a signed-in desktop user redeems an assigned code."
+      />
     );
   }
 
   return (
-    <div className="overflow-x-auto rounded-2xl border border-white/10 bg-white/3">
+    <div className={`${panelClass} overflow-x-auto rounded-2xl`}>
       <table className="min-w-full border-collapse">
-        <thead className="bg-black/20 text-left text-xs uppercase tracking-wide text-zinc-400">
+        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
           <tr>
-            <th className="px-3 py-3">Time</th>
-            <th className="px-3 py-3">Event</th>
-            <th className="px-3 py-3">Path</th>
-            <th className="px-3 py-3">Session</th>
-            <th className="px-3 py-3">Promo</th>
-            <th className="px-3 py-3">Metadata</th>
+            <th className="px-4 py-3">User</th>
+            <th className="px-4 py-3">Feature</th>
+            <th className="px-4 py-3">Source</th>
+            <th className="px-4 py-3">Promo</th>
+            <th className="px-4 py-3">Starts</th>
+            <th className="px-4 py-3">Expires</th>
+            <th className="px-4 py-3">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entitlements.map((entitlement) => (
+            <tr key={entitlement.id} className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]">
+              <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                {formatShortId(entitlement.user_id)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">{entitlement.feature_key}</td>
+              <td className="px-4 py-3 text-xs text-zinc-300">{entitlement.source}</td>
+              <td className="px-4 py-3 font-mono text-xs text-[#f8d9a4]">
+                {formatShortId(entitlement.promo_code_id)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">
+                {formatDate(entitlement.starts_at)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">
+                {formatDate(entitlement.expires_at)}
+              </td>
+              <td className="px-4 py-3">
+                <StatusPill active={entitlement.is_active} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RedemptionsTable({ redemptions }: { redemptions: PromoRedemptionRow[] }) {
+  if (redemptions.length === 0) {
+    return (
+      <EmptyState
+        icon={History}
+        title="No redemptions yet"
+        description="Successful desktop redemptions will be listed here with the assigned user and expiry window."
+      />
+    );
+  }
+
+  return (
+    <div className={`${panelClass} overflow-x-auto rounded-2xl`}>
+      <table className="min-w-full border-collapse">
+        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
+          <tr>
+            <th className="px-4 py-3">Redeemed</th>
+            <th className="px-4 py-3">Code</th>
+            <th className="px-4 py-3">User</th>
+            <th className="px-4 py-3">Feature</th>
+            <th className="px-4 py-3">Expires</th>
+            <th className="px-4 py-3">Path</th>
+          </tr>
+        </thead>
+        <tbody>
+          {redemptions.map((redemption) => (
+            <tr key={redemption.id} className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]">
+              <td className="whitespace-nowrap px-4 py-3 text-zinc-300">
+                {formatDate(redemption.redeemed_at)}
+              </td>
+              <td className="px-4 py-3 font-mono text-xs font-semibold text-[#f8d9a4]">
+                {redemption.promo_code || formatShortId(redemption.promo_code_id)}
+              </td>
+              <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                {formatShortId(redemption.user_id)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">{redemption.feature_key}</td>
+              <td className="px-4 py-3 text-xs text-zinc-300">
+                {formatDate(redemption.expires_at)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-400">{redemption.path || "-"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function FlowEventsTable({ events }: { events: UserFlowEventRow[] }) {
+  if (events.length === 0) {
+    return (
+      <EmptyState
+        icon={Activity}
+        title="No flow events yet"
+        description="Page views, download redirects, and redemption attempts will appear here as users move through the site."
+      />
+    );
+  }
+
+  return (
+    <div className={`${panelClass} overflow-x-auto rounded-2xl`}>
+      <table className="min-w-full border-collapse">
+        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
+          <tr>
+            <th className="px-4 py-3">Time</th>
+            <th className="px-4 py-3">Event</th>
+            <th className="px-4 py-3">Path</th>
+            <th className="px-4 py-3">Session</th>
+            <th className="px-4 py-3">Promo</th>
+            <th className="px-4 py-3">Metadata</th>
           </tr>
         </thead>
         <tbody>
           {events.map((event) => (
-            <tr key={event.id} className="border-b border-white/8 text-sm text-zinc-200">
-              <td className="whitespace-nowrap px-3 py-3 text-zinc-300">
+            <tr key={event.id} className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]">
+              <td className="whitespace-nowrap px-4 py-3 text-zinc-300">
                 {new Date(event.created_at).toLocaleString()}
               </td>
-              <td className="px-3 py-3 font-mono text-xs text-[#8fc6f2]">
+              <td className="px-4 py-3 font-mono text-xs font-semibold text-[#8fc6f2]">
                 {event.event_name || "unknown"}
               </td>
-              <td className="px-3 py-3 text-zinc-300">{event.path || "-"}</td>
-              <td className="px-3 py-3 font-mono text-xs text-zinc-400">
+              <td className="px-4 py-3 text-zinc-300">{event.path || "-"}</td>
+              <td className="px-4 py-3 font-mono text-xs text-zinc-400">
                 {event.flow_session_id || "-"}
               </td>
-              <td className="px-3 py-3 font-mono text-xs text-[#f8d9a4]">
+              <td className="px-4 py-3 font-mono text-xs text-[#f8d9a4]">
                 {event.promo_code || "-"}
               </td>
-              <td className="max-w-[360px] px-3 py-3 font-mono text-xs text-zinc-400">
+              <td className="max-w-[360px] px-4 py-3 font-mono text-xs text-zinc-400">
                 {JSON.stringify(event.metadata || {})}
               </td>
             </tr>
@@ -357,11 +605,11 @@ export default function AdminPage() {
 
   if (supabaseError) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-24 pt-24 sm:px-10">
+      <main className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-24 pt-24 sm:px-10">
         <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
           Back to home
         </Link>
-        <section className="mt-8 rounded-4xl border border-white/10 bg-white/3 p-8 sm:p-10">
+        <section className={`${panelClass} mt-8 rounded-3xl p-6 sm:p-10`}>
           <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">Admin</p>
           <h1 className="mt-4 text-3xl font-semibold tracking-tight text-white">Admin setup missing</h1>
           <p className="mt-3 max-w-2xl text-sm text-zinc-300">
@@ -374,10 +622,10 @@ export default function AdminPage() {
 
   if (authLoading) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-24 pt-24 sm:px-10">
-        <div className="flex items-center gap-2 text-sm text-zinc-400">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading admin session...
+      <main className="mx-auto flex min-h-screen w-full max-w-5xl items-center px-4 pb-24 pt-24 sm:px-10">
+        <div className={`${panelClass} flex items-center gap-3 rounded-2xl px-5 py-4 text-sm text-zinc-300`}>
+          <Loader2 className="h-4 w-4 animate-spin text-[#8fc6f2]" />
+          Loading admin session
         </div>
       </main>
     );
@@ -385,21 +633,32 @@ export default function AdminPage() {
 
   if (!session) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-24 pt-24 sm:px-10">
+      <main className="mx-auto min-h-screen w-full max-w-4xl px-4 pb-24 pt-24 sm:px-10">
         <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
           Back to home
         </Link>
 
-        <section className="mt-8 rounded-4xl border border-white/10 bg-white/3 p-8 sm:p-10">
-          <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">Admin</p>
-          <h1 className="mt-4 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-            Sign in to admin
-          </h1>
-          <p className="mt-3 max-w-2xl text-sm text-zinc-300">
-            Admin access is restricted to the approved account.
-          </p>
+        <section className={`${panelClass} mt-8 overflow-hidden rounded-3xl`}>
+          <div className="border-b border-white/10 bg-white/[0.03] px-6 py-6 sm:px-10">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[#8fc6f2]/25 bg-[#8fc6f2]/10 text-[#8fc6f2]">
+                <LockKeyhole className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">
+                  Admin
+                </p>
+                <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white sm:text-5xl">
+                  Sign in to admin
+                </h1>
+              </div>
+            </div>
+            <p className="mt-4 max-w-2xl text-sm leading-6 text-zinc-300">
+              Admin access is restricted to abubakarkhanlakhwara@gmail.com.
+            </p>
+          </div>
 
-          <form onSubmit={handleEmailSignIn} className="mt-6 flex flex-col gap-4">
+          <form onSubmit={handleEmailSignIn} className="flex flex-col gap-4 px-6 py-6 sm:px-10 sm:py-8">
             <div className="flex flex-col gap-2">
               <label htmlFor="email" className="text-sm text-zinc-300">
                 Email
@@ -407,9 +666,10 @@ export default function AdminPage() {
               <input
                 id="email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                className={`w-full ${inputClass}`}
                 placeholder="you@example.com"
                 required
               />
@@ -421,9 +681,10 @@ export default function AdminPage() {
               <input
                 id="password"
                 type="password"
+                autoComplete="current-password"
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-sm text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                className={`w-full ${inputClass}`}
                 placeholder="Enter your password"
                 required
               />
@@ -432,7 +693,7 @@ export default function AdminPage() {
               <button
                 type="submit"
                 disabled={signingIn}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/35 bg-[#1d3348] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#274665] disabled:cursor-not-allowed disabled:opacity-70"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/40 bg-[#223a52] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(143,198,242,0.12)] transition-colors hover:bg-[#2b4a67] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 {signingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 Sign in
@@ -441,55 +702,62 @@ export default function AdminPage() {
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={signingIn}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 px-5 py-2.5 text-sm font-semibold text-white/90 transition-colors hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-70"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/90 transition-colors hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 <KeyRound className="h-4 w-4" />
                 Sign in with Google
               </button>
             </div>
+            {authError ? (
+              <p className="rounded-xl border border-amber-300/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-100" role="status">
+                {authError}
+              </p>
+            ) : null}
           </form>
-
-          {authError ? (
-            <p className="mt-4 text-sm text-amber-200" role="status">
-              {authError}
-            </p>
-          ) : null}
         </section>
       </main>
     );
   }
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-7xl px-6 pb-24 pt-12 sm:px-10">
-      <section className="rounded-3xl border border-white/10 bg-white/3 p-8">
+    <main className="relative mx-auto min-h-screen w-full max-w-7xl overflow-x-hidden px-4 pb-24 pt-8 sm:px-10">
+      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-[radial-gradient(circle_at_30%_10%,rgba(143,198,242,0.18),transparent_35%),radial-gradient(circle_at_80%_20%,rgba(17,213,191,0.12),transparent_30%)]" />
+
+      <section className={`${panelClass} overflow-hidden rounded-3xl`}>
+        <div className="border-b border-white/10 bg-white/[0.03] p-6 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">Admin</p>
-            <h1 className="mt-3 text-4xl font-semibold tracking-tight text-white">
-              User flow and promo control panel
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em] text-[#8fc6f2]">
+              <ShieldCheck className="h-4 w-4" />
+              Admin control plane
+            </div>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              Analytics access admin
             </h1>
             <p className="mt-3 max-w-3xl text-zinc-300">
-              Track web traffic and manage promo codes that are redeemed inside the desktop app.
+              Create user-bound analytics codes, monitor desktop redemptions, and verify
+              active entitlements from Supabase.
             </p>
           </div>
           <button
             type="button"
             onClick={handleSignOut}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-4 py-2 text-sm font-medium text-zinc-100 transition-colors hover:bg-white/6"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:bg-white/[0.07]"
           >
             <LogOut className="h-4 w-4" />
             Sign out
           </button>
         </div>
+        </div>
 
         {notice ? (
-          <div className="mt-5 rounded-xl border border-emerald-300/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200">
+          <div className="mx-6 mt-5 rounded-xl border border-emerald-300/25 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200 sm:mx-8">
             {notice}
           </div>
         ) : null}
 
         {dashboardError ? (
-          <div className="mt-5 rounded-xl border border-amber-300/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+          <div className="mx-6 mt-5 rounded-xl border border-amber-300/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 sm:mx-8">
             {dashboardError}
           </div>
         ) : null}
@@ -503,71 +771,23 @@ export default function AdminPage() {
       ) : dashboard ? (
         <>
           <section className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">Promo codes</p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.totalPromoCodes}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">Active codes</p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.activePromoCodes}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">Total redemptions</p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.totalRedemptions}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">
-                Redemptions (24h)
-              </p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.promoRedemptionsLast24h}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">
-                Unique sessions (24h)
-              </p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.uniqueSessionsLast24h}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">
-                Download clicks (24h)
-              </p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.downloadClicksLast24h}
-              </p>
-            </article>
-
-            <article className="bento-card rounded-2xl p-5">
-              <p className="text-xs uppercase tracking-wide text-zinc-500">
-                Active analytics access
-              </p>
-              <p className="mt-2 text-3xl font-semibold text-white">
-                {dashboard.metrics.activeAnalyticsEntitlements}
-              </p>
-            </article>
+            <MetricCard label="Promo codes" value={dashboard.metrics.totalPromoCodes} icon={Ticket} tone="blue" detail="All generated analytics codes" />
+            <MetricCard label="Active codes" value={dashboard.metrics.activePromoCodes} icon={CheckCircle2} tone="emerald" detail="Currently redeemable" />
+            <MetricCard label="Assigned codes" value={dashboard.metrics.assignedPromoCodes} icon={UserCheck} tone="violet" detail="Bound to user or email" />
+            <MetricCard label="Total redemptions" value={dashboard.metrics.totalRedemptions} icon={History} tone="amber" detail="Lifetime unlock attempts" />
+            <MetricCard label="Redemptions 24h" value={dashboard.metrics.promoRedemptionsLast24h} icon={Clock3} tone="blue" detail="Recent unlock activity" />
+            <MetricCard label="Sessions 24h" value={dashboard.metrics.uniqueSessionsLast24h} icon={Activity} tone="violet" detail="Unique tracked web sessions" />
+            <MetricCard label="Downloads 24h" value={dashboard.metrics.downloadClicksLast24h} icon={Download} tone="amber" detail="Installer redirect clicks" />
+            <MetricCard label="Active entitlements" value={dashboard.metrics.activeAnalyticsEntitlements} icon={ShieldCheck} tone="emerald" detail="Users with analytics access" />
+            <MetricCard label="Total entitlements" value={dashboard.metrics.totalAnalyticsEntitlements} icon={Database} tone="blue" detail="All analytics grants" />
           </section>
 
-          <section className="mt-8 rounded-3xl border border-white/10 bg-white/3 p-6 sm:p-7">
-            <h2 className="text-2xl font-semibold tracking-tight text-white">
-              Create or update promo
-            </h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              Re-using a code updates existing settings. Codes are uppercased automatically.
-            </p>
+          <section className={`${panelClass} mt-8 rounded-3xl p-6 sm:p-7`}>
+            <SectionHeader
+              icon={KeyRound}
+              title="Create analytics access code"
+              description="Assign every code by email or Supabase user ID. The desktop app activates analytics only after the matching signed-in user redeems it."
+            />
 
             <form onSubmit={handlePromoSave} className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
               <label className="flex flex-col gap-2 text-sm text-zinc-300">
@@ -581,7 +801,7 @@ export default function AdminPage() {
                   onChange={(event) =>
                     setPromoForm((prev) => ({ ...prev, code: event.target.value }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
@@ -599,7 +819,7 @@ export default function AdminPage() {
                       maxRedemptions: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
@@ -616,12 +836,12 @@ export default function AdminPage() {
                       description: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
               <label className="flex flex-col gap-2 text-sm text-zinc-300">
-                Assigned email (optional)
+                Assigned email
                 <input
                   name="assignedEmail"
                   type="email"
@@ -633,12 +853,12 @@ export default function AdminPage() {
                       assignedEmail: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
               <label className="flex flex-col gap-2 text-sm text-zinc-300">
-                Assigned Supabase user ID (optional)
+                Assigned Supabase user ID
                 <input
                   name="assignedUserId"
                   placeholder="00000000-0000-0000-0000-000000000000"
@@ -649,7 +869,7 @@ export default function AdminPage() {
                       assignedUserId: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
@@ -667,7 +887,7 @@ export default function AdminPage() {
                       grantDurationDays: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
@@ -683,7 +903,7 @@ export default function AdminPage() {
                       grantExpiresAt: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
@@ -699,14 +919,14 @@ export default function AdminPage() {
                       expiresAt: event.target.value,
                     }))
                   }
-                  className="rounded-xl border border-white/15 bg-[#050a11] px-3 py-2.5 text-white outline-none transition-colors focus:border-[#8fc6f2]/55"
+                  className={inputClass}
                 />
               </label>
 
               <div className="flex items-end">
                 <button
                   type="submit"
-                  className="rounded-xl border border-[#8fc6f2]/35 bg-[#1d3348] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#274665]"
+                  className="inline-flex w-full items-center justify-center rounded-xl border border-[#8fc6f2]/40 bg-[#223a52] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(143,198,242,0.12)] transition-colors hover:bg-[#2b4a67] sm:w-auto"
                 >
                   Save promo code
                 </button>
@@ -715,42 +935,81 @@ export default function AdminPage() {
           </section>
 
           <section className="mt-8">
-            <h2 className="text-2xl font-semibold tracking-tight text-white">Promo codes</h2>
-            <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 bg-white/3">
-              <table className="min-w-full border-collapse">
-                <thead className="bg-black/20 text-left text-xs uppercase tracking-wide text-zinc-400">
-                  <tr>
-                    <th className="px-3 py-3">Code</th>
-                    <th className="px-3 py-3">Description</th>
-                    <th className="px-3 py-3">Feature</th>
-                    <th className="px-3 py-3">Assigned to</th>
-                    <th className="px-3 py-3">Redeemed</th>
-                    <th className="px-3 py-3">Max</th>
-                    <th className="px-3 py-3">Grant</th>
-                    <th className="px-3 py-3">Code expires</th>
-                    <th className="px-3 py-3">Status</th>
-                    <th className="px-3 py-3">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dashboard.promoCodes.map((promo) => (
-                    <PromoCodeTableRow
-                      key={promo.id}
-                      promo={promo}
-                      onToggle={handlePromoToggle}
-                      busy={toggleBusyId === promo.id}
-                    />
-                  ))}
-                </tbody>
-              </table>
+            <SectionHeader
+              icon={Ticket}
+              title="Promo codes"
+              description="Manage redeemable analytics codes and quickly disable access campaigns when needed."
+            />
+            {dashboard.promoCodes.length === 0 ? (
+              <div className="mt-4">
+                <EmptyState
+                  icon={Ticket}
+                  title="No analytics access codes yet"
+                  description="Create a code above to assign analytics access to a specific Supabase user ID or email."
+                />
+              </div>
+            ) : (
+              <div className={`${panelClass} mt-4 overflow-x-auto rounded-2xl`}>
+                <table className="min-w-full border-collapse">
+                  <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
+                    <tr>
+                      <th className="px-4 py-3">Code</th>
+                      <th className="px-4 py-3">Description</th>
+                      <th className="px-4 py-3">Feature</th>
+                      <th className="px-4 py-3">Assigned to</th>
+                      <th className="px-4 py-3">Redeemed</th>
+                      <th className="px-4 py-3">Max</th>
+                      <th className="px-4 py-3">Grant</th>
+                      <th className="px-4 py-3">Code expires</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dashboard.promoCodes.map((promo) => (
+                      <PromoCodeTableRow
+                        key={promo.id}
+                        promo={promo}
+                        onToggle={handlePromoToggle}
+                        busy={toggleBusyId === promo.id}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <section className="mt-8 grid grid-cols-1 gap-8 xl:grid-cols-2">
+            <div>
+              <SectionHeader
+                icon={ShieldCheck}
+                title="Entitlement ledger"
+                description="Supabase user_feature_entitlements rows that control locked analytics."
+              />
+              <div className="mt-4">
+                <EntitlementsTable entitlements={dashboard.entitlements} />
+              </div>
+            </div>
+
+            <div>
+              <SectionHeader
+                icon={History}
+                title="Redemption history"
+                description="Desktop redemption records from promo_redemptions."
+              />
+              <div className="mt-4">
+                <RedemptionsTable redemptions={dashboard.promoRedemptions} />
+              </div>
             </div>
           </section>
 
           <section className="mt-8 pb-10">
-            <h2 className="text-2xl font-semibold tracking-tight text-white">Recent user flow</h2>
-            <p className="mt-2 text-sm text-zinc-400">
-              Latest page views, promo attempts, unlocks, and download redirects.
-            </p>
+            <SectionHeader
+              icon={BarChart3}
+              title="Recent user flow"
+              description="Latest page views, promo attempts, unlocks, and download redirects."
+            />
 
             <div className="mt-4">
               <FlowEventsTable events={dashboard.recentEvents} />
