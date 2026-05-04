@@ -1,9 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Card, Button, Input, Label } from "@/components";
 import { useAuthContext } from "@/contexts";
-import { supabase } from "@/lib/supabase";
-import { getBackendUrl } from "@/config/constants";
+import { getSupabaseAuthClient } from "@/lib/supabase";
 import { Loader2, Mail, Lock, Chrome } from "lucide-react";
+
+const DESKTOP_AUTH_REDIRECT_URL = "imax://auth/callback";
+
+const isTauri = () => "__TAURI_INTERNALS__" in window;
 
 const AuthPage = () => {
   const { login, signup, loading, error, clearError } = useAuthContext();
@@ -13,14 +16,119 @@ const AuthPage = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Clean up polling on unmount
   useEffect(() => {
     return () => {
-      if (pollRef.current) clearInterval(pollRef.current);
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
     };
   }, []);
+
+  const persistSupabaseSession = useCallback((session: {
+    user: {
+      id: string;
+      email?: string | null;
+      user_metadata?: Record<string, unknown>;
+    };
+    access_token: string;
+    refresh_token: string;
+    expires_at?: number | null;
+  }) => {
+    const metadata = session.user.user_metadata || {};
+    const authSession = {
+      userId: session.user.id,
+      email: session.user.email || "",
+      accessToken: session.access_token,
+      refreshToken: session.refresh_token,
+      expiresAt: new Date((session.expires_at ?? 0) * 1000).toISOString(),
+      avatarUrl: String(metadata.avatar_url || metadata.picture || ""),
+      fullName: String(metadata.full_name || metadata.name || ""),
+    };
+    localStorage.setItem("imax_auth_session", JSON.stringify(authSession));
+  }, []);
+
+  const completeDesktopGoogleAuth = useCallback(
+    async (deepLinkUrl: string) => {
+      let callbackUrl: URL;
+      try {
+        callbackUrl = new URL(deepLinkUrl);
+      } catch {
+        return;
+      }
+
+      if (callbackUrl.protocol !== "imax:" || callbackUrl.hostname !== "auth") {
+        return;
+      }
+
+      const errorParam =
+        callbackUrl.searchParams.get("error_description") ||
+        callbackUrl.searchParams.get("error");
+      if (errorParam) {
+        setGoogleLoading(false);
+        setLocalError(errorParam);
+        return;
+      }
+
+      const code = callbackUrl.searchParams.get("code");
+      if (!code) return;
+
+      const supabase = await getSupabaseAuthClient();
+      if (!supabase) {
+        setGoogleLoading(false);
+        setLocalError("Supabase is not configured for Google sign-in.");
+        return;
+      }
+
+      const { data, error: exchangeErr } =
+        await supabase.auth.exchangeCodeForSession(code);
+      if (exchangeErr || !data.session) {
+        setGoogleLoading(false);
+        setLocalError(exchangeErr?.message || "Google sign-in code exchange failed.");
+        return;
+      }
+
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+      persistSupabaseSession(data.session);
+      setGoogleLoading(false);
+      window.location.replace("/dashboard");
+    },
+    [persistSupabaseSession],
+  );
+
+  useEffect(() => {
+    if (!isTauri()) return;
+
+    let unlisten: (() => void) | null = null;
+
+    const setupDeepLinkListener = async () => {
+      try {
+        const [{ listen }, { invoke }] = await Promise.all([
+          import("@tauri-apps/api/event"),
+          import("@tauri-apps/api/core"),
+        ]);
+
+        unlisten = await listen<string[]>("deep-link-received", (event) => {
+          for (const url of event.payload || []) {
+            void completeDesktopGoogleAuth(url);
+          }
+        });
+
+        const pending = await invoke<string[]>("consume_pending_deep_links");
+        for (const url of pending || []) {
+          void completeDesktopGoogleAuth(url);
+        }
+      } catch {
+        // Deep-link support is desktop-only; sign-in start surfaces real failures.
+      }
+    };
+
+    void setupDeepLinkListener();
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [completeDesktopGoogleAuth]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,89 +158,60 @@ const AuthPage = () => {
         await signup(email, password);
       }
     } catch {
-      // error state is handled by useAuth
+      // Error state is handled by useAuth.
     }
   };
-
-  /** Detect if we're inside a Tauri webview */
-  const isTauri = () => "__TAURI_INTERNALS__" in window;
 
   const handleGoogleAuth = async () => {
     setLocalError(null);
     setGoogleLoading(true);
 
     try {
+      const supabase = await getSupabaseAuthClient();
+      if (!supabase) {
+        setLocalError("Supabase is not configured for Google sign-in.");
+        setGoogleLoading(false);
+        return;
+      }
+
       if (isTauri()) {
-        // ── Tauri desktop: open OAuth in system browser, poll for result ──
-        const backendUrl = getBackendUrl();
-        const res = await fetch(`${backendUrl}/api/auth/google/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-        });
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ detail: "Failed to start OAuth" }));
-          setLocalError(err.detail || "Failed to start Google sign-in");
-          setGoogleLoading(false);
-          return;
-        }
-        const { url, state } = await res.json();
-
-        // Open OAuth URL in the system's default browser
-        const { openUrl } = await import("@tauri-apps/plugin-opener");
-        await openUrl(url);
-
-        // Poll the backend every 2 seconds for auth completion
-        pollRef.current = setInterval(async () => {
-          try {
-            const pollRes = await fetch(
-              `${backendUrl}/api/auth/google/poll?state=${encodeURIComponent(state)}`
-            );
-            if (!pollRes.ok) return;
-            const data = await pollRes.json();
-            if (data.status === "complete" && data.session) {
-              // Auth completed — store session and reload
-              if (pollRef.current) clearInterval(pollRef.current);
-              pollRef.current = null;
-              localStorage.setItem("imax_auth_session", JSON.stringify(data.session));
-              setGoogleLoading(false);
-              window.location.replace("/dashboard");
-            }
-          } catch {
-            // Polling error — just keep trying
-          }
-        }, 2000);
-
-        // Stop polling after 5 minutes (timeout)
-        setTimeout(() => {
-          if (pollRef.current) {
-            clearInterval(pollRef.current);
-            pollRef.current = null;
-            setGoogleLoading(false);
-            setLocalError("Google sign-in timed out. Please try again.");
-          }
-        }, 5 * 60 * 1000);
-      } else {
-        // ── Browser: use Supabase JS with in-page redirect ──
-        if (!supabase) {
-          setLocalError("Supabase is not configured for browser sign-in.");
-          setGoogleLoading(false);
-          return;
-        }
-
-        const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+        const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
-            redirectTo: window.location.origin + "/auth/callback",
-            skipBrowserRedirect: false,
+            redirectTo: DESKTOP_AUTH_REDIRECT_URL,
+            skipBrowserRedirect: true,
           },
         });
-        if (oauthErr) {
-          setLocalError(oauthErr.message);
+
+        if (oauthErr || !data.url) {
+          setLocalError(oauthErr?.message || "Failed to start Google sign-in.");
           setGoogleLoading(false);
+          return;
         }
-        // Page will redirect to Google
+
+        const { openUrl } = await import("@tauri-apps/plugin-opener");
+        await openUrl(data.url);
+
+        if (timeoutRef.current) clearTimeout(timeoutRef.current);
+        timeoutRef.current = setTimeout(() => {
+          setGoogleLoading(false);
+          setLocalError("Google sign-in timed out. Please try again.");
+        }, 5 * 60 * 1000);
+        return;
       }
-    } catch (err) {
+
+      const { error: oauthErr } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: window.location.origin + "/auth/callback",
+          skipBrowserRedirect: false,
+        },
+      });
+      if (oauthErr) {
+        setLocalError(oauthErr.message);
+        setGoogleLoading(false);
+      }
+    } catch {
       setGoogleLoading(false);
       setLocalError("Failed to start Google sign-in. Check backend connection.");
     }
@@ -143,7 +222,6 @@ const AuthPage = () => {
   return (
     <div className="flex h-screen w-screen items-center justify-center bg-background">
       <div className="w-full max-w-md px-4">
-        {/* Logo / Header */}
         <div className="mb-8 text-center">
           <h1 className="text-4xl font-bold tracking-tight">IMAx</h1>
           <p className="mt-2 text-muted-foreground text-sm">
@@ -156,7 +234,6 @@ const AuthPage = () => {
             {mode === "login" ? "Welcome back" : "Create an account"}
           </h2>
 
-          {/* Google Sign-In */}
           <Button
             type="button"
             variant="outline"
@@ -167,7 +244,7 @@ const AuthPage = () => {
             {googleLoading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                Waiting for Google sign-in…
+                Waiting for Google sign-in...
               </>
             ) : (
               <>
@@ -177,7 +254,6 @@ const AuthPage = () => {
             )}
           </Button>
 
-          {/* Divider */}
           <div className="relative my-4">
             <div className="absolute inset-0 flex items-center">
               <span className="w-full border-t" />
@@ -189,7 +265,6 @@ const AuthPage = () => {
             </div>
           </div>
 
-          {/* Email / Password Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>
@@ -215,7 +290,7 @@ const AuthPage = () => {
                 <Input
                   id="password"
                   type="password"
-                  placeholder="••••••••"
+                  placeholder="Password"
                   className="pl-9"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -233,7 +308,7 @@ const AuthPage = () => {
                   <Input
                     id="confirm-password"
                     type="password"
-                    placeholder="••••••••"
+                    placeholder="Confirm password"
                     className="pl-9"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -258,7 +333,6 @@ const AuthPage = () => {
             </Button>
           </form>
 
-          {/* Toggle mode */}
           <p className="mt-4 text-center text-sm text-muted-foreground">
             {mode === "login" ? (
               <>

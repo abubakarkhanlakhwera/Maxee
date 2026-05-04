@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Card } from "@/components";
 import { Loader2 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { getSupabaseAuthClient } from "@/lib/supabase";
 
 /**
  * Handles the redirect back from Supabase Google OAuth.
@@ -14,6 +14,7 @@ const AuthCallback = () => {
 
   useEffect(() => {
     const handleCallback = async () => {
+      const supabase = await getSupabaseAuthClient();
       if (!supabase) {
         setError("Google OAuth is not configured for browser mode.");
         return;

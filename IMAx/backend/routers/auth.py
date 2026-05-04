@@ -46,6 +46,19 @@ class GoogleOAuthRequest(BaseModel):
     redirect_to: str = "http://localhost:1420/auth/callback"
 
 
+@router.get("/public-config")
+async def public_auth_config():
+    """Return public Supabase Auth config needed by browser/Tauri OAuth clients."""
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise HTTPException(500, "Supabase URL/key not configured on the server.")
+    return {
+        "supabaseUrl": settings.supabase_url,
+        "supabaseAnonKey": settings.supabase_anon_key,
+        "desktopRedirectTo": settings.auth_google_desktop_redirect_uri,
+        "browserRedirectTo": settings.auth_browser_redirect_uri,
+    }
+
+
 # ── Endpoints ───────────────────────────────────────────────────────────
 
 @router.post("/login")
