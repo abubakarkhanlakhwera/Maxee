@@ -18,10 +18,6 @@ export default function Home() {
         <div className="absolute inset-0 z-[1] bg-[#020408]/55" aria-hidden="true" />
         <div className="absolute inset-x-0 bottom-0 h-48 bg-gradient-to-t from-[#020408] to-transparent z-[2]" />
 
-        {/* Ambient gradient orbs */}
-        <div className="gradient-orb gradient-orb-blue w-[600px] h-[600px] -top-48 -right-48 z-[1]" />
-        <div className="gradient-orb gradient-orb-teal w-[400px] h-[400px] bottom-20 -left-32 z-[1]" />
-
         <div className="relative z-10 w-full min-w-0 max-w-7xl px-4 sm:px-6 md:px-12 flex flex-col items-center text-center">
           <div className="inline-flex max-w-full items-center justify-center gap-2 whitespace-normal px-4 py-1.5 rounded-full border border-[#11d5bf]/25 bg-[#11d5bf]/10 text-[#11d5bf] mb-8 font-mono text-[0.68rem] uppercase tracking-[0.14em] sm:text-xs sm:tracking-[0.2em]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#11d5bf] animate-pulse" />
@@ -70,9 +66,9 @@ export default function Home() {
           {/* Stats Row */}
           <div className="mt-20 grid grid-cols-1 sm:grid-cols-3 gap-6 max-w-3xl mx-auto w-full" data-reveal="stats">
             {[
-              { value: "45 ms", label: "overlay response" },
-              { value: "24/7", label: "assistant uptime" },
-              { value: "100%", label: "cost transparency" },
+              { value: "BYOK", label: "provider control" },
+              { value: "Windows", label: "desktop build" },
+              { value: "Vercel", label: "hosted backend" },
             ].map((stat) => (
               <div key={stat.label} className="bento-card py-5 px-6 rounded-2xl flex flex-col items-center justify-center shimmer">
                 <p className="text-2xl font-bold text-white mb-1 tracking-tight">{stat.value}</p>
@@ -96,9 +92,9 @@ export default function Home() {
               {[
                 { img: "/badges/encrypted.png", label: "End-to-End Encrypted" },
                 { img: "/badges/byok.png", label: "BYOK Architecture" },
-                { icon: Activity, label: "99.9% Uptime" },
-                { img: "/badges/cost-visible.png", label: "Full Cost Visibility" },
-                { img: "/badges/soc2.png", label: "SOC 2 Ready" },
+                { icon: Activity, label: "Backend Health Visible" },
+                { img: "/badges/cost-visible.png", label: "Entitled Cost Analytics" },
+                { icon: Key, label: "User-Bound Access Codes" },
               ].map((badge) => (
                 <div key={badge.label} className="flex items-center justify-center group cursor-default">
                   {badge.img ? (
@@ -135,7 +131,6 @@ export default function Home() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* Featured card — spans 2 cols on desktop */}
               <div className="bento-card group p-8 md:p-10 rounded-3xl md:col-span-2 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-80 h-80 gradient-orb gradient-orb-blue opacity-10 -translate-y-1/2 translate-x-1/3" />
                 <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start">
                   <div className="flex-1">
                     <Eye className="h-10 w-10 text-[#8fc6f2] mb-6 group-hover:scale-110 transition-transform" />
@@ -175,14 +170,13 @@ export default function Home() {
               </div>
 
               <div className="bento-card group p-8 rounded-3xl md:col-span-2 relative overflow-hidden">
-                <div className="absolute bottom-0 left-0 w-60 h-60 gradient-orb gradient-orb-warm opacity-10 translate-y-1/2 -translate-x-1/3" />
                 <div className="relative z-10 flex flex-col md:flex-row gap-6 items-start">
                   <div className="flex-1">
                     <BarChart3 className="h-10 w-10 text-[#f8d9a4] mb-6 group-hover:scale-110 transition-transform" />
                     <h3 className="text-2xl font-semibold text-white mb-3 tracking-tight">Transparent cost tracking</h3>
                     <p className="text-zinc-400 leading-relaxed max-w-xl">
-                      See exactly what every AI interaction costs. Session-level cost breakdowns, daily analytics,
-                      and per-model usage tracking — so you never get a surprise bill.
+                      Keep usage accountable with session-level cost logging and analytics that stay locked until
+                      the signed-in user has active access.
                     </p>
                   </div>
                   <Image
@@ -225,7 +219,7 @@ export default function Home() {
                 {
                   step: "03",
                   title: "Review outcomes and optimize",
-                  desc: "Study session traces, review costs, tune your system prompts, and roll improvements forward into every future conversation.",
+                  desc: "Study unlocked traces, review costs, tune your system prompts, and roll improvements forward into every future conversation.",
                   icon: Sparkles,
                 },
               ].map((item, i) => (
@@ -271,7 +265,7 @@ export default function Home() {
                 {
                   icon: Key,
                   title: "Add your own API keys",
-                  desc: "Bring keys from OpenAI, Anthropic, Gemini, or Groq. Your keys, your control, your cost visibility.",
+                  desc: "Bring keys from OpenAI, Anthropic, Gemini, or Groq. Your keys, your control, with analytics access handled per user.",
                 },
                 {
                   icon: Zap,
@@ -349,9 +343,6 @@ export default function Home() {
 
           {/* ── CTA Panel ─────────────────────────────────────── */}
           <section className="relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-white/[0.04] to-transparent p-12 md:p-20 text-center" data-reveal="cta">
-            <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/3 w-[800px] h-[800px] bg-[#8fc6f2]/10 blur-[120px] rounded-full pointer-events-none" />
-            <div className="absolute bottom-0 left-0 translate-y-1/2 -translate-x-1/3 w-[600px] h-[600px] bg-[#11d5bf]/8 blur-[100px] rounded-full pointer-events-none" />
-
             <div className="relative z-10 max-w-3xl mx-auto">
               <h2 className="text-4xl md:text-5xl font-semibold tracking-tight text-white mb-6">
                 Ready to run your next meeting with real-time leverage?
@@ -418,12 +409,12 @@ export default function Home() {
                 © {new Date().getFullYear()} maxee. All rights reserved.
               </p>
               <div className="flex items-center gap-6">
-                <a href="https://github.com" target="_blank" rel="noopener noreferrer" className="text-zinc-400 hover:text-white transition-colors text-xs">
-                  GitHub
-                </a>
-                <a href="https://twitter.com" target="_blank" rel="noopener noreferrer" className="text-zinc-400 hover:text-white transition-colors text-xs">
-                  X / Twitter
-                </a>
+                <Link href="/status" className="text-zinc-400 hover:text-white transition-colors text-xs">
+                  Status
+                </Link>
+                <Link href="/support/contact-us" className="text-zinc-400 hover:text-white transition-colors text-xs">
+                  Support
+                </Link>
               </div>
             </div>
           </footer>

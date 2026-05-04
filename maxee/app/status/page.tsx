@@ -1,10 +1,10 @@
 import Link from "next/link";
 
 const services = [
-  { name: "API", status: "Operational" },
-  { name: "Sync", status: "Operational" },
-  { name: "Desktop Overlay", status: "Operational" },
-  { name: "Auth", status: "Operational" },
+  { name: "Website", status: "Operational" },
+  { name: "Downloads", status: "Operational" },
+  { name: "Auth", status: "Monitored" },
+  { name: "Desktop API", status: "Monitored" },
 ];
 
 export default function StatusPage() {
@@ -18,11 +18,11 @@ export default function StatusPage() {
         System Status
       </h1>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-        All core Maxee services are currently operating normally.
+        Current public launch checklist for the maxee website and desktop app.
       </p>
 
       <section className="mt-10 rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
-        <h2 className="text-lg font-semibold text-white">Live Service Health</h2>
+        <h2 className="text-lg font-semibold text-white">Service Checklist</h2>
         <ul className="mt-4 space-y-3 text-gray-300">
           {services.map((service) => (
             <li key={service.name} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-4 py-3">

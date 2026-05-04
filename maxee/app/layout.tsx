@@ -124,11 +124,6 @@ const jsonLd = {
     name: "maxee",
     url: siteUrl,
   },
-  aggregateRating: {
-    "@type": "AggregateRating",
-    ratingValue: "4.8",
-    ratingCount: "120",
-  },
 };
 
 // Additional JSON-LD for Organization and WebSite to improve logo discovery
@@ -145,11 +140,6 @@ const siteJsonLd = {
   "@type": "WebSite",
   name: "maxee",
   url: siteUrl,
-  potentialAction: {
-    "@type": "SearchAction",
-    target: `${siteUrl}/search?q={search_term_string}`,
-    "query-input": "required name=search_term_string",
-  },
 };
 
 export default function RootLayout({
@@ -184,4 +174,3 @@ export default function RootLayout({
     </html>
   );
 }
-

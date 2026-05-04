@@ -21,15 +21,19 @@ export async function GET(request: NextRequest) {
     setFlowSessionCookie = true;
   }
 
-  await logFlowEvent({
-    flowSessionId,
-    eventName: "download_click",
-    path: "/api/download",
-    metadata: {
-      source: "download_redirect",
-      target: WINDOWS_DOWNLOAD_URL,
-    },
-  });
+  try {
+    await logFlowEvent({
+      flowSessionId,
+      eventName: "download_click",
+      path: "/api/download",
+      metadata: {
+        source: "download_redirect",
+        target: WINDOWS_DOWNLOAD_URL,
+      },
+    });
+  } catch (error) {
+    console.error("Download flow tracking failed", { error });
+  }
 
   const response = new NextResponse(null, {
     status: 307,
