@@ -171,6 +171,22 @@ function EmptyState({
   );
 }
 
+function scrubAuthHashFromUrl() {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  if (!window.location.hash.includes("access_token=")) {
+    return;
+  }
+
+  window.history.replaceState(
+    null,
+    document.title,
+    `${window.location.pathname}${window.location.search}`,
+  );
+}
+
 function PromoCodeTableRow({
   promo,
   onToggle,
@@ -188,7 +204,7 @@ function PromoCodeTableRow({
       <td className="px-4 py-3 text-zinc-300">{promo.description || "-"}</td>
       <td className="px-4 py-3 text-xs text-zinc-300">{promo.feature_key || "analytics"}</td>
       <td className="px-4 py-3 text-xs text-zinc-300">
-        {promo.assigned_email || promo.assigned_user_id || "any signed-in user"}
+        {promo.assigned_email || promo.assigned_user_id || "unassigned legacy code"}
       </td>
       <td className="px-4 py-3 font-semibold text-white">{promo.redemption_count}</td>
       <td className="px-4 py-3">{promo.max_redemptions ?? "unlimited"}</td>
@@ -423,11 +439,15 @@ export default function AdminPage() {
     supabase.auth.getSession().then(({ data }) => {
       if (!mounted) return;
       setSession(data.session);
+      scrubAuthHashFromUrl();
       setAuthLoading(false);
     });
 
     const { data } = supabase.auth.onAuthStateChange((_event, newSession) => {
       setSession(newSession);
+      if (newSession) {
+        scrubAuthHashFromUrl();
+      }
       if (!newSession) {
         setDashboard(null);
       }

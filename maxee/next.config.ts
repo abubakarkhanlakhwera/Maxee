@@ -2,7 +2,20 @@ import type { NextConfig } from "next";
 
 const isDevelopment = process.env.NODE_ENV !== "production";
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseOrigin = supabaseUrl ? new URL(supabaseUrl).origin : "";
+
+function getOptionalOrigin(value: string | undefined): string {
+	if (!value) {
+		return "";
+	}
+
+	try {
+		return new URL(value).origin;
+	} catch {
+		return "";
+	}
+}
+
+const supabaseOrigin = getOptionalOrigin(supabaseUrl);
 
 const securityHeaders = [
 	{
