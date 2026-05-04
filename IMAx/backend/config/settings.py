@@ -1,9 +1,17 @@
+import os
 from pathlib import Path
-from pydantic_settings import BaseSettings
 from typing import Optional
+
+from pydantic_settings import BaseSettings
 
 # Resolve the backend directory so env_file works regardless of CWD
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def _default_sqlite_path() -> str:
+    if os.getenv("VERCEL"):
+        return "/tmp/imax.db"
+    return "imax.db"
 
 
 class Settings(BaseSettings):
@@ -38,7 +46,7 @@ class Settings(BaseSettings):
     encryption_key: str = ""
 
     # SQLite (local primary storage)
-    sqlite_path: str = "imax.db"
+    sqlite_path: str = _default_sqlite_path()
 
     # Supabase Sync (optional cloud sync)
     supabase_sync_interval_sec: int = 30
