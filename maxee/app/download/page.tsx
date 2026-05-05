@@ -1,106 +1,101 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Download, ShieldCheck, LaptopMinimalCheck, CheckCircle2 } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Download,
+  LaptopMinimalCheck,
+  ShieldCheck,
+} from "lucide-react";
 
 const RELEASE_VERSION = "0.1.0";
 const RELEASE_SIZE = "9.12 MB";
 
+const releaseChecks = [
+  { icon: CheckCircle2, label: "Production MSI installer" },
+  { icon: LaptopMinimalCheck, label: "Configured for Windows x64" },
+  { icon: ShieldCheck, label: "Secure hosted backend connection" },
+] as const;
+
 export const metadata: Metadata = {
   title: "Download maxee for Windows",
-  description: "Download the latest maxee desktop installer for Windows.",
+  description: "Download maxee, live meeting intelligence for Windows.",
 };
 
 export default function DownloadPage() {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl overflow-x-hidden px-4 pb-24 pt-24 sm:px-10">
-      <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
-        Back to home
-      </Link>
+    <main className="site-shell">
+      <section className="site-container pb-24 pt-28">
+        <Link
+          href="/"
+          className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950"
+        >
+          Back to home
+        </Link>
 
-      <section className="mt-8 min-w-0 rounded-3xl border border-white/10 bg-white/3 p-5 sm:rounded-4xl sm:p-10">
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8fc6f2]">Release</p>
-        <h1 className="mt-4 break-words text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-          maxee desktop is now available to download.
-        </h1>
-        <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-          Install the production Windows build for your device.
-        </p>
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_360px] lg:items-start">
+          <section className="subtle-card p-6 sm:p-10">
+            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#4aa3f5]">
+              Windows release
+            </p>
+            <h1 className="mt-4 max-w-2xl text-4xl font-semibold tracking-tight text-neutral-950 sm:text-6xl">
+              Download maxee for your desktop.
+            </h1>
+            <p className="mt-5 max-w-2xl text-lg leading-8 text-neutral-600">
+              Install the Windows desktop app for real-time meeting guidance,
+              notes, BYOK provider control, traces, and cost visibility.
+            </p>
 
-        <div className="mt-8 flex flex-wrap items-center gap-3">
-          <a
-            href="/api/download"
-            className="inline-flex w-full max-w-xs items-center justify-center gap-2 rounded-full border border-[#8fc6f2]/35 bg-linear-to-r from-[#223a52] to-[#2d4c6a] px-7 py-3 text-base font-semibold text-white transition-all duration-300 hover:scale-[1.02] hover:shadow-[0_0_36px_rgba(143,198,242,0.28)] sm:w-auto"
-          >
-            <Download className="h-5 w-5" />
-            Download for Windows
-          </a>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a href="/api/download" className="primary-button orange-button">
+                <Download className="h-5 w-5" />
+                Download for Windows
+              </a>
+              <Link href="/support/contact-us" className="secondary-button">
+                Need help?
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold text-neutral-700">
+              <span className="mini-pill">Version {RELEASE_VERSION}</span>
+              <span className="mini-pill">{RELEASE_SIZE}</span>
+              <span className="mini-pill">Windows 10 or later</span>
+            </div>
+          </section>
+
+          <aside className="subtle-card p-6">
+            <h2 className="text-lg font-semibold text-neutral-950">Release checks</h2>
+            <ul className="mt-5 space-y-4 text-sm text-neutral-600">
+              {releaseChecks.map((item) => {
+                const Icon = item.icon;
+
+                return (
+                <li key={item.label} className="flex items-start gap-3">
+                  <Icon className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" />
+                  <span>{item.label}</span>
+                </li>
+                );
+              })}
+            </ul>
+          </aside>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center gap-4 text-sm text-zinc-300">
-          <div className="rounded-full border border-white/12 bg-black/25 px-4 py-2">
-            Version {RELEASE_VERSION} • {RELEASE_SIZE}
-          </div>
-        </div>
-
-        <div className="mt-8 grid grid-cols-1 gap-3 text-sm text-zinc-300 sm:grid-cols-3">
-          <div className="bento-card rounded-xl px-4 py-3">Installer: MSI package</div>
-          <div className="bento-card rounded-xl px-4 py-3">Architecture: x64</div>
-          <div className="bento-card rounded-xl px-4 py-3">Platform: Windows 10 or later</div>
-        </div>
-      </section>
-
-      <section className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
-        <article className="bento-card rounded-2xl p-6 sm:p-7">
-          <h2 className="text-xl font-semibold tracking-tight text-white">Install in 3 steps</h2>
-          <ol className="mt-4 space-y-3 text-gray-300">
-            <li className="flex gap-3">
-              <span className="text-[#8fc6f2]">1.</span>
-              <span>Download the Windows installer.</span>
-            </li>
-            <li className="flex gap-3">
-              <span className="text-[#8fc6f2]">2.</span>
-              <span>Open the .msi file and complete setup.</span>
-            </li>
-            <li className="flex gap-3">
-              <span className="text-[#8fc6f2]">3.</span>
-              <span>Launch maxee and sign in with Google or email.</span>
-            </li>
-          </ol>
-        </article>
-
-        <article className="bento-card rounded-2xl p-6 sm:p-7">
-          <h2 className="text-xl font-semibold tracking-tight text-white">Release checks</h2>
-          <ul className="mt-4 space-y-3 text-gray-300">
-            <li className="flex items-start gap-3">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-300" />
-              <span>Production MSI build generated successfully.</span>
-            </li>
-            <li className="flex items-start gap-3">
-              <LaptopMinimalCheck className="mt-0.5 h-4 w-4 text-emerald-300" />
-              <span>Desktop app backend configured to your Vercel API URL.</span>
-            </li>
-            <li className="flex items-start gap-3">
-              <ShieldCheck className="mt-0.5 h-4 w-4 text-emerald-300" />
-              <span>TLS-secured backend endpoint is reachable.</span>
-            </li>
-          </ul>
-        </article>
-      </section>
-
-      <section className="mt-8 rounded-2xl border border-white/10 bg-white/2 p-6 sm:p-7">
-        <h2 className="text-xl font-semibold tracking-tight text-white">Need help?</h2>
-        <p className="mt-3 max-w-2xl text-gray-300">
-          If a download is blocked by corporate policy, contact your administrator or reach out to
-          support with your operating system version and security tooling details.
-        </p>
-        <div className="mt-5 flex flex-wrap gap-3">
-          <Link href="/support/contact-us" className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/6 hover:text-white">
-            Contact support
-          </Link>
-          <Link href="/status" className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors hover:bg-white/6 hover:text-white">
-            Check system status
-          </Link>
-        </div>
+        <section className="mt-8 grid gap-4 md:grid-cols-3">
+          {[
+            ["1", "Download", "Use the tracked download button above to get the latest MSI."],
+            ["2", "Install", "Open the installer and complete the Windows setup flow."],
+            ["3", "Sign in", "Launch maxee, sign in, then add your preferred AI keys."],
+          ].map(([step, title, description]) => (
+            <article key={step} className="bento-card p-5">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-neutral-950 text-sm font-bold text-white">
+                {step}
+              </span>
+              <h2 className="mt-4 text-lg font-semibold text-neutral-950">{title}</h2>
+              <p className="mt-2 text-sm leading-6 text-neutral-600">{description}</p>
+            </article>
+          ))}
+        </section>
       </section>
     </main>
   );

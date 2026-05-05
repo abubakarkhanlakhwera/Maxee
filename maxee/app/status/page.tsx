@@ -1,39 +1,79 @@
 import Link from "next/link";
+import { Activity, CheckCircle2, Clock3 } from "lucide-react";
 
 const services = [
-  { name: "Website", status: "Operational" },
-  { name: "Downloads", status: "Operational" },
-  { name: "Auth", status: "Monitored" },
-  { name: "Desktop API", status: "Monitored" },
+  { name: "Website", status: "Operational", detail: "Public pages and download route" },
+  { name: "Downloads", status: "Operational", detail: "Windows installer redirect" },
+  { name: "Auth", status: "Monitored", detail: "Supabase authentication" },
+  { name: "Desktop API", status: "Monitored", detail: "Hosted backend endpoints" },
 ];
 
 export default function StatusPage() {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-4xl px-6 pb-20 pt-24 sm:px-10">
-      <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
-        Back to home
-      </Link>
+    <main className="site-shell">
+      <section className="site-container pb-24 pt-28">
+        <Link
+          href="/"
+          className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950"
+        >
+          Back to home
+        </Link>
 
-      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-        System Status
-      </h1>
-      <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-        Current public launch checklist for the maxee website and desktop app.
-      </p>
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_320px]">
+          <section>
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-[#d7edf9] bg-[#eff8ff] text-[#1d8bd8]">
+              <Activity className="h-6 w-6" />
+            </div>
+            <h1 className="mt-5 text-4xl font-semibold tracking-tight text-neutral-950 sm:text-6xl">
+              System status
+            </h1>
+            <p className="mt-4 max-w-2xl text-lg leading-8 text-neutral-600">
+              Current public launch checklist for the maxee website, downloads,
+              authentication, and desktop backend.
+            </p>
+          </section>
 
-      <section className="mt-10 rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
-        <h2 className="text-lg font-semibold text-white">Service Checklist</h2>
-        <ul className="mt-4 space-y-3 text-gray-300">
-          {services.map((service) => (
-            <li key={service.name} className="flex items-center justify-between rounded-lg border border-white/10 bg-black/20 px-4 py-3">
-              <span>{service.name}</span>
-              <span className="inline-flex items-center gap-2 text-emerald-300">
-                <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
-                {service.status}
-              </span>
-            </li>
-          ))}
-        </ul>
+          <aside className="subtle-card p-6">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              <p className="font-semibold text-neutral-950">No open incidents</p>
+            </div>
+            <p className="mt-3 text-sm leading-6 text-neutral-600">
+              This page is a launch status summary. For urgent issues, contact support.
+            </p>
+            <Link href="/support/contact-us" className="secondary-button mt-5 w-full">
+              Contact support
+            </Link>
+          </aside>
+        </div>
+
+        <section className="subtle-card mt-10 overflow-hidden">
+          <div className="border-b border-neutral-200 px-5 py-4 sm:px-6">
+            <h2 className="text-lg font-semibold text-neutral-950">Service checklist</h2>
+          </div>
+          <div className="divide-y divide-neutral-200">
+            {services.map((service) => (
+              <div
+                key={service.name}
+                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6"
+              >
+                <div>
+                  <p className="font-semibold text-neutral-950">{service.name}</p>
+                  <p className="mt-1 text-sm text-neutral-500">{service.detail}</p>
+                </div>
+                <span className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm font-semibold text-emerald-700">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                  {service.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <p className="mt-5 flex items-center gap-2 text-sm text-neutral-500">
+          <Clock3 className="h-4 w-4" />
+          Status is updated as part of release verification.
+        </p>
       </section>
     </main>
   );

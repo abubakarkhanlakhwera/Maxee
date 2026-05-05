@@ -62,68 +62,68 @@ export function ContactSupportForm() {
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8"
+      className="subtle-card p-6 sm:p-8"
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-2 text-sm text-gray-300">
+        <label className="flex flex-col gap-2 text-sm font-semibold text-neutral-800">
           Name
           <input
             value={form.name}
             onChange={(event) => updateField("name", event.target.value)}
-            className="rounded-xl border border-white/15 bg-black/25 px-3 py-2.5 text-white outline-none placeholder:text-gray-600 focus:border-[#8fc6f2]/70"
+            className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 font-normal text-neutral-950 outline-none placeholder:text-neutral-400 focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20"
             placeholder="Your name"
             maxLength={120}
           />
         </label>
 
-        <label className="flex flex-col gap-2 text-sm text-gray-300">
+        <label className="flex flex-col gap-2 text-sm font-semibold text-neutral-800">
           Email
           <input
             type="email"
             required
             value={form.email}
             onChange={(event) => updateField("email", event.target.value)}
-            className="rounded-xl border border-white/15 bg-black/25 px-3 py-2.5 text-white outline-none placeholder:text-gray-600 focus:border-[#8fc6f2]/70"
+            className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 font-normal text-neutral-950 outline-none placeholder:text-neutral-400 focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20"
             placeholder="you@example.com"
             maxLength={240}
           />
         </label>
       </div>
 
-      <label className="mt-4 flex flex-col gap-2 text-sm text-gray-300">
+      <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-neutral-800">
         Category
         <select
           value={form.category}
           onChange={(event) => updateField("category", event.target.value)}
-          className="rounded-xl border border-white/15 bg-black/25 px-3 py-2.5 text-white outline-none focus:border-[#8fc6f2]/70"
+          className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 font-normal text-neutral-950 outline-none focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20"
         >
           {categoryOptions.map((option) => (
-            <option key={option.value} value={option.value} className="bg-[#050a11]">
+            <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
         </select>
       </label>
 
-      <label className="mt-4 flex flex-col gap-2 text-sm text-gray-300">
+      <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-neutral-800">
         Subject
         <input
           required
           value={form.subject}
           onChange={(event) => updateField("subject", event.target.value)}
-          className="rounded-xl border border-white/15 bg-black/25 px-3 py-2.5 text-white outline-none placeholder:text-gray-600 focus:border-[#8fc6f2]/70"
+          className="rounded-xl border border-neutral-200 bg-white px-3 py-2.5 font-normal text-neutral-950 outline-none placeholder:text-neutral-400 focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20"
           placeholder="What do you need help with?"
           maxLength={180}
         />
       </label>
 
-      <label className="mt-4 flex flex-col gap-2 text-sm text-gray-300">
+      <label className="mt-4 flex flex-col gap-2 text-sm font-semibold text-neutral-800">
         Message
         <textarea
           required
           value={form.message}
           onChange={(event) => updateField("message", event.target.value)}
-          className="min-h-36 rounded-xl border border-white/15 bg-black/25 px-3 py-2.5 text-white outline-none placeholder:text-gray-600 focus:border-[#8fc6f2]/70"
+          className="min-h-36 rounded-xl border border-neutral-200 bg-white px-3 py-2.5 font-normal text-neutral-950 outline-none placeholder:text-neutral-400 focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20"
           placeholder="Include device, app version, error text, and steps to reproduce."
           maxLength={4000}
         />
@@ -143,7 +143,7 @@ export function ContactSupportForm() {
         <button
           type="submit"
           disabled={state === "submitting"}
-          className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/40 bg-[#223a52] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#2b4a67] disabled:cursor-not-allowed disabled:opacity-70"
+          className="primary-button rounded-xl disabled:cursor-not-allowed disabled:opacity-70"
         >
           {state === "submitting" ? (
             <Loader2 className="size-4 animate-spin" />
@@ -153,12 +153,12 @@ export function ContactSupportForm() {
           Send support request
         </button>
         {state === "sent" ? (
-          <p className="text-sm text-emerald-200">
+          <p className="text-sm font-semibold text-emerald-700">
             Request received. We will reply by email as soon as possible.
           </p>
         ) : null}
         {state === "error" ? (
-          <p className="text-sm text-amber-200">{error}</p>
+          <p className="text-sm font-semibold text-amber-700">{error}</p>
         ) : null}
       </div>
     </form>

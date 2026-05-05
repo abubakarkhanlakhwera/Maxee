@@ -42,14 +42,14 @@ type AdminResponse<T> = { data?: T; error?: string };
 type MetricTone = "blue" | "emerald" | "amber" | "violet";
 
 const panelClass =
-  "border border-white/10 bg-[#050a11]/85 shadow-[0_18px_70px_rgba(0,0,0,0.32)]";
+  "border border-[#e4e7ec] bg-white shadow-[0_18px_60px_rgba(15,23,42,0.08)]";
 const inputClass =
-  "rounded-xl border border-white/15 bg-[#02060d] px-3 py-2.5 text-sm text-white outline-none transition-colors placeholder:text-zinc-600 focus:border-[#8fc6f2]/70 focus:ring-2 focus:ring-[#8fc6f2]/10";
+  "rounded-xl border border-[#d8dde5] bg-white px-3 py-2.5 text-sm text-[#111827] outline-none transition-colors placeholder:text-[#9aa3af] focus:border-[#8fc6f2] focus:ring-2 focus:ring-[#8fc6f2]/20";
 const metricToneClass: Record<MetricTone, string> = {
-  blue: "border-[#8fc6f2]/25 bg-[#8fc6f2]/10 text-[#8fc6f2]",
-  emerald: "border-emerald-300/25 bg-emerald-400/10 text-emerald-200",
-  amber: "border-[#f8d9a4]/25 bg-[#f8d9a4]/10 text-[#f8d9a4]",
-  violet: "border-violet-300/25 bg-violet-400/10 text-violet-200",
+  blue: "border-[#8fc6f2]/40 bg-[#eff8ff] text-[#1d8bd8]",
+  emerald: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  amber: "border-amber-200 bg-amber-50 text-amber-700",
+  violet: "border-violet-200 bg-violet-50 text-violet-700",
 };
 const publicSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 
@@ -101,8 +101,8 @@ function StatusPill({
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
         active
-          ? "border border-emerald-300/30 bg-emerald-500/10 text-emerald-200"
-          : "border border-zinc-300/20 bg-zinc-500/10 text-zinc-300"
+          ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+          : "border border-zinc-200 bg-zinc-50 text-zinc-600"
       }`}
     >
       <span
@@ -135,7 +135,7 @@ function MetricCard({
           <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">
             {label}
           </p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-white">
+          <p className="mt-2 text-3xl font-semibold tracking-tight text-neutral-950">
             {value.toLocaleString()}
           </p>
           {detail ? <p className="mt-2 text-xs text-zinc-500">{detail}</p> : null}
@@ -168,7 +168,7 @@ function SectionHeader({
               <Icon className="h-4 w-4" />
             </div>
           ) : null}
-          <h2 className="text-2xl font-semibold tracking-tight text-white">{title}</h2>
+          <h2 className="text-2xl font-semibold tracking-tight text-neutral-950">{title}</h2>
         </div>
         {description ? (
           <p className="mt-2 max-w-3xl text-sm leading-6 text-zinc-400">{description}</p>
@@ -194,7 +194,7 @@ function EmptyState({
           <Icon className="h-5 w-5" />
         </div>
         <div>
-          <p className="font-semibold text-white">{title}</p>
+          <p className="font-semibold text-neutral-950">{title}</p>
           <p className="mt-1 text-sm leading-6 text-zinc-400">{description}</p>
         </div>
       </div>
@@ -814,8 +814,9 @@ export default function AdminPage() {
 
   if (supabaseError) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-5xl px-4 pb-24 pt-24 sm:px-10">
-        <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
+      <main className="admin-light min-h-screen w-full">
+        <div className="mx-auto w-full max-w-5xl px-4 pb-24 pt-24 sm:px-10">
+        <Link href="/" className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950">
           Back to home
         </Link>
         <section className={`${panelClass} mt-8 rounded-3xl p-6 sm:p-10`}>
@@ -825,13 +826,14 @@ export default function AdminPage() {
             {supabaseError}
           </p>
         </section>
+        </div>
       </main>
     );
   }
 
   if (authLoading) {
     return (
-      <main className="mx-auto flex min-h-screen w-full max-w-5xl items-center px-4 pb-24 pt-24 sm:px-10">
+      <main className="admin-light flex min-h-screen w-full items-center justify-center px-4 pb-24 pt-24 sm:px-10">
         <div className={`${panelClass} flex items-center gap-3 rounded-2xl px-5 py-4 text-sm text-zinc-300`}>
           <Loader2 className="h-4 w-4 animate-spin text-[#8fc6f2]" />
           Loading admin session
@@ -842,8 +844,9 @@ export default function AdminPage() {
 
   if (!session) {
     return (
-      <main className="mx-auto min-h-screen w-full max-w-4xl px-4 pb-24 pt-24 sm:px-10">
-        <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
+      <main className="admin-light min-h-screen w-full">
+        <div className="mx-auto w-full max-w-4xl px-4 pb-24 pt-24 sm:px-10">
+        <Link href="/" className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950">
           Back to home
         </Link>
 
@@ -924,13 +927,14 @@ export default function AdminPage() {
             ) : null}
           </form>
         </section>
+        </div>
       </main>
     );
   }
 
   return (
-    <main className="relative mx-auto min-h-screen w-full max-w-7xl overflow-x-hidden px-4 pb-24 pt-8 sm:px-10">
-      <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-[radial-gradient(circle_at_30%_10%,rgba(143,198,242,0.18),transparent_35%),radial-gradient(circle_at_80%_20%,rgba(17,213,191,0.12),transparent_30%)]" />
+    <main className="admin-light min-h-screen w-full overflow-x-hidden">
+      <div className="mx-auto w-full max-w-7xl px-4 pb-24 pt-8 sm:px-10">
 
       <section className={`${panelClass} overflow-hidden rounded-3xl`}>
         <div className="border-b border-white/10 bg-white/[0.03] p-6 sm:p-8">
@@ -1288,6 +1292,7 @@ export default function AdminPage() {
           </section>
         </>
       ) : null}
+      </div>
     </main>
   );
 }

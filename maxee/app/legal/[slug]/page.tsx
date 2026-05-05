@@ -355,23 +355,27 @@ export default async function LegalPage({
   }
 
   return (
-    <main className="mx-auto min-h-screen w-full max-w-4xl px-6 pb-20 pt-24 sm:px-10">
-      <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
+    <main className="site-shell">
+      <section className="site-container max-w-4xl pb-24 pt-28">
+      <Link
+        href="/"
+        className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950"
+      >
         Back to home
       </Link>
-      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+      <h1 className="mt-8 text-4xl font-semibold tracking-tight text-neutral-950 sm:text-6xl">
         {page.title}
       </h1>
-      <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">{page.description}</p>
-      <p className="mt-3 text-sm text-gray-500">{page.effectiveDate}</p>
+      <p className="mt-4 max-w-2xl text-lg leading-8 text-neutral-600">{page.description}</p>
+      <p className="mt-3 text-sm text-neutral-500">{page.effectiveDate}</p>
 
       <div className="mt-10 space-y-6">
         {page.sections.map((section) => (
-          <section key={section.heading} className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
-            <h2 className="text-lg font-semibold text-white">{section.heading}</h2>
+          <section key={section.heading} className="subtle-card p-6 sm:p-8">
+            <h2 className="text-lg font-semibold text-neutral-950">{section.heading}</h2>
 
             {"paragraphs" in section && section.paragraphs && (
-              <div className="mt-4 space-y-3 text-gray-300">
+              <div className="mt-4 space-y-3 text-neutral-600">
                 {section.paragraphs.map((paragraph) => (
                   <p key={paragraph} className="leading-relaxed">
                     {paragraph}
@@ -381,10 +385,10 @@ export default async function LegalPage({
             )}
 
             {"bullets" in section && section.bullets && (
-              <ul className="mt-4 space-y-3 text-gray-300">
+              <ul className="mt-4 space-y-3 text-neutral-600">
                 {section.bullets.map((point) => (
                   <li key={point} className="flex gap-3">
-                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-gray-400" aria-hidden="true" />
+                    <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-neutral-950" aria-hidden="true" />
                     <span>{point}</span>
                   </li>
                 ))}
@@ -394,12 +398,12 @@ export default async function LegalPage({
         ))}
 
         {"processors" in page && page.processors && (
-          <section className="rounded-2xl border border-white/10 bg-white/[0.03] p-6 sm:p-8">
-            <h2 className="text-lg font-semibold text-white">Current Subprocessors</h2>
+          <section className="subtle-card p-6 sm:p-8">
+            <h2 className="text-lg font-semibold text-neutral-950">Current Subprocessors</h2>
             <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[620px] border-collapse text-left text-sm text-gray-300">
+              <table className="w-full min-w-[620px] border-collapse text-left text-sm text-neutral-600">
                 <thead>
-                  <tr className="border-b border-white/10 text-gray-400">
+                  <tr className="border-b border-neutral-200 text-neutral-500">
                     <th className="px-3 py-2 font-medium">Provider</th>
                     <th className="px-3 py-2 font-medium">Purpose</th>
                     <th className="px-3 py-2 font-medium">Region</th>
@@ -408,8 +412,8 @@ export default async function LegalPage({
                 </thead>
                 <tbody>
                   {page.processors.map((processor) => (
-                    <tr key={processor.name} className="border-b border-white/5 align-top">
-                      <td className="px-3 py-3 text-white">{processor.name}</td>
+                    <tr key={processor.name} className="border-b border-neutral-100 align-top">
+                      <td className="px-3 py-3 font-semibold text-neutral-950">{processor.name}</td>
                       <td className="px-3 py-3">{processor.purpose}</td>
                       <td className="px-3 py-3">{processor.region}</td>
                       <td className="px-3 py-3">
@@ -417,7 +421,7 @@ export default async function LegalPage({
                           href={processor.website}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-blue-300 transition-colors hover:text-blue-200"
+                          className="font-semibold text-[#1d8bd8] transition-colors hover:text-[#0d6fb5]"
                         >
                           {processor.website}
                         </a>
@@ -430,6 +434,7 @@ export default async function LegalPage({
           </section>
         )}
       </div>
+      </section>
     </main>
   );
 }

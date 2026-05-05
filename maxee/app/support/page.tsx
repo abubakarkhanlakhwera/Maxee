@@ -1,42 +1,59 @@
 import Link from "next/link";
+import { ArrowRight, BookOpen, LifeBuoy } from "lucide-react";
 
 const supportLinks = [
   {
     href: "/support/help-center",
     title: "Help Center",
-    description: "Setup guides, troubleshooting, and usage best practices.",
+    description: "Setup guides, troubleshooting, and practical usage notes.",
+    icon: BookOpen,
   },
   {
     href: "/support/contact-us",
     title: "Contact Us",
-    description: "Live support request, security reports, and Store certification help.",
+    description: "Send a support request for installs, auth, downloads, or Store testing.",
+    icon: LifeBuoy,
   },
 ] as const;
 
 export default function SupportIndexPage() {
   return (
-    <main className="mx-auto min-h-screen w-full max-w-5xl px-6 pb-20 pt-24 sm:px-10">
-      <Link href="/" className="text-sm text-gray-400 transition-colors hover:text-white">
-        Back to home
-      </Link>
+    <main className="site-shell">
+      <section className="site-container pb-24 pt-28">
+        <Link
+          href="/"
+          className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950"
+        >
+          Back to home
+        </Link>
 
-      <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">Support</h1>
-      <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-        Find help resources, live support request links, and launch/testing contact options
-        for Maxee.
-      </p>
+        <h1 className="mt-8 text-4xl font-semibold tracking-tight text-neutral-950 sm:text-6xl">
+          Support
+        </h1>
+        <p className="mt-4 max-w-2xl text-lg leading-8 text-neutral-600">
+          Get help with maxee setup, Google sign-in, entitlement codes, downloads,
+          Microsoft Store testing, and release issues.
+        </p>
 
-      <section className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {supportLinks.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="rounded-2xl border border-white/10 bg-white/3 p-6 transition-colors hover:bg-white/6"
-          >
-            <h2 className="text-xl font-semibold text-white">{item.title}</h2>
-            <p className="mt-2 text-sm leading-relaxed text-gray-300">{item.description}</p>
-          </Link>
-        ))}
+        <section className="mt-10 grid gap-4 sm:grid-cols-2">
+          {supportLinks.map((item) => {
+            const Icon = item.icon;
+
+            return (
+              <Link key={item.href} href={item.href} className="bento-card p-6">
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-[#d7edf9] bg-[#eff8ff] text-[#1d8bd8]">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <h2 className="mt-5 text-xl font-semibold text-neutral-950">{item.title}</h2>
+                <p className="mt-2 text-sm leading-6 text-neutral-600">{item.description}</p>
+                <span className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-neutral-950">
+                  Open
+                  <ArrowRight className="h-4 w-4" />
+                </span>
+              </Link>
+            );
+          })}
+        </section>
       </section>
     </main>
   );

@@ -19,13 +19,12 @@ const siteUrl = "https://www.maxee.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-
   title: {
-    default: "maxee — Live Meeting Intelligence for Desktop",
+    default: "maxee - Live Meeting Intelligence for Windows",
     template: "%s | maxee",
   },
   description:
-    "maxee gives you real-time strategic guidance during meetings. Bring your own AI keys, track every dollar, and operate with full transparency. Download free for Windows.",
+    "maxee gives you real-time meeting guidance, notes, traces, and cost visibility on Windows. Bring your own AI keys and stay in control.",
   keywords: [
     "maxee",
     "meeting intelligence",
@@ -41,37 +40,33 @@ export const metadata: Metadata = {
   authors: [{ name: "maxee", url: siteUrl }],
   creator: "maxee",
   publisher: "maxee",
-
   alternates: {
     canonical: siteUrl,
   },
-
   openGraph: {
     type: "website",
     locale: "en_US",
     url: siteUrl,
     siteName: "maxee",
-    title: "maxee — Live Meeting Intelligence for Desktop",
+    title: "maxee - Live Meeting Intelligence for Windows",
     description:
-      "Real-time strategic guidance during meetings. Bring your own AI keys, track costs, stay in control. Free download for Windows.",
+      "Real-time meeting guidance, notes, traces, and cost visibility. Bring your own AI keys and download for Windows.",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "maxee — Live Meeting Intelligence for Desktop",
+        alt: "maxee - Live Meeting Intelligence for Windows",
       },
     ],
   },
-
   twitter: {
     card: "summary_large_image",
-    title: "maxee — Live Meeting Intelligence for Desktop",
+    title: "maxee - Live Meeting Intelligence for Windows",
     description:
-      "Real-time strategic guidance during meetings. BYOK, full cost visibility, privacy-first. Free for Windows.",
+      "Real-time meeting guidance, BYOK provider control, notes, traces, and cost visibility for Windows.",
     images: ["/og-image.png"],
   },
-
   robots: {
     index: true,
     follow: true,
@@ -83,7 +78,6 @@ export const metadata: Metadata = {
       "max-snippet": -1,
     },
   },
-
   icons: {
     icon: [
       { url: "/favicon.ico" },
@@ -92,17 +86,13 @@ export const metadata: Metadata = {
       { url: "/maxee-logo-icon.png", sizes: "48x48", type: "image/png" },
     ],
     shortcut: "/favicon.ico",
-    apple: [
-      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
-    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
-
   verification: {
     google: "googledb2a855de32dcd09",
   },
 };
 
-// JSON-LD Structured Data
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -110,14 +100,14 @@ const jsonLd = {
   url: siteUrl,
   logo: `${siteUrl}/maxee-logo-icon.png`,
   description:
-    "Live meeting intelligence for desktop. Real-time strategic guidance, AI cost tracking, and full transparency.",
+    "Live meeting intelligence for Windows. Real-time guidance, notes, traces, AI cost tracking, and provider control.",
   applicationCategory: "BusinessApplication",
   operatingSystem: "Windows",
   offers: {
     "@type": "Offer",
     price: "0",
     priceCurrency: "USD",
-    description: "Free with access code",
+    description: "Free Windows desktop download",
   },
   author: {
     "@type": "Organization",
@@ -126,7 +116,6 @@ const jsonLd = {
   },
 };
 
-// Additional JSON-LD for Organization and WebSite to improve logo discovery
 const orgJsonLd = {
   "@context": "https://schema.org",
   "@type": "Organization",
@@ -167,7 +156,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(siteJsonLd) }}
         />
       </head>
-      <body className="min-h-full flex flex-col">
+      <body className="flex min-h-full flex-col">
         <FlowTracker />
         {children}
       </body>

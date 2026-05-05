@@ -1,36 +1,30 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import Link from "next/link";
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import { Menu, X, Download } from "lucide-react";
+import Link from "next/link";
+import { Download, Menu, X } from "lucide-react";
 
 const navLinks = [
-  { label: "Capabilities", href: "#capabilities" },
-  { label: "How It Works", href: "#workflow" },
-  { label: "Access", href: "#access" },
+  { label: "Product", href: "#product" },
+  { label: "How it works", href: "#workflow" },
+  { label: "Notes", href: "#notes" },
   { label: "Trust", href: "#trust" },
-];
+] as const;
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 20);
-    };
+    const handleScroll = () => setScrolled(window.scrollY > 12);
     window.addEventListener("scroll", handleScroll, { passive: true });
     handleScroll();
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
+    document.body.style.overflow = isOpen ? "hidden" : "";
     return () => {
       document.body.style.overflow = "";
     };
@@ -39,108 +33,94 @@ export default function Navbar() {
   return (
     <>
       <nav
-        className={`fixed top-0 inset-x-0 z-50 flex items-center justify-center py-4 px-6 md:px-10 border-b transition-all duration-500 ${
+        className={`fixed inset-x-0 top-0 z-50 border-b px-5 py-3 transition-colors ${
           scrolled
-            ? "nav-scrolled border-white/[0.08]"
-            : "border-transparent bg-transparent"
+            ? "border-[#e7e7ea] bg-white/90 backdrop-blur-xl"
+            : "border-transparent bg-white/70 backdrop-blur-md"
         }`}
       >
-        <div className="w-full max-w-7xl flex items-center justify-between">
-          <Link
-            href="/"
-            className="flex items-center gap-3 group"
-            aria-label="maxee home"
-          >
-            <div className="brand-logo-shell brand-logo-shell-lg flex items-center justify-center group-hover:scale-105 transition-transform duration-300">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between">
+          <Link href="/" className="flex items-center gap-3" aria-label="maxee home">
+            <span className="brand-logo-shell brand-logo-shell-lg">
               <Image
                 src="/maxee-logo-icon.png"
-                alt="Maxee logo"
-                width={56}
-                height={56}
+                alt="maxee"
+                width={42}
+                height={42}
                 className="brand-logo-img"
                 priority
               />
-            </div>
-            <span className="text-[17px] font-bold tracking-tight text-white">
+            </span>
+            <span className="text-[17px] font-bold tracking-tight text-[#0a0a0b]">
               maxee
             </span>
           </Link>
 
-          {/* Desktop Nav */}
-          <div className="hidden md:flex items-center gap-10 text-[15px] font-medium text-zinc-400">
+          <div className="hidden items-center gap-8 text-[14px] font-semibold text-[#5f6673] md:flex">
             {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="hover:text-white transition-colors duration-200 relative group"
-              >
+              <a key={link.href} href={link.href} className="transition-colors hover:text-black">
                 {link.label}
-                <span className="absolute -bottom-1 left-0 w-0 h-[1px] bg-[#8fc6f2] group-hover:w-full transition-all duration-300" />
               </a>
             ))}
           </div>
 
-          <div className="flex items-center gap-4">
-            <Link
-              href="/download"
-              className="hidden sm:flex items-center gap-2 text-[14px] bg-white/10 text-white px-5 py-2.5 rounded-full font-semibold border border-white/20 hover:bg-white/16 hover:scale-105 transition-all duration-300 hover:shadow-[0_0_20px_rgba(143,198,242,0.22)]"
-            >
+          <div className="flex items-center gap-3">
+            <a href="/api/download" className="primary-button hidden sm:inline-flex">
               <Download className="h-4 w-4" />
               Download
-            </Link>
-
-            {/* Mobile Menu Button */}
+            </a>
             <button
-              onClick={() => setIsOpen(!isOpen)}
-              className="md:hidden flex items-center justify-center w-10 h-10 rounded-xl bg-white/5 border border-white/10 text-white hover:bg-white/10 transition-colors"
-              aria-label="Toggle menu"
+              type="button"
+              onClick={() => setIsOpen((value) => !value)}
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#e7e7ea] bg-white text-black shadow-sm md:hidden"
+              aria-label="Toggle navigation"
             >
-              {isOpen ? (
-                <X className="h-5 w-5" />
-              ) : (
-                <Menu className="h-5 w-5" />
-              )}
+              {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
             </button>
           </div>
         </div>
       </nav>
 
-      {/* Mobile Menu Backdrop */}
-      {isOpen && (
-        <div
-          className="mobile-menu-backdrop"
-          onClick={() => setIsOpen(false)}
-        />
-      )}
-
-      {/* Mobile Menu */}
-      <div className={`mobile-menu ${isOpen ? "open" : ""}`}>
-        <div className="flex flex-col h-full px-6 pt-24 pb-8">
-          <div className="flex flex-col gap-2">
-            {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
+      {isOpen ? (
+        <div className="fixed inset-0 z-40 bg-black/20 md:hidden" onClick={() => setIsOpen(false)}>
+          <div
+            className="absolute right-3 top-3 w-[min(330px,calc(100vw-24px))] rounded-3xl border border-[#e7e7ea] bg-white p-4 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-black">Menu</span>
+              <button
+                type="button"
                 onClick={() => setIsOpen(false)}
-                className="flex items-center py-3 px-4 text-lg font-medium text-zinc-300 hover:text-white hover:bg-white/5 rounded-xl transition-colors"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#f3f4f6]"
+                aria-label="Close navigation"
               >
-                {link.label}
-              </a>
-            ))}
-          </div>
-
-          <div className="mt-auto pt-8 border-t border-white/10">
-            <Link
-              href="/download"
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="mt-6 grid gap-2">
+              {navLinks.map((link) => (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={() => setIsOpen(false)}
+                  className="rounded-2xl px-4 py-3 text-base font-semibold text-[#111827] hover:bg-[#f3f4f6]"
+                >
+                  {link.label}
+                </a>
+              ))}
+            </div>
+            <a
+              href="/api/download"
               onClick={() => setIsOpen(false)}
-              className="flex items-center justify-center gap-2 w-full bg-gradient-to-r from-[#223a52] to-[#2d4c6a] text-white px-6 py-3.5 rounded-2xl font-semibold border border-[#8fc6f2]/35 hover:scale-[1.02] transition-transform"
+              className="primary-button mt-5 w-full"
             >
-              <Download className="h-5 w-5" />
+              <Download className="h-4 w-4" />
               Download for Windows
-            </Link>
+            </a>
           </div>
         </div>
-      </div>
+      ) : null}
     </>
   );
 }
