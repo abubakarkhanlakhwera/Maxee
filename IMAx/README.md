@@ -30,3 +30,8 @@ React dashboard and overlay UI, and a FastAPI sidecar backend.
 - Windows Tauri debug build before desktop release
 - Locked analytics check: unauthenticated or non-entitled users cannot read
   `/api/logs/*` or `/api/traces/*`
+
+## License
+
+IMAx/maxee is free and open source under the MIT License. See the repository
+root `LICENSE` file.

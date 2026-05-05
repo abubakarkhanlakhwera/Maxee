@@ -33,3 +33,8 @@ Required environment variables include:
 Analytics access is controlled through Supabase-backed entitlements. Admin code
 creation updates `promo_codes`; desktop redemption activates the
 `user_feature_entitlements` row for the authenticated user.
+
+## License
+
+IMAx/maxee is free and open source under the MIT License. See the repository
+root `LICENSE` file.

@@ -11,8 +11,8 @@ import {
   KeyRoundIcon,
   LayoutGridIcon,
   ActivityIcon,
+  LinkedinIcon,
 } from "lucide-react";
-import { GithubIcon } from "@/components";
 
 export const useMenuItems = () => {
   const menu: {
@@ -96,12 +96,12 @@ export const useMenuItems = () => {
     {
       title: "Website",
       icon: GlobeIcon,
-      link: "https://github.com/IMAx-project/IMAx",
+      link: "https://www.abees.me/",
     },
     {
-      title: "Github",
-      icon: GithubIcon,
-      link: "https://github.com/IMAx-project/IMAx",
+      title: "LinkedIn",
+      icon: LinkedinIcon,
+      link: "https://www.linkedin.com/in/abubakar-khan-lakhwera/",
     },
   ];
 

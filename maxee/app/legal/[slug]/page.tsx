@@ -47,7 +47,6 @@ const LEGAL_PAGES = {
         heading: "Information We Collect",
         bullets: [
           "Account details such as name, email, authentication identifiers, and profile metadata.",
-          "Billing metadata processed through payment partners when paid plans are enabled.",
           "Service data such as transcripts, prompts, meeting notes, screenshots, and usage events needed to deliver the product.",
           "Technical data such as device type, logs, browser details, and diagnostics for reliability and security.",
         ],
@@ -77,7 +76,6 @@ const LEGAL_PAGES = {
         ],
         bullets: [
           "Cloud infrastructure, model providers, and authentication vendors.",
-          "Payment providers for billing workflows.",
           "Support, messaging, and security monitoring vendors.",
           "Authorities when required by applicable law.",
         ],
@@ -143,7 +141,7 @@ const LEGAL_PAGES = {
   "terms-of-service": {
     title: "Terms of Service",
     description:
-      "These Terms govern your use of Maxee, including restrictions, responsibilities, and legal boundaries.",
+      "These Terms govern your use of Maxee's hosted services. The Maxee source code is free and open source under the MIT License.",
     effectiveDate: "Effective date: April 20, 2026",
     sections: [
       {
@@ -164,21 +162,22 @@ const LEGAL_PAGES = {
       {
         heading: "Service Scope and Free Access",
         paragraphs: [
-          "Maxee is currently offered under a free early-access model. Features, limits, and availability may change at any time.",
-          "Maxee may introduce paid plans in the future with reasonable notice.",
+          "Maxee is currently offered as a free open-source project with optional hosted services.",
+          "Hosted services, including authentication, sync, downloads, and entitlement checks, may have limits or availability changes to protect reliability and security.",
         ],
       },
       {
-        heading: "License",
+        heading: "Software License and Open Source",
         paragraphs: [
-          "Maxee grants you a limited, revocable, non-exclusive, non-transferable right to use the service for lawful internal use, subject to these Terms.",
+          "The Maxee source code is licensed under the MIT License. You may use, copy, modify, publish, distribute, sublicense, and sell copies of the software subject to that license.",
+          "These Terms apply to Maxee-hosted services and user accounts. They do not add restrictions to rights granted by the MIT License for the open-source software itself.",
         ],
       },
       {
         heading: "Restrictions and Prohibited Conduct",
         bullets: [
-          "Do not copy, resell, sublicense, reverse engineer, decompile, or create derivative works from Maxee except where law expressly permits.",
-          "Do not scrape, data-mine, probe, or otherwise attempt unauthorized extraction of service data.",
+          "Do not misrepresent modified versions as official Maxee releases unless you have permission to use the official project name and distribution channels.",
+          "Do not scrape, data-mine, probe, or otherwise attempt unauthorized extraction of hosted service data.",
           "Do not bypass security controls, interfere with service integrity, or attempt unauthorized access.",
           "Do not use Maxee to distribute unlawful, infringing, defamatory, or abusive material.",
           "Do not use Maxee in violation of export controls, sanctions, privacy laws, or recording and monitoring laws.",
@@ -251,8 +250,8 @@ const LEGAL_PAGES = {
         heading: "Limitation of Liability",
         paragraphs: [
           "To the maximum extent permitted by law, Maxee is not liable for indirect, incidental, special, consequential, exemplary, or punitive damages, including lost profits, lost data, or business interruption.",
-          "For free-service users, aggregate liability is capped at USD 100 unless law requires otherwise.",
-          "For paid plans (if launched), aggregate liability is capped at amounts paid in the 12 months before the claim event.",
+          "For free hosted-service users, aggregate liability is capped at USD 100 unless law requires otherwise.",
+          "The open-source software is provided under the MIT License on an AS IS basis without warranty, as stated in the license.",
         ],
       },
       {
@@ -324,12 +323,6 @@ const LEGAL_PAGES = {
         purpose: "Optional model and cloud services when configured",
         region: "United States",
         website: "https://cloud.google.com",
-      },
-      {
-        name: "Stripe",
-        purpose: "Payment processing for future paid subscriptions",
-        region: "United States",
-        website: "https://stripe.com",
       },
       {
         name: "Vercel",
