@@ -43,6 +43,29 @@ const metricToneClass: Record<MetricTone, string> = {
   amber: "border-[#f8d9a4]/25 bg-[#f8d9a4]/10 text-[#f8d9a4]",
   violet: "border-violet-300/25 bg-violet-400/10 text-violet-200",
 };
+const publicSiteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+
+function isLocalOrigin(origin: string): boolean {
+  try {
+    const { hostname } = new URL(origin);
+    return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1";
+  } catch {
+    return false;
+  }
+}
+
+function getAdminRedirectUrl(): string {
+  const browserOrigin = window.location.origin;
+  const configuredOrigin = publicSiteUrl?.trim();
+  const origin =
+    !isLocalOrigin(browserOrigin) || !configuredOrigin ? browserOrigin : configuredOrigin;
+  const normalizedOrigin = origin.startsWith("http") ? origin : `https://${origin}`;
+
+  return new URL(
+    "/admin",
+    normalizedOrigin.endsWith("/") ? normalizedOrigin : `${normalizedOrigin}/`,
+  ).toString();
+}
 
 function formatDate(value?: string | null): string {
   if (!value) return "-";
@@ -525,7 +548,7 @@ export default function AdminPage() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
       options: {
-        redirectTo: `${window.location.origin}/admin`,
+        redirectTo: getAdminRedirectUrl(),
       },
     });
 
