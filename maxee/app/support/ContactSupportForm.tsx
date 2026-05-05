@@ -154,7 +154,7 @@ export function ContactSupportForm() {
         </button>
         {state === "sent" ? (
           <p className="text-sm text-emerald-200">
-            Request received. Support can now manage it from the admin panel.
+            Request received. We will reply by email as soon as possible.
           </p>
         ) : null}
         {state === "error" ? (
