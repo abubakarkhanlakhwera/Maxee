@@ -9,7 +9,7 @@ const supportLinks = [
   {
     href: "/support/contact-us",
     title: "Contact Us",
-    description: "Reach support for technical, security, or partnership requests.",
+    description: "Live support request, security reports, and Store certification help.",
   },
 ] as const;
 
@@ -22,7 +22,8 @@ export default function SupportIndexPage() {
 
       <h1 className="mt-6 text-4xl font-semibold tracking-tight text-white sm:text-5xl">Support</h1>
       <p className="mt-4 max-w-2xl text-lg leading-relaxed text-gray-300">
-        Find help resources and contact options for Maxee.
+        Find help resources, live support request links, and launch/testing contact options
+        for Maxee.
       </p>
 
       <section className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
