@@ -43,7 +43,7 @@ export default function Navbar() {
           <Link href="/" className="flex items-center gap-3" aria-label="maxee home">
             <span className="brand-logo-shell brand-logo-shell-lg">
               <Image
-                src="/maxee-logo-icon.png"
+                src="/maxee-logo-icon-bw.png"
                 alt="maxee"
                 width={42}
                 height={42}

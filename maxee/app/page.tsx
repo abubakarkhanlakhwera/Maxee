@@ -95,7 +95,7 @@ function ProductMockup() {
           <div className="flex items-center gap-3">
             <span className="brand-logo-shell brand-logo-shell-sm">
               <Image
-                src="/maxee-logo-icon.png"
+                src="/maxee-logo-icon-bw.png"
                 alt=""
                 width={32}
                 height={32}
@@ -129,7 +129,7 @@ function ProductMockup() {
             <div className="flex items-center gap-3">
               <span className="brand-logo-shell brand-logo-shell-sm">
                 <Image
-                  src="/maxee-logo-icon.png"
+                  src="/maxee-logo-icon-bw.png"
                   alt=""
                   width={32}
                   height={32}
@@ -415,7 +415,7 @@ export default function Home() {
           <div>
             <div className="flex items-center gap-3">
               <span className="brand-logo-shell brand-logo-shell-sm">
-                <Image src="/maxee-logo-icon.png" alt="maxee" width={32} height={32} className="brand-logo-img" />
+                <Image src="/maxee-logo-icon-bw.png" alt="maxee" width={32} height={32} className="brand-logo-img" />
               </span>
               <span className="font-bold text-black">maxee</span>
             </div>

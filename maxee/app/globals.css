@@ -199,7 +199,6 @@ textarea {
   width: 78%;
   height: 78%;
   object-fit: contain;
-  filter: grayscale(1) contrast(1.18) brightness(0.92);
 }
 
 .product-window {

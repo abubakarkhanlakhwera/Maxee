@@ -80,13 +80,12 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: "/favicon.ico" },
-      { url: "/maxee-logo-icon.png", sizes: "16x16", type: "image/png" },
-      { url: "/maxee-logo-icon.png", sizes: "32x32", type: "image/png" },
-      { url: "/maxee-logo-icon.png", sizes: "48x48", type: "image/png" },
+      { url: "/maxee-logo-icon-bw-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/maxee-logo-icon-bw-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/maxee-logo-icon-bw-48.png", sizes: "48x48", type: "image/png" },
     ],
-    shortcut: "/favicon.ico",
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    shortcut: "/maxee-logo-icon-bw-32.png",
+    apple: [{ url: "/maxee-logo-icon-bw-180.png", sizes: "180x180", type: "image/png" }],
   },
   verification: {
     google: "googledb2a855de32dcd09",
@@ -98,7 +97,7 @@ const jsonLd = {
   "@type": "SoftwareApplication",
   name: "maxee",
   url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon.png`,
+  logo: `${siteUrl}/maxee-logo-icon-bw.png`,
   description:
     "Live meeting intelligence for Windows. Real-time guidance, notes, traces, AI cost tracking, and provider control.",
   applicationCategory: "BusinessApplication",
@@ -121,7 +120,7 @@ const orgJsonLd = {
   "@type": "Organization",
   name: "maxee",
   url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon.png`,
+  logo: `${siteUrl}/maxee-logo-icon-bw.png`,
 };
 
 const siteJsonLd = {

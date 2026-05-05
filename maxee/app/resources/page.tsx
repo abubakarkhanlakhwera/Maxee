@@ -32,7 +32,7 @@ export default function ResourcesIndexPage() {
         <div className="mt-8 flex items-center gap-4">
           <span className="brand-logo-shell brand-logo-shell-lg">
             <Image
-              src="/maxee-logo-icon.png"
+              src="/maxee-logo-icon-bw.png"
               alt="maxee"
               width={44}
               height={44}
