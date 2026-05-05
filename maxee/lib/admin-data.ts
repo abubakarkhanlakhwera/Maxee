@@ -32,6 +32,22 @@ export type UserFlowEventRow = {
   created_at: string;
 };
 
+export type SupportRequestStatus = "new" | "in_progress" | "waiting" | "resolved";
+
+export type SupportRequestRow = {
+  id: number;
+  requester_name: string;
+  requester_email: string;
+  category: string;
+  subject: string;
+  message: string;
+  status: SupportRequestStatus;
+  priority: string;
+  admin_reply: string | null;
+  replied_at: string | null;
+  created_at: string;
+};
+
 export type PromoRedemptionRow = {
   id: string;
   promo_code_id: string;
@@ -63,6 +79,7 @@ export type AdminDashboardData = {
   promoRedemptions: PromoRedemptionRow[];
   entitlements: UserFeatureEntitlementRow[];
   recentEvents: UserFlowEventRow[];
+  supportRequests: SupportRequestRow[];
   metrics: {
     totalPromoCodes: number;
     activePromoCodes: number;
@@ -73,6 +90,8 @@ export type AdminDashboardData = {
     downloadClicksLast24h: number;
     activeAnalyticsEntitlements: number;
     totalAnalyticsEntitlements: number;
+    openSupportRequests: number;
+    supportRequestsLast24h: number;
   };
 };
 
@@ -90,6 +109,14 @@ export type PromoUpsertInput = {
 
 const METADATA_KEY_LIMIT = 20;
 const METADATA_VALUE_MAX_LENGTH = 240;
+const SUPPORT_TEXT_LIMIT = 4000;
+
+const supportStatuses = new Set<SupportRequestStatus>([
+  "new",
+  "in_progress",
+  "waiting",
+  "resolved",
+]);
 
 export function normalizePromoCode(rawCode: string): string {
   return rawCode.trim().toUpperCase().replace(/\s+/g, "");
@@ -125,6 +152,41 @@ function normalizeMetadata(metadata: unknown): JsonObject {
   return normalized;
 }
 
+function normalizeSupportField(value: unknown, maxLength = SUPPORT_TEXT_LIMIT): string {
+  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
+}
+
+function normalizeSupportStatus(value: unknown): SupportRequestStatus {
+  return typeof value === "string" && supportStatuses.has(value as SupportRequestStatus)
+    ? (value as SupportRequestStatus)
+    : "new";
+}
+
+function supportRequestFromEvent(row: {
+  id: number;
+  metadata: unknown;
+  created_at: string;
+}): SupportRequestRow {
+  const metadata =
+    row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      ? (row.metadata as Record<string, unknown>)
+      : {};
+
+  return {
+    id: row.id,
+    requester_name: normalizeSupportField(metadata.requester_name, 120) || "Unknown",
+    requester_email: normalizeSupportField(metadata.requester_email, 240),
+    category: normalizeSupportField(metadata.category, 80) || "general",
+    subject: normalizeSupportField(metadata.subject, 180) || "Support request",
+    message: normalizeSupportField(metadata.message),
+    status: normalizeSupportStatus(metadata.status),
+    priority: normalizeSupportField(metadata.priority, 40) || "normal",
+    admin_reply: normalizeSupportField(metadata.admin_reply) || null,
+    replied_at: normalizeSupportField(metadata.replied_at, 80) || null,
+    created_at: row.created_at,
+  };
+}
+
 export async function logFlowEvent(input: {
   flowSessionId: string;
   eventName: string;
@@ -154,6 +216,101 @@ export async function logFlowEvent(input: {
       eventName: input.eventName,
       flowSessionId: input.flowSessionId,
     });
+  }
+}
+
+export async function createSupportRequest(input: {
+  flowSessionId: string;
+  requesterName: string;
+  requesterEmail: string;
+  category: string;
+  subject: string;
+  message: string;
+  sourcePath?: string | null;
+}): Promise<void> {
+  const requesterName = normalizeSupportField(input.requesterName, 120);
+  const requesterEmail = normalizeSupportField(input.requesterEmail, 240).toLowerCase();
+  const category = normalizeSupportField(input.category, 80) || "general";
+  const subject = normalizeSupportField(input.subject, 180);
+  const message = normalizeSupportField(input.message);
+
+  if (!requesterEmail || !requesterEmail.includes("@")) {
+    throw new Error("Enter a valid email address.");
+  }
+
+  if (!subject || subject.length < 4) {
+    throw new Error("Enter a clear support subject.");
+  }
+
+  if (!message || message.length < 12) {
+    throw new Error("Describe the issue in at least 12 characters.");
+  }
+
+  const supabase = getSupabaseAdminClient();
+  const { error } = await supabase.from("user_flow_events").insert({
+    session_id: input.flowSessionId,
+    event_type: "support_request",
+    path: input.sourcePath || "/support/contact-us",
+    flow_session_id: input.flowSessionId,
+    event_name: "support_request",
+    promo_code: null,
+    metadata: {
+      requester_name: requesterName || "Unknown",
+      requester_email: requesterEmail,
+      category,
+      subject,
+      message,
+      status: "new",
+      priority: category === "security" ? "high" : "normal",
+      source: "contact_form",
+    },
+  });
+
+  if (error) {
+    throw new Error(`Failed to save support request: ${error.message}`);
+  }
+}
+
+export async function updateSupportRequest(input: {
+  id: number;
+  status: SupportRequestStatus;
+  adminReply?: string | null;
+}): Promise<void> {
+  const status = normalizeSupportStatus(input.status);
+  const adminReply = normalizeSupportField(input.adminReply);
+  const supabase = getSupabaseAdminClient();
+
+  const { data, error: readError } = await supabase
+    .from("user_flow_events")
+    .select("metadata")
+    .eq("id", input.id)
+    .eq("event_name", "support_request")
+    .single();
+
+  if (readError) {
+    throw new Error(`Failed to read support request: ${readError.message}`);
+  }
+
+  const existing =
+    data?.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
+      ? (data.metadata as Record<string, unknown>)
+      : {};
+
+  const metadata: Record<string, unknown> = {
+    ...existing,
+    status,
+    admin_reply: adminReply || null,
+    replied_at: adminReply ? new Date().toISOString() : existing.replied_at || null,
+  };
+
+  const { error: updateError } = await supabase
+    .from("user_flow_events")
+    .update({ metadata })
+    .eq("id", input.id)
+    .eq("event_name", "support_request");
+
+  if (updateError) {
+    throw new Error(`Failed to update support request: ${updateError.message}`);
   }
 }
 
@@ -272,6 +429,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     downloadClicksResult,
     sessionEventsResult,
     entitlementResult,
+    supportResult,
+    recentSupportResult,
   ] = await Promise.all([
     supabase
       .from("promo_codes")
@@ -319,6 +478,17 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .select("id", { count: "exact", head: true })
       .eq("feature_key", "analytics")
       .eq("is_active", true),
+    supabase
+      .from("user_flow_events")
+      .select("id, metadata, created_at")
+      .eq("event_name", "support_request")
+      .order("created_at", { ascending: false })
+      .limit(200),
+    supabase
+      .from("user_flow_events")
+      .select("id", { count: "exact", head: true })
+      .eq("event_name", "support_request")
+      .gte("created_at", since),
   ]);
 
   if (promoResult.error) {
@@ -355,6 +525,14 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     throw new Error(`Failed to read analytics entitlements: ${entitlementResult.error.message}`);
   }
 
+  if (supportResult.error) {
+    throw new Error(`Failed to read support requests: ${supportResult.error.message}`);
+  }
+
+  if (recentSupportResult.error) {
+    throw new Error(`Failed to read recent support requests: ${recentSupportResult.error.message}`);
+  }
+
   const promoCodes = (promoResult.data ?? []) as PromoCodeRow[];
   const promoRedemptions = (redemptionResult.data ?? []).map((row) => ({
     ...row,
@@ -371,6 +549,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         ? (row.metadata as JsonObject)
         : {},
   })) as UserFlowEventRow[];
+  const supportRequests = (supportResult.data ?? []).map(supportRequestFromEvent);
 
   const totalPromoCodes = promoCodes.length;
   const activePromoCodes = promoCodes.filter((promo) => promo.is_active).length;
@@ -392,6 +571,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     promoRedemptions,
     entitlements,
     recentEvents,
+    supportRequests,
     metrics: {
       totalPromoCodes,
       activePromoCodes,
@@ -404,6 +584,10 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       totalAnalyticsEntitlements: entitlements.filter(
         (entitlement) => entitlement.feature_key === "analytics",
       ).length,
+      openSupportRequests: supportRequests.filter(
+        (request) => request.status !== "resolved",
+      ).length,
+      supportRequestsLast24h: recentSupportResult.count ?? 0,
     },
   };
 }

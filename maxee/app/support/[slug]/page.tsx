@@ -10,6 +10,8 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
+import { ContactSupportForm } from "@/app/support/ContactSupportForm";
+
 const SUPPORT_EMAIL = "abubakarkhanlakhwara@gmail.com";
 
 const SUPPORT_PAGES = {
@@ -107,6 +109,10 @@ export default async function SupportPage({
               Get help with installation, Google sign-in, entitlement codes, downloads,
               Microsoft Store testing, and release-blocking issues.
             </p>
+
+            <div className="mt-8">
+              <ContactSupportForm />
+            </div>
 
             <div className="mt-8 grid gap-4 md:grid-cols-3">
               {contactOptions.map((option) => {

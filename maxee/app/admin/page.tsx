@@ -11,12 +11,15 @@ import {
   Download,
   ExternalLink,
   History,
+  Inbox,
   KeyRound,
   LifeBuoy,
   Loader2,
   LockKeyhole,
   LogOut,
   Mail,
+  MessageCircle,
+  Send,
   ShieldCheck,
   Ticket,
   UserCheck,
@@ -28,6 +31,8 @@ import type {
   AdminDashboardData,
   PromoCodeRow,
   PromoRedemptionRow,
+  SupportRequestRow,
+  SupportRequestStatus,
   UserFeatureEntitlementRow,
   UserFlowEventRow,
 } from "@/lib/admin-data";
@@ -412,6 +417,127 @@ function FlowEventsTable({ events }: { events: UserFlowEventRow[] }) {
   );
 }
 
+function SupportRequestsTable({
+  requests,
+  replies,
+  busyId,
+  onReplyChange,
+  onUpdate,
+}: {
+  requests: SupportRequestRow[];
+  replies: Record<number, string>;
+  busyId: number | null;
+  onReplyChange: (requestId: number, value: string) => void;
+  onUpdate: (
+    requestId: number,
+    status: SupportRequestStatus,
+    adminReply?: string | null,
+  ) => void;
+}) {
+  if (requests.length === 0) {
+    return (
+      <EmptyState
+        icon={Inbox}
+        title="No support requests yet"
+        description="Public contact form submissions from /support/contact-us will appear here."
+      />
+    );
+  }
+
+  return (
+    <div className="grid gap-4">
+      {requests.map((request) => {
+        const reply = replies[request.id] ?? request.admin_reply ?? "";
+        const mailtoHref = `mailto:${encodeURIComponent(request.requester_email)}?subject=${encodeURIComponent(
+          `Re: ${request.subject}`,
+        )}&body=${encodeURIComponent(reply || "\n\n---\nOriginal request:\n" + request.message)}`;
+
+        return (
+          <article key={request.id} className={`${panelClass} rounded-2xl p-5`}>
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full border border-[#8fc6f2]/25 bg-[#8fc6f2]/10 px-2.5 py-1 text-xs font-semibold text-[#8fc6f2]">
+                    {request.category}
+                  </span>
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-semibold text-zinc-300">
+                    {request.status.replace("_", " ")}
+                  </span>
+                  <span className="text-xs text-zinc-500">{formatDate(request.created_at)}</span>
+                </div>
+                <h3 className="mt-3 text-lg font-semibold text-white">{request.subject}</h3>
+                <p className="mt-1 text-sm text-zinc-400">
+                  {request.requester_name} - {request.requester_email}
+                </p>
+                <p className="mt-4 whitespace-pre-wrap text-sm leading-6 text-zinc-300">
+                  {request.message}
+                </p>
+              </div>
+
+              <div className="w-full shrink-0 xl:w-[360px]">
+                <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                  Status
+                  <select
+                    value={request.status}
+                    onChange={(event) =>
+                      onUpdate(
+                        request.id,
+                        event.target.value as SupportRequestStatus,
+                        reply,
+                      )
+                    }
+                    disabled={busyId === request.id}
+                    className={inputClass}
+                  >
+                    <option value="new">New</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="waiting">Waiting</option>
+                    <option value="resolved">Resolved</option>
+                  </select>
+                </label>
+
+                <label className="mt-3 flex flex-col gap-2 text-sm text-zinc-300">
+                  Reply note
+                  <textarea
+                    value={reply}
+                    onChange={(event) => onReplyChange(request.id, event.target.value)}
+                    className={`${inputClass} min-h-28`}
+                    placeholder="Write reply notes or paste your reply here."
+                    maxLength={4000}
+                  />
+                </label>
+
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdate(request.id, "waiting", reply)}
+                    disabled={busyId === request.id}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/30 bg-[#8fc6f2]/10 px-4 py-2 text-sm font-semibold text-[#d8efff] transition-colors hover:bg-[#8fc6f2]/15 disabled:cursor-not-allowed disabled:opacity-70"
+                  >
+                    {busyId === request.id ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    Save reply
+                  </button>
+                  <a
+                    href={mailtoHref}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:bg-white/[0.07]"
+                  >
+                    <Mail className="h-4 w-4" />
+                    Email user
+                  </a>
+                </div>
+              </div>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const supabase = useMemo(() => {
     try {
@@ -443,6 +569,8 @@ export default function AdminPage() {
   const [dashboardError, setDashboardError] = useState("");
   const [notice, setNotice] = useState("");
   const [toggleBusyId, setToggleBusyId] = useState<string | null>(null);
+  const [supportBusyId, setSupportBusyId] = useState<number | null>(null);
+  const [supportReplies, setSupportReplies] = useState<Record<number, string>>({});
 
   const [promoForm, setPromoForm] = useState({
     code: "",
@@ -646,6 +774,41 @@ export default function AdminPage() {
 
     setNotice("Promo code status updated.");
     setToggleBusyId(null);
+    await fetchDashboard(session.access_token);
+  };
+
+  const handleSupportReplyChange = (requestId: number, value: string) => {
+    setSupportReplies((prev) => ({ ...prev, [requestId]: value }));
+  };
+
+  const handleSupportUpdate = async (
+    requestId: number,
+    status: SupportRequestStatus,
+    adminReply?: string | null,
+  ) => {
+    if (!session?.access_token) return;
+    setSupportBusyId(requestId);
+    setNotice("");
+    setDashboardError("");
+
+    const response = await fetch(`/api/admin/support/${requestId}`, {
+      method: "PATCH",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ status, adminReply: adminReply ?? "" }),
+    });
+
+    const payload = (await response.json()) as AdminResponse<unknown>;
+    if (!response.ok) {
+      setDashboardError(payload.error || "Failed to update support request.");
+      setSupportBusyId(null);
+      return;
+    }
+
+    setNotice("Support request updated.");
+    setSupportBusyId(null);
     await fetchDashboard(session.access_token);
   };
 
@@ -867,8 +1030,27 @@ export default function AdminPage() {
             <MetricCard label="Redemptions 24h" value={dashboard.metrics.promoRedemptionsLast24h} icon={Clock3} tone="blue" detail="Recent unlock activity" />
             <MetricCard label="Sessions 24h" value={dashboard.metrics.uniqueSessionsLast24h} icon={Activity} tone="violet" detail="Unique tracked web sessions" />
             <MetricCard label="Downloads 24h" value={dashboard.metrics.downloadClicksLast24h} icon={Download} tone="amber" detail="Installer redirect clicks" />
+            <MetricCard label="Open support" value={dashboard.metrics.openSupportRequests} icon={MessageCircle} tone="amber" detail="Unresolved contact requests" />
+            <MetricCard label="Support 24h" value={dashboard.metrics.supportRequestsLast24h} icon={Inbox} tone="blue" detail="New public contact forms" />
             <MetricCard label="Active entitlements" value={dashboard.metrics.activeAnalyticsEntitlements} icon={ShieldCheck} tone="emerald" detail="Users with analytics access" />
             <MetricCard label="Total entitlements" value={dashboard.metrics.totalAnalyticsEntitlements} icon={Database} tone="blue" detail="All analytics grants" />
+          </section>
+
+          <section className="mt-8">
+            <SectionHeader
+              icon={MessageCircle}
+              title="Support inbox"
+              description="Manage public contact requests submitted from maxee.app/support/contact-us."
+            />
+            <div className="mt-4">
+              <SupportRequestsTable
+                requests={dashboard.supportRequests}
+                replies={supportReplies}
+                busyId={supportBusyId}
+                onReplyChange={handleSupportReplyChange}
+                onUpdate={handleSupportUpdate}
+              />
+            </div>
           </section>
 
           <section className={`${panelClass} mt-8 rounded-3xl p-6 sm:p-7`}>
