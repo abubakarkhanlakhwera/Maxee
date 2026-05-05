@@ -9,11 +9,14 @@ import {
   Clock3,
   Database,
   Download,
+  ExternalLink,
   History,
   KeyRound,
+  LifeBuoy,
   Loader2,
   LockKeyhole,
   LogOut,
+  Mail,
   ShieldCheck,
   Ticket,
   UserCheck,
@@ -782,14 +785,24 @@ export default function AdminPage() {
               active entitlements from Supabase.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:bg-white/[0.07]"
-          >
-            <LogOut className="h-4 w-4" />
-            Sign out
-          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Link
+              href="/support/contact-us"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#8fc6f2]/30 bg-[#8fc6f2]/10 px-4 py-2 text-sm font-semibold text-[#d8efff] transition-colors hover:bg-[#8fc6f2]/15"
+            >
+              <LifeBuoy className="h-4 w-4" />
+              Contact support
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors hover:bg-white/[0.07]"
+            >
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </button>
+          </div>
         </div>
         </div>
 
@@ -804,6 +817,39 @@ export default function AdminPage() {
             {dashboardError}
           </div>
         ) : null}
+
+        <div className="mx-6 mt-5 rounded-2xl border border-white/10 bg-white/[0.025] px-4 py-4 text-sm text-zinc-300 sm:mx-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#8fc6f2]/25 bg-[#8fc6f2]/10 text-[#8fc6f2]">
+                <Mail className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="font-semibold text-white">Admin support and launch help</p>
+                <p className="mt-1 text-zinc-400">
+                  Use this for Microsoft Store certification, entitlement issues, or urgent
+                  production support.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href="mailto:abubakarkhanlakhwara@gmail.com?subject=maxee%20admin%20support"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-4 py-2 font-semibold text-zinc-100 transition-colors hover:bg-white/[0.07]"
+              >
+                <Mail className="h-4 w-4" />
+                Email
+              </a>
+              <Link
+                href="/support/contact-us"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/30 bg-[#8fc6f2]/10 px-4 py-2 font-semibold text-[#d8efff] transition-colors hover:bg-[#8fc6f2]/15"
+              >
+                <LifeBuoy className="h-4 w-4" />
+                Open support
+              </Link>
+            </div>
+          </div>
+        </div>
       </section>
 
       {dashboardLoading ? (
