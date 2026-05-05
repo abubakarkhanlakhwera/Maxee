@@ -33,5 +33,8 @@ React dashboard and overlay UI, and a FastAPI sidecar backend.
 
 ## License
 
-IMAx/maxee is free and open source under the MIT License. See the repository
-root `LICENSE` file.
+IMAx/maxee is free and open source under the GNU Affero General Public License
+v3.0 only (`AGPL-3.0-only`). Derivative and network-hosted modified versions
+must keep the source available under the same license. Closed-source or
+proprietary paid products require separate written permission from the
+copyright holder.

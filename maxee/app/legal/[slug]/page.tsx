@@ -141,7 +141,7 @@ const LEGAL_PAGES = {
   "terms-of-service": {
     title: "Terms of Service",
     description:
-      "These Terms govern your use of Maxee's hosted services. The Maxee source code is free and open source under the MIT License.",
+      "These Terms govern your use of Maxee's hosted services. The Maxee source code is free and open source under AGPL-3.0-only.",
     effectiveDate: "Effective date: April 20, 2026",
     sections: [
       {
@@ -169,8 +169,10 @@ const LEGAL_PAGES = {
       {
         heading: "Software License and Open Source",
         paragraphs: [
-          "The Maxee source code is licensed under the MIT License. You may use, copy, modify, publish, distribute, sublicense, and sell copies of the software subject to that license.",
-          "These Terms apply to Maxee-hosted services and user accounts. They do not add restrictions to rights granted by the MIT License for the open-source software itself.",
+          "The Maxee source code is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only).",
+          "You may use, copy, modify, and distribute the software only under the AGPL-3.0-only terms, including the requirement that derivative and network-hosted modified versions provide corresponding source code under the same license.",
+          "Closed-source or proprietary paid products require separate written permission from the copyright holder.",
+          "These Terms apply to Maxee-hosted services and user accounts. They do not remove obligations imposed by AGPL-3.0-only for the open-source software itself.",
         ],
       },
       {
@@ -251,7 +253,7 @@ const LEGAL_PAGES = {
         paragraphs: [
           "To the maximum extent permitted by law, Maxee is not liable for indirect, incidental, special, consequential, exemplary, or punitive damages, including lost profits, lost data, or business interruption.",
           "For free hosted-service users, aggregate liability is capped at USD 100 unless law requires otherwise.",
-          "The open-source software is provided under the MIT License on an AS IS basis without warranty, as stated in the license.",
+          "The open-source software is provided under AGPL-3.0-only on an AS IS basis without warranty, as stated in the license.",
         ],
       },
       {

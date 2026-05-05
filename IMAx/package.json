@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "license": "AGPL-3.0-only",
   "description": "maxee - Free, open-source AI assistant with comprehensive cost tracking and logging",
   "scripts": {
     "dev": "vite",
