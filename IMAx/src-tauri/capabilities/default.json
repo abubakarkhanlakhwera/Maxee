@@ -27,6 +27,7 @@
     "core:window:allow-is-maximized",
     "core:window:allow-minimize",
     "global-shortcut:default",
-    "deep-link:default"
+    "deep-link:default",
+    "autostart:default"
   ]
 }

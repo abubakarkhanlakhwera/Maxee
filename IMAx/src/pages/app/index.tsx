@@ -79,7 +79,7 @@ const formatCost = (cost: number): string => {
 
 const App = () => {
   const { isHidden } = useAppOverlay();
-  const { selectedAIProvider } = useApp();
+  const { selectedAIProvider, customizable, toggleContentProtected } = useApp();
   const { getQuickActions } = useModes();
   const { status, endSession, pauseSession, elapsed, currentSession, updateSessionMeta } = useSession();
   const completion = useCompletion(currentSession?.id);
@@ -94,7 +94,7 @@ const App = () => {
   const [selectedMonitor, setSelectedMonitor] = useState<number | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const [smartMode, setSmartMode] = useState(true);
-  const [stealth, setStealth] = useState(true); // content-protected by default
+  const stealth = customizable.stealth.contentProtected;
   const [reasoningEnabled, setReasoningEnabled] = useState(true); // reasoning toggle for reasoning models
   const [webSearchEnabled, setWebSearchEnabled] = useState(false); // web search toggle for OpenAI models
   const [selectedEffort, setSelectedEffort] = useState<"low" | "medium" | "high">("medium"); // reasoning effort level
@@ -203,10 +203,10 @@ const App = () => {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
       await win.setContentProtected(next);
-      setStealth(next);
+      await toggleContentProtected(next);
     } catch {
       // Browser fallback — just toggle the UI state
-      setStealth(next);
+      await toggleContentProtected(next);
     }
   };
 

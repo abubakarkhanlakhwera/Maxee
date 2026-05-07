@@ -19,6 +19,8 @@ import {
   DEFAULT_CUSTOMIZABLE_STATE,
   CursorType,
   updateCursorType,
+  updateContentProtected,
+  updateInvisibleCursor,
 } from "@/lib/storage";
 import { IContextType, ScreenshotConfig, TYPE_PROVIDER } from "@/types";
 import {
@@ -51,6 +53,41 @@ const validateAndProcessCurlProviders = (
 };
 
 const AppContext = createContext<IContextType | undefined>(undefined);
+
+const applyRuntimeCustomizableState = async (
+  state: CustomizableState
+): Promise<void> => {
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    await Promise.allSettled([
+      invoke("set_app_icon_visibility", { visible: state.appIcon.isVisible }),
+      invoke("set_always_on_top", { enabled: state.alwaysOnTop.isEnabled }),
+    ]);
+  } catch {
+    // Not in Tauri context.
+  }
+
+  try {
+    const { getCurrentWindow } = await import("@tauri-apps/api/window");
+    await getCurrentWindow().setContentProtected(state.stealth.contentProtected);
+  } catch {
+    // Not in Tauri context.
+  }
+
+  try {
+    const { enable, disable, isEnabled } = await import(
+      "@tauri-apps/plugin-autostart"
+    );
+    const currentlyEnabled = await isEnabled();
+    if (state.autostart.isEnabled && !currentlyEnabled) {
+      await enable();
+    } else if (!state.autostart.isEnabled && currentlyEnabled) {
+      await disable();
+    }
+  } catch {
+    // Plugin unavailable in browser/dev contexts.
+  }
+};
 
 export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [systemPrompt, setSystemPrompt] = useState<string>(
@@ -96,7 +133,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     scheduleSyncToBackend();
   };
 
-  const loadData = () => {
+  const loadData = (options: { applyRuntime?: boolean } = {}) => {
     // Load screenshot configuration
     const savedScreenshotConfig = safeLocalStorage.getItem(
       STORAGE_KEYS.SCREENSHOT_CONFIG
@@ -141,6 +178,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     // Load customizable state
     const customizableState = getCustomizableState();
     setCustomizable(customizableState);
+    if (options.applyRuntime) {
+      void applyRuntimeCustomizableState(customizableState);
+    }
   };
 
   // Check backend health on mount + load synced settings
@@ -153,12 +193,12 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         setBackendConnected(false);
       }
     };
-    loadData();
+    loadData({ applyRuntime: true });
     checkBackend();
     // Load settings from backend (synced from Supabase) on first mount
     loadSettingsFromBackend().then(() => {
       // Re-read localStorage after backend values are applied
-      loadData();
+      loadData({ applyRuntime: true });
     }).catch(() => { /* backend may not be up yet */ });
     // Re-check every 30 seconds
     const interval = setInterval(checkBackend, 30000);
@@ -210,9 +250,15 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
         e.key === STORAGE_KEYS.CUSTOM_AI_PROVIDERS ||
         e.key === STORAGE_KEYS.SELECTED_AI_PROVIDER ||
         e.key === STORAGE_KEYS.SCREENSHOT_CONFIG ||
-        e.key === STORAGE_KEYS.CUSTOMIZABLE
+        e.key === STORAGE_KEYS.CUSTOMIZABLE ||
+        e.key === STORAGE_KEYS.CONTENT_PROTECTED ||
+        e.key === STORAGE_KEYS.INVISIBLE_CURSOR
       ) {
-        loadData();
+        loadData({
+          applyRuntime:
+            e.key === STORAGE_KEYS.CUSTOMIZABLE ||
+            e.key === STORAGE_KEYS.CONTENT_PROTECTED,
+        });
       }
     };
     window.addEventListener("storage", handleStorageChange);
@@ -283,6 +329,35 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const toggleAutostart = async (isEnabled: boolean) => {
     const newState = updateAutostart(isEnabled);
     setCustomizable(newState);
+    try {
+      const { enable, disable, isEnabled: getAutostartEnabled } = await import(
+        "@tauri-apps/plugin-autostart"
+      );
+      const currentlyEnabled = await getAutostartEnabled();
+      if (isEnabled && !currentlyEnabled) {
+        await enable();
+      } else if (!isEnabled && currentlyEnabled) {
+        await disable();
+      }
+    } catch {
+      // Plugin unavailable in browser/dev contexts.
+    }
+  };
+
+  const toggleContentProtected = async (isEnabled: boolean) => {
+    const newState = updateContentProtected(isEnabled);
+    setCustomizable(newState);
+    try {
+      const { getCurrentWindow } = await import("@tauri-apps/api/window");
+      await getCurrentWindow().setContentProtected(isEnabled);
+    } catch {
+      // Not in Tauri context.
+    }
+  };
+
+  const toggleInvisibleCursor = (isEnabled: boolean) => {
+    const newState = updateInvisibleCursor(isEnabled);
+    setCustomizable(newState);
   };
 
   const setCursorType = (type: CursorType) => {
@@ -307,6 +382,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     toggleAppIconVisibility,
     toggleAlwaysOnTop,
     toggleAutostart,
+    toggleContentProtected,
+    toggleInvisibleCursor,
     loadData,
     supportsImages,
     setSupportsImages,

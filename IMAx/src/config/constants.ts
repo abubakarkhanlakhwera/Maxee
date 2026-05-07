@@ -11,6 +11,8 @@ export const STORAGE_KEYS = {
   AUTOSTART_INITIALIZED: "imax_autostart_initialized",
   RESPONSE_SETTINGS: "imax_response_settings",
   SUPPORTS_IMAGES: "imax_supports_images",
+  CONTENT_PROTECTED: "imax_content_protected",
+  INVISIBLE_CURSOR: "imax_invisible_cursor",
   BACKEND_URL: "imax_backend_url",
   API_KEYS: "imax_api_keys",
   ONBOARDING: "imax_onboarding_state",

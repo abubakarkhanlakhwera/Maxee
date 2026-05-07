@@ -156,8 +156,20 @@ function collectSettingsPayload(): Record<string, unknown> {
     try {
       const cust = JSON.parse(custRaw);
       if (cust.cursor?.type) extra.cursor_type = cust.cursor.type;
+      if (cust.stealth && typeof cust.stealth.contentProtected === "boolean") {
+        extra.content_protected = cust.stealth.contentProtected;
+      }
+      if (cust.stealth && typeof cust.stealth.invisibleCursor === "boolean") {
+        extra.invisible_cursor = cust.stealth.invisibleCursor;
+      }
     } catch { /* ignore */ }
   }
+
+  const contentProtected = safeGet(STORAGE_KEYS.CONTENT_PROTECTED);
+  if (contentProtected !== null) extra.content_protected = contentProtected === "true";
+
+  const invisibleCursor = safeGet(STORAGE_KEYS.INVISIBLE_CURSOR);
+  if (invisibleCursor !== null) extra.invisible_cursor = invisibleCursor === "true";
 
   const onboardingRaw = safeGet(STORAGE_KEYS.ONBOARDING);
   if (onboardingRaw) {
@@ -235,6 +247,7 @@ export async function loadSettingsFromBackend(): Promise<void> {
       alwaysOnTop: { isEnabled: true },
       autostart: { isEnabled: false },
       cursor: { type: "default" },
+      stealth: { contentProtected: true, invisibleCursor: false },
     });
     if (typeof settings.app_icon_visible === "number" || typeof settings.app_icon_visible === "boolean") {
       currentCust.appIcon = { isVisible: Boolean(settings.app_icon_visible) };
@@ -267,6 +280,20 @@ export async function loadSettingsFromBackend(): Promise<void> {
     }
     if (extra.cursor_type) {
       currentCust.cursor = { type: extra.cursor_type as string };
+    }
+    if (typeof extra.content_protected === "boolean") {
+      currentCust.stealth = {
+        ...currentCust.stealth,
+        contentProtected: extra.content_protected,
+      };
+      safeSet(STORAGE_KEYS.CONTENT_PROTECTED, String(extra.content_protected));
+    }
+    if (typeof extra.invisible_cursor === "boolean") {
+      currentCust.stealth = {
+        ...currentCust.stealth,
+        invisibleCursor: extra.invisible_cursor,
+      };
+      safeSet(STORAGE_KEYS.INVISIBLE_CURSOR, String(extra.invisible_cursor));
     }
 
     if (extra.onboarding && typeof extra.onboarding === "object") {

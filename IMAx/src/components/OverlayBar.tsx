@@ -15,6 +15,7 @@ import { OverlayPopover } from "./OverlayPopover";
 import { ModeSelector } from "./ModeSelector";
 import { QuickActions } from "./QuickActions";
 import { useModes } from "@/hooks";
+import { useApp } from "@/contexts";
 import type { ChatMessage } from "@/types/completion";
 
 interface OverlayBarProps {
@@ -23,6 +24,7 @@ interface OverlayBarProps {
 
 export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
   const { activeMode, getQuickActions } = useModes();
+  const { customizable } = useApp();
   const [input, setInput] = useState("");
   const [isExpanded, setIsExpanded] = useState(false);
   const [isKeepEngaged, setIsKeepEngaged] = useState(false);
@@ -32,9 +34,6 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [isTauri, setIsTauri] = useState(true);
-  const [invisibleCursor] = useState(() => {
-    try { return localStorage.getItem("imax_invisible_cursor") === "true"; } catch { return false; }
-  });
   const [pendingScreenshot, setPendingScreenshot] = useState<{
     base64: string;
     width: number;
@@ -492,7 +491,7 @@ export function OverlayBar({ onOpenDashboard }: OverlayBarProps) {
     <div
       className={`w-150 bg-zinc-900/95 backdrop-blur-sm border border-zinc-700/50 flex flex-col overflow-hidden transition-all duration-200 ${
         isExpanded ? "rounded-xl" : "rounded-full"
-      } ${invisibleCursor ? "cursor-none" : ""}`}
+      } ${customizable.stealth.invisibleCursor ? "cursor-none" : ""}`}
       style={
         isTauri
           ? { height: isExpanded ? "100vh" : undefined }

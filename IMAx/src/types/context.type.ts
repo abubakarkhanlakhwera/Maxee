@@ -33,6 +33,8 @@ export type IContextType = {
   toggleAppIconVisibility: (isVisible: boolean) => Promise<void>;
   toggleAlwaysOnTop: (isEnabled: boolean) => Promise<void>;
   toggleAutostart: (isEnabled: boolean) => Promise<void>;
+  toggleContentProtected: (isEnabled: boolean) => Promise<void>;
+  toggleInvisibleCursor: (isEnabled: boolean) => void;
   loadData: () => void;
   supportsImages: boolean;
   setSupportsImages: (value: boolean) => void;
