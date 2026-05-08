@@ -48,6 +48,17 @@ class GoogleOAuthRequest(BaseModel):
 
 # ── Endpoints ───────────────────────────────────────────────────────────
 
+@router.get("/public-config")
+async def public_auth_config():
+    """Return public Supabase Auth config used by packaged desktop clients."""
+    if not settings.supabase_url or not settings.supabase_anon_key:
+        raise HTTPException(500, "Supabase URL/key not configured on the server.")
+    return {
+        "supabaseUrl": settings.supabase_url,
+        "supabaseAnonKey": settings.supabase_anon_key,
+    }
+
+
 @router.post("/login")
 async def login(body: LoginRequest):
     """Email + password sign-in."""
