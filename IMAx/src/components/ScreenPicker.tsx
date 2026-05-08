@@ -71,8 +71,8 @@ export const ScreenPicker = ({
             monitors.length > 1 ? "rounded-l-lg" : "rounded-lg"
           } ${
             active
-              ? "bg-blue-600 text-white shadow-sm shadow-blue-500/30"
-              : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800"
+              ? "bg-blue-500 text-white shadow-sm shadow-blue-500/30"
+              : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07]"
           } ${capturing ? "opacity-60 pointer-events-none" : ""}`}
           title={active ? "Disable screen capture" : "Enable screen capture"}
         >
@@ -92,8 +92,8 @@ export const ScreenPicker = ({
             onClick={handleToggleDropdown}
             className={`flex items-center justify-center px-1 py-1 text-xs transition-all cursor-pointer rounded-r-lg border-l ${
               active
-                ? "bg-blue-600 text-white border-blue-500/50 hover:bg-blue-500"
-                : "text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800 border-zinc-700/40"
+                ? "bg-blue-500 text-white border-blue-400/50 hover:bg-blue-400"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] border-white/[0.08]"
             }`}
             title="Select monitor"
           >
@@ -104,8 +104,8 @@ export const ScreenPicker = ({
 
       {/* Dropdown */}
       {open && monitors.length > 1 && (
-        <div className="absolute bottom-full left-0 mb-1 w-52 bg-zinc-800 border border-zinc-700/60 rounded-lg shadow-xl overflow-hidden z-50">
-          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-700/40">
+        <div className="absolute bottom-full left-0 mb-1 w-52 bg-zinc-900/95 border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden z-50 backdrop-blur-xl">
+          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-white/[0.08]">
             Select Monitor
           </div>
           {monitors.map((monitor, i) => (
@@ -118,7 +118,7 @@ export const ScreenPicker = ({
               className={`flex items-center gap-2 w-full px-2.5 py-2 text-xs text-left transition-colors cursor-pointer ${
                 selectedMonitor === i
                   ? "bg-blue-600/20 text-blue-300"
-                  : "text-zinc-300 hover:bg-zinc-700/60"
+                  : "text-zinc-300 hover:bg-white/[0.07]"
               }`}
             >
               <MonitorIcon className="size-3.5 shrink-0" />

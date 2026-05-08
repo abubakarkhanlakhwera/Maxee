@@ -121,7 +121,7 @@ const SummaryCards = ({
 
   const cards = [
     {
-      label: "Total Traces",
+      label: "Total Requests",
       value: summary.total_traces?.toLocaleString() || "0",
       icon: ActivityIcon,
       sub: `${summary.success_count} success / ${summary.error_count} errors`,
@@ -682,7 +682,7 @@ const SessionTraceGroup = ({
             </div>
           ) : traces.length === 0 ? (
             <div className="text-center py-6 text-sm text-muted-foreground">
-              No traces recorded for this session yet.
+              No requests recorded for this session yet.
             </div>
           ) : (
             <div className="space-y-2">
@@ -874,8 +874,8 @@ const Traces = () => {
   if (promoLoading) {
     return (
       <PageLayout
-        title="Traces"
-        description="LangSmith-style observability — track every AI request with latency, cost, and status"
+        title="Usage"
+        description="Session activity, model costs, latency, and request health"
       >
         <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
@@ -888,14 +888,14 @@ const Traces = () => {
   if (!hasAccess) {
     return (
       <PageLayout
-        title="Traces"
-        description="LangSmith-style observability — track every AI request with latency, cost, and status"
+        title="Usage"
+        description="Session activity, model costs, latency, and request health"
       >
         <div className="flex flex-col items-center gap-4 py-12">
           <Empty
             icon={KeyRound}
             title="Analytics access required"
-            description="Redeem a user-bound code in Settings to view trace history and analytics."
+            description="Redeem a user-bound code in Settings to view usage history, cost logs, and analytics."
           />
           <Button variant="outline" onClick={() => navigate("/settings")}>
             Open Settings
@@ -907,8 +907,8 @@ const Traces = () => {
 
   return (
     <PageLayout
-      title="Traces"
-      description="LangSmith-style observability — track every AI request with latency, cost, and status"
+      title="Usage"
+      description="Session activity, model costs, latency, and request health"
       rightSlot={
         <div className="flex items-center gap-2">
           {/* View mode toggle */}
@@ -986,7 +986,7 @@ const Traces = () => {
               placeholder={
                 viewMode === "sessions"
                   ? "Search sessions..."
-                  : "Search traces..."
+                  : "Search requests..."
               }
               className="pl-9 focus-visible:ring-0 focus-visible:ring-offset-0"
               value={search}
@@ -1004,7 +1004,7 @@ const Traces = () => {
           <span className="text-xs text-muted-foreground ml-auto">
             {viewMode === "sessions"
               ? `${filteredSessions.length} session${filteredSessions.length !== 1 ? "s" : ""}`
-              : `${filteredAllTraces.length} trace${filteredAllTraces.length !== 1 ? "s" : ""}`}
+              : `${filteredAllTraces.length} request${filteredAllTraces.length !== 1 ? "s" : ""}`}
           </span>
         </div>
 
@@ -1015,7 +1015,7 @@ const Traces = () => {
               isLoading={false}
               icon={ActivityIcon}
               title="No sessions yet"
-              description="Start a session from the dashboard to see traces grouped by session."
+              description="Start a session from the dashboard to see usage grouped by session."
             />
           ) : (
             <div className="space-y-2">
@@ -1043,8 +1043,8 @@ const Traces = () => {
             <Empty
               isLoading={false}
               icon={ActivityIcon}
-              title="No traces yet"
-              description="Start making AI requests to see trace analytics here."
+              title="No usage yet"
+              description="Start making AI requests to see cost and request activity here."
             />
           ) : (
             <div className="space-y-2">
@@ -1058,7 +1058,7 @@ const Traces = () => {
                     onClick={() => loadMoreAllTraces()}
                     disabled={isLoadingMoreTraces}
                   >
-                    {isLoadingMoreTraces ? "Loading..." : "Load more traces"}
+                    {isLoadingMoreTraces ? "Loading..." : "Load more requests"}
                   </button>
                 </div>
               )}

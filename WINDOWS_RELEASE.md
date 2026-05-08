@@ -13,9 +13,32 @@ public distribution.
    - Microsoft Trusted Signing / Azure Artifact Signing, or
    - a traditional code-signing certificate from a public certificate authority.
 2. Sign the Windows installer and executable during the release build.
-3. Publish the signed installer from `https://maxee.app/download`.
-4. Keep the same verified publisher identity across releases so reputation can
+3. Name the MSI with the strict convention below and upload it to the release
+   storage location.
+4. Paste the Google Drive or direct HTTPS MSI link into the `maxee.app/admin`
+   release manager and mark the release active.
+5. Publish the signed installer from `https://maxee.app/download`.
+6. Keep the same verified publisher identity across releases so reputation can
    accumulate consistently.
+
+## Strict Version And File Naming
+
+All public Windows releases MUST use semantic app versions and stable MSI names:
+
+- Version: `vMAJOR.MINOR.PATCH`
+- Optional prerelease version: `vMAJOR.MINOR.PATCH-beta.1`
+- MSI filename: `maxee_MAJOR.MINOR.PATCH_x64_en-US.msi`
+- Optional build number filename: `maxee_MAJOR.MINOR.PATCH_BUILD_x64_en-US.msi`
+
+Example:
+
+```text
+v0.1.0
+maxee_0.1.0_x64_en-US.msi
+```
+
+The admin release manager validates this convention before `/api/download`
+will point users to a new installer.
 
 ## What Signing Changes
 

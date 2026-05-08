@@ -86,14 +86,14 @@ export const CompletionInput = ({
   };
 
   return (
-    <div className="border-t border-zinc-700/40">
+    <div className="border-t border-white/[0.06]">
       {/* File attachments preview */}
       {attachedFiles.length > 0 && (
         <div className="flex items-center gap-1.5 px-3 pt-2 overflow-x-auto">
           {attachedFiles.map((file) => (
             <div
               key={file.id}
-              className="flex items-center gap-1 bg-zinc-800/50 rounded px-1.5 py-0.5 text-[10px] text-zinc-400 group"
+              className="flex items-center gap-1 rounded-full bg-white/[0.07] px-1.5 py-0.5 text-[10px] text-zinc-400 group"
             >
               {file.type.startsWith("image/") ? (
                 <ImageIcon className="size-2.5" />
@@ -113,11 +113,11 @@ export const CompletionInput = ({
       )}
 
       {/* Input row */}
-      <div className="flex items-center gap-1.5 px-2 py-2">
+      <div className="flex items-center gap-1.5 px-2.5 py-2">
         {/* File attach button */}
         <button
           onClick={handleFileClick}
-          className="flex size-7 items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+          className="flex size-8 items-center justify-center rounded-full bg-white/[0.04] text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200 transition-colors cursor-pointer"
           title="Attach file"
         >
           <PaperclipIcon className="size-3.5" />
@@ -145,14 +145,14 @@ export const CompletionInput = ({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           disabled={isHidden}
-          className="flex-1 border-none bg-transparent shadow-none focus-visible:ring-0 text-sm h-8 px-1 text-zinc-200 placeholder:text-zinc-500"
+          className="flex-1 rounded-full border border-white/[0.07] bg-white/[0.06] shadow-none focus-visible:ring-1 focus-visible:ring-blue-400/25 text-sm h-9 px-3 text-zinc-100 placeholder:text-zinc-500"
         />
 
         {/* Clear conversation */}
         {hasConversation && !isLoading && (
           <button
             onClick={onClear}
-            className="flex size-7 items-center justify-center rounded-md hover:bg-zinc-800 text-zinc-500 hover:text-zinc-300 transition-colors cursor-pointer"
+            className="flex size-8 items-center justify-center rounded-full bg-white/[0.04] text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200 transition-colors cursor-pointer"
             title="New conversation"
           >
             <XIcon className="size-3.5" />
@@ -163,7 +163,7 @@ export const CompletionInput = ({
         {isLoading ? (
           <button
             onClick={onStop}
-            className="flex size-7 items-center justify-center rounded-md bg-red-500/20 hover:bg-red-500/30 text-red-400 transition-colors cursor-pointer"
+            className="flex size-8 items-center justify-center rounded-full bg-red-500/20 hover:bg-red-500/30 text-red-300 transition-colors cursor-pointer"
             title="Stop generating"
           >
             <SquareIcon className="size-3" />
@@ -172,7 +172,7 @@ export const CompletionInput = ({
           <button
             onClick={onSubmit}
             disabled={!input.trim() && attachedFiles.length === 0}
-            className="flex size-7 items-center justify-center rounded-md bg-blue-600 hover:bg-blue-500 text-white transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+            className="flex size-8 items-center justify-center rounded-full bg-blue-500 hover:bg-blue-400 text-white shadow-[0_0_20px_rgba(59,130,246,0.28)] transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed disabled:shadow-none"
             title="Send"
           >
             <SendIcon className="size-3" />

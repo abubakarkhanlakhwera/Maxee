@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Button, Card } from "@/components";
 import { BrandLogo } from "@/components/BrandLogo";
 import { useAuthContext } from "@/contexts";
+import { EXTERNAL_LINKS, openExternalLink } from "@/config";
 import { completeOnboarding } from "@/lib/onboarding";
 import { pushSettingsToBackend } from "@/lib/storage/settings-sync";
 import {
@@ -241,7 +242,29 @@ const OnboardingPage = () => {
                   disabled={submitting}
                 />
                 <span className="group-hover:text-foreground transition-colors">
-                  I agree to the Terms and Conditions and understand this app is for study purposes and in beta.
+                  I agree to the{" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2 hover:text-foreground"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void openExternalLink(EXTERNAL_LINKS.terms);
+                    }}
+                  >
+                    Terms and Conditions
+                  </button>{" "}
+                  and{" "}
+                  <button
+                    type="button"
+                    className="font-medium underline underline-offset-2 hover:text-foreground"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      void openExternalLink(EXTERNAL_LINKS.privacy);
+                    }}
+                  >
+                    Privacy Policy
+                  </button>
+                  , and understand this app is for study purposes and in beta.
                 </span>
               </label>
             </div>

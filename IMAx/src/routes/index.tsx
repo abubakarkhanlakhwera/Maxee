@@ -16,7 +16,6 @@ const Settings = lazy(() => import("@/pages/settings"));
 const DevSpace = lazy(() => import("@/pages/dev"));
 const Shortcuts = lazy(() => import("@/pages/shortcuts"));
 const Responses = lazy(() => import("@/pages/responses"));
-const ApiKeys = lazy(() => import("@/pages/api-keys"));
 const Modes = lazy(() => import("@/pages/modes"));
 const Traces = lazy(() => import("@/pages/traces"));
 const Profile = lazy(() => import("@/pages/profile"));
@@ -126,7 +125,7 @@ export default function AppRoutes() {
         <Route path="/shortcuts" element={<Suspense fallback={<PageLoader />}><Shortcuts /></Suspense>} />
         <Route path="/settings" element={<Suspense fallback={<PageLoader />}><Settings /></Suspense>} />
         <Route path="/responses" element={<Suspense fallback={<PageLoader />}><Responses /></Suspense>} />
-        <Route path="/api-keys" element={<Suspense fallback={<PageLoader />}><ApiKeys /></Suspense>} />
+        <Route path="/api-keys" element={<Navigate to="/dev-space" replace />} />
         <Route path="/modes" element={<Suspense fallback={<PageLoader />}><Modes /></Suspense>} />
         <Route path="/traces" element={<Suspense fallback={<PageLoader />}><Traces /></Suspense>} />
         <Route path="/profile" element={<Suspense fallback={<PageLoader />}><Profile /></Suspense>} />

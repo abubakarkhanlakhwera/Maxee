@@ -25,6 +25,9 @@ import {
   ShieldIcon,
   ShieldOffIcon,
   ListIcon,
+  FilePlus2Icon,
+  FileTextIcon,
+  ImageIcon,
   Maximize2Icon,
   Minimize2Icon,
   BrainIcon,
@@ -34,6 +37,7 @@ import {
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
 import { SyncManager } from "@/components/SyncManager";
+import { FILE_INPUT_ACCEPT, formatFileSize } from "@/config";
 
 type OverlayTab = "chat" | "threads" | "transcript";
 
@@ -99,6 +103,8 @@ const App = () => {
   const [webSearchEnabled, setWebSearchEnabled] = useState(false); // web search toggle for OpenAI models
   const [selectedEffort, setSelectedEffort] = useState<"low" | "medium" | "high">("medium"); // reasoning effort level
   const [showEffortDropdown, setShowEffortDropdown] = useState(false); // dropdown visibility
+  const [showContextPanel, setShowContextPanel] = useState(false);
+  const contextFileInputRef = useRef<HTMLInputElement>(null);
 
   // Close effort dropdown on any click outside
   useEffect(() => {
@@ -196,6 +202,35 @@ const App = () => {
       await captureScreen();
     }
   }, [useScreen, captureScreen]);
+
+  const handleContextFileChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.target.files || []);
+      if (files.length > 0) {
+        completion.addMeetingContextFiles?.(files);
+      }
+      event.target.value = "";
+    },
+    [completion],
+  );
+
+  const meetingContextSummary = useMemo(() => {
+    const textBytes = new Blob([completion.meetingContextText || ""]).size;
+    const fileBytes = completion.meetingContextFiles.reduce(
+      (sum, file) => sum + (file.size || 0),
+      0,
+    );
+    const parts = [];
+    if (completion.meetingContextText.trim()) parts.push("text");
+    if (completion.meetingContextFiles.length > 0) {
+      parts.push(`${completion.meetingContextFiles.length} file${completion.meetingContextFiles.length === 1 ? "" : "s"}`);
+    }
+    return {
+      active: parts.length > 0,
+      label: parts.length > 0 ? parts.join(" + ") : "No context attached",
+      size: formatFileSize(textBytes + fileBytes),
+    };
+  }, [completion.meetingContextText, completion.meetingContextFiles]);
 
   const toggleStealth = async () => {
     const next = !stealth;
@@ -626,42 +661,45 @@ const App = () => {
       {/* Start Supabase sync so chat data is pushed to the cloud */}
       <SyncManager />
       <div
-        className={`w-screen h-screen flex flex-col overflow-hidden bg-transparent ${
+        className={`w-screen h-screen overflow-hidden rounded-2xl bg-transparent ${
           isHidden ? "hidden pointer-events-none" : ""
         }`}
-        style={{ opacity: overlayOpacity }}
       >
+        <div
+          className="flex h-full min-h-0 flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#202124]/90 ring-1 ring-black/20 backdrop-blur-2xl"
+          style={{ opacity: overlayOpacity }}
+        >
         {/* ─── Unified Header ─── drag region + tabs + timer + window controls */}
         <div
-          className="flex items-center gap-0.5 min-[500px]:gap-1 px-1 min-[500px]:px-2 py-1 bg-zinc-900/95 backdrop-blur-sm border-b border-zinc-700/40 select-none shrink-0"
+          className="flex items-center gap-0.5 min-[500px]:gap-1 px-1.5 min-[500px]:px-2.5 py-1.5 bg-black/15 border-b border-white/[0.07] select-none shrink-0"
           data-tauri-drag-region
         >
           {/* Dashboard */}
           <button
             onClick={focusDashboard}
-            className="flex size-6 items-center justify-center rounded-md hover:bg-zinc-700/60 cursor-pointer transition-colors shrink-0"
+            className="flex size-6 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/[0.08] hover:text-white cursor-pointer transition-colors shrink-0"
             title="Dashboard"
           >
-            <HomeIcon className="size-3 text-zinc-400" />
+            <HomeIcon className="size-3" />
           </button>
 
           {/* Tabs */}
           <button
             onClick={() => setActiveTab("chat")}
-            className={`px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+            className={`px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
               activeTab === "chat"
-                ? "bg-zinc-700/70 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+                ? "bg-white/[0.14] text-white shadow-inner"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
             }`}
           >
             Chat
           </button>
           <button
             onClick={() => { setActiveTab("threads"); threadList.refresh(); }}
-            className={`flex items-center gap-1 px-1.5 min-[500px]:px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+            className={`flex items-center gap-1 px-2 min-[500px]:px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
               activeTab === "threads"
-                ? "bg-zinc-700/70 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+                ? "bg-white/[0.14] text-white shadow-inner"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
             }`}
           >
             <ListIcon className="size-3" />
@@ -669,10 +707,10 @@ const App = () => {
           </button>
           <button
             onClick={() => setActiveTab("transcript")}
-            className={`px-1.5 min-[500px]:px-2 py-0.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
+            className={`px-2 min-[500px]:px-2.5 py-1 text-[11px] font-medium rounded-full transition-colors cursor-pointer ${
               activeTab === "transcript"
-                ? "bg-zinc-700/70 text-zinc-100"
-                : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800/50"
+                ? "bg-white/[0.14] text-white shadow-inner"
+                : "text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06]"
             }`}
           >
             <span className="min-[420px]:hidden">Trans</span>
@@ -685,15 +723,15 @@ const App = () => {
           {/* Session timer */}
           {status === "in-progress" && (
             <div className="flex items-center gap-0.5">
-              <span className="text-[10px] font-mono text-zinc-500 tabular-nums">
+              <span className="rounded-full bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-mono text-zinc-400 tabular-nums">
                 {formatTimer(elapsed)}
               </span>
               <button
                 onClick={() => endSession()}
-                className="flex size-5 items-center justify-center rounded hover:bg-red-500/20 cursor-pointer transition-colors"
+                className="flex size-5 items-center justify-center rounded-lg text-zinc-400 hover:bg-red-500/20 hover:text-red-200 cursor-pointer transition-colors"
                 title="Stop session"
               >
-                <SquareIcon className="size-2.5 text-zinc-400" />
+                <SquareIcon className="size-2.5" />
               </button>
             </div>
           )}
@@ -707,34 +745,40 @@ const App = () => {
 
           {/* Window controls */}
           <div
-            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-grab active:cursor-grabbing shrink-0"
+            className="flex size-5 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200 cursor-grab active:cursor-grabbing shrink-0"
             data-tauri-drag-region
             title="Drag"
           >
-            <GripVerticalIcon className="size-3 text-zinc-500 pointer-events-none" />
+            <GripVerticalIcon className="size-3 pointer-events-none" />
           </div>
           <button
             onClick={handleToggleMaximize}
-            className="flex size-5 items-center justify-center rounded hover:bg-zinc-700 cursor-pointer transition-colors shrink-0"
+            className="flex size-5 items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.08] hover:text-zinc-200 cursor-pointer transition-colors shrink-0"
             title={isMaximized ? "Restore" : "Maximize"}
           >
             {isMaximized ? (
-              <Minimize2Icon className="size-3 text-zinc-500" />
+              <Minimize2Icon className="size-3" />
             ) : (
-              <Maximize2Icon className="size-3 text-zinc-500" />
+              <Maximize2Icon className="size-3" />
             )}
           </button>
           <button
             onClick={handleClose}
-            className="flex size-5 items-center justify-center rounded hover:bg-red-500/20 cursor-pointer transition-colors shrink-0"
+            className="flex size-5 items-center justify-center rounded-lg text-zinc-500 hover:bg-red-500/20 hover:text-red-200 cursor-pointer transition-colors shrink-0"
             title="Close"
           >
-            <XIcon className="size-3 text-zinc-500" />
+            <XIcon className="size-3" />
           </button>
         </div>
 
         {/* ─── Scrollable Content Area (hero — takes all remaining space) ─── */}
-        <div className="flex-1 flex flex-col min-h-0 bg-zinc-900/95 backdrop-blur-sm">
+        <div
+          className="flex-1 flex flex-col min-h-0 bg-[#202124]/80"
+          style={{
+            background:
+              "radial-gradient(circle at 50% 0%, rgba(255,255,255,0.055), transparent 42%), rgba(32,33,36,0.82)",
+          }}
+        >
           {activeTab === "chat" && (
             <ChatArea
               response={completion.response}
@@ -781,9 +825,99 @@ const App = () => {
 
         {/* ─── Compact Footer: Input + Toolbar (hidden on threads tab) ─── */}
         {activeTab !== "threads" && (
-        <div className="shrink-0 bg-zinc-900/95 backdrop-blur-sm border-t border-zinc-700/40">
+        <div className="shrink-0 bg-[#1f2023]/92 border-t border-white/[0.07]">
+          {showContextPanel && (
+            <div className="border-b border-white/[0.07] bg-black/20 px-2.5 py-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-200">
+                  <FilePlus2Icon className="size-3.5 text-blue-300" />
+                  Meeting context
+                  {meetingContextSummary.active && (
+                    <span className="rounded-full bg-blue-500/15 px-1.5 py-0.5 text-[10px] text-blue-200">
+                      active
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => completion.clearMeetingContext?.()}
+                    disabled={!completion.meetingContextText.trim() && completion.meetingContextFiles.length === 0}
+                    className="px-1.5 py-0.5 text-[10px] rounded-full text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.08] disabled:opacity-30 disabled:hover:bg-transparent cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    onClick={() => setShowContextPanel(false)}
+                    className="px-1.5 py-0.5 text-[10px] rounded-full text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                value={completion.meetingContextText}
+                onChange={(event) => completion.setMeetingContextText?.(event.target.value)}
+                placeholder="Paste meeting brief, agenda, role, rubric, company notes, questions, or anything the model should remember."
+                className="h-16 w-full resize-none rounded-xl border border-white/[0.08] bg-white/[0.055] px-2.5 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 outline-none focus:border-blue-400/70 focus:ring-1 focus:ring-blue-400/20"
+              />
+
+              <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+                <span>{meetingContextSummary.label}</span>
+                <span>{meetingContextSummary.size}</span>
+              </div>
+
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                <input
+                  ref={contextFileInputRef}
+                  type="file"
+                  className="hidden"
+                  multiple
+                  accept={FILE_INPUT_ACCEPT}
+                  onChange={handleContextFileChange}
+                />
+                <button
+                  onClick={() => contextFileInputRef.current?.click()}
+                  className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.06] px-2.5 py-1 text-[11px] text-zinc-200 hover:border-blue-400/60 hover:text-blue-100 cursor-pointer"
+                >
+                  <FilePlus2Icon className="size-3" />
+                  Add files
+                </button>
+                <span className="flex items-center gap-1 text-[10px] text-zinc-500">
+                  <ImageIcon className="size-3" />
+                  images
+                </span>
+                <span className="flex items-center gap-1 text-[10px] text-zinc-500">
+                  <FileTextIcon className="size-3" />
+                  PDF, Word, Excel, PowerPoint, text
+                </span>
+
+                {completion.meetingContextFiles.map((file) => (
+                  <span
+                    key={file.id}
+                    className="flex max-w-[150px] items-center gap-1 rounded-full bg-white/[0.07] px-1.5 py-1 text-[10px] text-zinc-300"
+                  >
+                    {file.type.startsWith("image/") ? (
+                      <ImageIcon className="size-3 shrink-0" />
+                    ) : (
+                      <FileTextIcon className="size-3 shrink-0" />
+                    )}
+                    <span className="truncate">{file.name}</span>
+                    <button
+                      onClick={() => completion.removeMeetingContextFile?.(file.id)}
+                      className="text-zinc-500 hover:text-zinc-100 cursor-pointer"
+                      title="Remove context file"
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Quick Actions — always visible above input */}
-          <div className="flex items-center gap-2 px-2 pt-1.5 pb-0.5 overflow-x-auto select-none">
+          <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-0.5 overflow-x-auto select-none">
             {(() => {
               const modeActions = getQuickActions();
               const actions = modeActions.length > 0
@@ -795,9 +929,9 @@ const App = () => {
                 : FALLBACK_QUICK_ACTIONS;
               return actions.map((action, i) => (
                 <div key={action.label} className="flex items-center gap-2">
-                  {i > 0 && <span className="text-zinc-700">·</span>}
+                  {i > 0 && <span className="text-white/10">·</span>}
                   <button
-                    className="flex items-center gap-1 px-1.5 py-0.5 text-[11px] text-zinc-500 hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
+                    className="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200 transition-colors whitespace-nowrap cursor-pointer"
                     onClick={() => handleSmartSubmit(action.prompt)}
                     disabled={completion.isLoading}
                   >
@@ -825,7 +959,7 @@ const App = () => {
           />
 
           {/* Toolbar row */}
-          <div className="flex flex-wrap items-center gap-1 px-1.5 min-[500px]:px-2 py-1 select-none">
+          <div className="flex flex-wrap items-center gap-1 px-2 min-[500px]:px-2.5 py-1.5 select-none">
             {/* Voice / Audio Mode */}
             <AudioModePicker
               capturing={systemAudio.capturing}
@@ -844,13 +978,32 @@ const App = () => {
               capturing={isCapturing}
             />
 
+            {/* Persistent meeting context */}
+            <button
+              onClick={() => setShowContextPanel((value) => !value)}
+              className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
+                showContextPanel || meetingContextSummary.active
+                  ? "bg-blue-500 text-white shadow-[0_0_18px_rgba(59,130,246,0.22)]"
+                  : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07]"
+              }`}
+              title="Add persistent meeting context from text, images, PDF, Word, Excel, or PowerPoint"
+            >
+              <FilePlus2Icon className="size-3" />
+              <span className="hidden min-[500px]:inline">Context</span>
+              {meetingContextSummary.active && (
+                <span className="text-[10px] tabular-nums opacity-80">
+                  {completion.meetingContextFiles.length || "T"}
+                </span>
+              )}
+            </button>
+
             {/* Smart */}
             <button
               onClick={() => setSmartMode(!smartMode)}
               className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
                 smartMode
-                  ? "bg-amber-600/90 text-white"
-                  : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+                  ? "bg-orange-500 text-white shadow-[0_0_18px_rgba(249,115,22,0.24)]"
+                  : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07]"
               }`}
               title="Smart mode — auto-captures screen & includes transcript context"
             >
@@ -885,8 +1038,8 @@ const App = () => {
                     !modelCapabilities.reasoning
                       ? "opacity-30 cursor-not-allowed"
                       : reasoningEnabled
-                        ? "bg-cyan-600 text-white cursor-pointer"
-                        : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                        ? "bg-cyan-500 text-white cursor-pointer"
+                        : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07] cursor-pointer"
                   }`}
                   title={
                     !modelCapabilities.reasoning
@@ -903,7 +1056,7 @@ const App = () => {
                   {reasoningEnabled && <ChevronDown className="size-2.5 opacity-60" />}
                 </button>
                 {showEffortDropdown && reasoningEnabled && (
-                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-800 border border-zinc-700 rounded-md shadow-xl z-50 min-w-[100px] py-0.5">
+                  <div className="absolute bottom-full left-0 mb-1 bg-zinc-900/95 border border-white/[0.09] rounded-xl shadow-2xl z-50 min-w-[128px] py-1 backdrop-blur-xl">
                     {(["low", "medium", "high"] as const).map((level) => (
                       <button
                         key={level}
@@ -911,7 +1064,7 @@ const App = () => {
                         className={`w-full text-left px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
                           selectedEffort === level
                             ? "text-cyan-300 bg-cyan-600/20"
-                            : "text-zinc-300 hover:bg-zinc-700"
+                            : "text-zinc-300 hover:bg-white/[0.08]"
                         }`}
                       >
                         {level === "low" && "Low — Fast"}
@@ -919,10 +1072,10 @@ const App = () => {
                         {level === "high" && "High — Thorough"}
                       </button>
                     ))}
-                    <div className="border-t border-zinc-700 mt-0.5 pt-0.5">
+                    <div className="border-t border-white/[0.08] mt-0.5 pt-0.5">
                       <button
                         onClick={() => { setReasoningEnabled(false); setShowEffortDropdown(false); }}
-                        className="w-full text-left px-2.5 py-1 text-[11px] text-red-400 hover:bg-zinc-700 transition-colors cursor-pointer"
+                        className="w-full text-left px-2.5 py-1 text-[11px] text-red-400 hover:bg-white/[0.08] transition-colors cursor-pointer"
                       >
                         Turn Off
                       </button>
@@ -941,8 +1094,8 @@ const App = () => {
                   !modelCapabilities.webSearch
                     ? "opacity-30 cursor-not-allowed"
                     : webSearchEnabled
-                      ? "bg-blue-600 text-white cursor-pointer"
-                      : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                      ? "bg-blue-500 text-white cursor-pointer"
+                      : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07] cursor-pointer"
                 }`}
                 title={
                   !modelCapabilities.webSearch
@@ -960,8 +1113,8 @@ const App = () => {
               onClick={toggleStealth}
               className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-md transition-all cursor-pointer ${
                 stealth
-                  ? "bg-violet-600 text-white"
-                  : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+                  ? "bg-violet-500 text-white shadow-[0_0_18px_rgba(139,92,246,0.2)]"
+                  : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07]"
               }`}
               title={stealth ? "Stealth ON" : "Stealth OFF"}
             >
@@ -982,6 +1135,7 @@ const App = () => {
           </div>
         </div>
         )}
+      </div>
       </div>
     </ErrorBoundary>
   );

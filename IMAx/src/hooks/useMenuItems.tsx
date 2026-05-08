@@ -1,6 +1,5 @@
 import {
   Settings,
-  Code,
   MessagesSquare,
   SquareSlashIcon,
   HomeIcon,
@@ -12,7 +11,11 @@ import {
   LayoutGridIcon,
   ActivityIcon,
   LinkedinIcon,
+  LifeBuoyIcon,
+  FileTextIcon,
+  ShieldIcon,
 } from "lucide-react";
+import { EXTERNAL_LINKS } from "@/config";
 
 export const useMenuItems = () => {
   const menu: {
@@ -43,7 +46,7 @@ export const useMenuItems = () => {
     },
     {
       icon: ActivityIcon,
-      label: "Traces",
+      label: "Usage",
       href: "/traces",
     },
     {
@@ -53,12 +56,7 @@ export const useMenuItems = () => {
     },
     {
       icon: KeyRoundIcon,
-      label: "API Keys",
-      href: "/api-keys",
-    },
-    {
-      icon: Code,
-      label: "Dev space",
+      label: "AI Setup",
       href: "/dev-space",
     },
     {
@@ -70,9 +68,24 @@ export const useMenuItems = () => {
 
   const footerItems = [
     {
+      icon: LifeBuoyIcon,
+      label: "Support",
+      href: EXTERNAL_LINKS.support,
+    },
+    {
       icon: BugIcon,
       label: "Report a bug",
-      href: "https://github.com/IMAx-project/IMAx/issues",
+      href: EXTERNAL_LINKS.reportBug,
+    },
+    {
+      icon: FileTextIcon,
+      label: "Terms",
+      href: EXTERNAL_LINKS.terms,
+    },
+    {
+      icon: ShieldIcon,
+      label: "Privacy",
+      href: EXTERNAL_LINKS.privacy,
     },
     {
       icon: PowerIcon,
@@ -96,12 +109,12 @@ export const useMenuItems = () => {
     {
       title: "Website",
       icon: GlobeIcon,
-      link: "https://www.abees.me/",
+      link: EXTERNAL_LINKS.home,
     },
     {
       title: "LinkedIn",
       icon: LinkedinIcon,
-      link: "https://www.linkedin.com/in/abubakar-khan-lakhwera/",
+      link: EXTERNAL_LINKS.linkedin,
     },
   ];
 

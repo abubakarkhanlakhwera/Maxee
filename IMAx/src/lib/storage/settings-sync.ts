@@ -7,7 +7,11 @@
  * localStorage so a fresh device picks up the synced values.
  */
 
-import { STORAGE_KEYS } from "@/config/constants";
+import {
+  DEFAULT_BACKEND_URL,
+  STORAGE_KEYS,
+  isLocalBackendUrl,
+} from "@/config/constants";
 import { api, fetchSettings, updateSettings } from "@/lib/api";
 
 // ── Debounce timer ──────────────────────────────────────────────────────
@@ -58,8 +62,9 @@ function collectSettingsPayload(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
 
   // ── Direct-column mappings ──────────────────────────────────────────
-  const theme = safeGet(STORAGE_KEYS.THEME);
-  if (theme) out.theme = theme;
+  // The desktop shell is launch-locked to light. Overlay windows force their own
+  // dark/transparent theme and do not sync that value.
+  out.theme = "light";
 
   // Transparency (0-100) → overlay_opacity (0-1)
   const transparency = safeGet(STORAGE_KEYS.TRANSPARENCY);
@@ -96,7 +101,7 @@ function collectSettingsPayload(): Record<string, unknown> {
 
   // Backend URL
   const backendUrl = safeGet(STORAGE_KEYS.BACKEND_URL);
-  if (backendUrl) out.backend_url = backendUrl;
+  if (backendUrl && !isLocalBackendUrl(backendUrl)) out.backend_url = backendUrl;
 
   // Customizable state → individual columns
   const custRaw = safeGet(STORAGE_KEYS.CUSTOMIZABLE);
@@ -200,9 +205,7 @@ export async function loadSettingsFromBackend(): Promise<void> {
     if (!settings || typeof settings !== "object") return;
 
     // ── Direct-column → localStorage ──────────────────────────────────
-    if (settings.theme) {
-      safeSet(STORAGE_KEYS.THEME, settings.theme);
-    }
+    safeSet(STORAGE_KEYS.THEME, "light");
 
     // overlay_opacity (0-1) → transparency (0-100)
     if (typeof settings.overlay_opacity === "number") {
@@ -237,8 +240,10 @@ export async function loadSettingsFromBackend(): Promise<void> {
     }
 
     // Backend URL
-    if (settings.backend_url) {
-      safeSet(STORAGE_KEYS.BACKEND_URL, settings.backend_url);
+    if (settings.backend_url && !isLocalBackendUrl(String(settings.backend_url))) {
+      safeSet(STORAGE_KEYS.BACKEND_URL, String(settings.backend_url));
+    } else {
+      safeSet(STORAGE_KEYS.BACKEND_URL, DEFAULT_BACKEND_URL);
     }
 
     // Customizable state

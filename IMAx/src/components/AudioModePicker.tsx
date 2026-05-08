@@ -85,12 +85,12 @@ export const AudioModePicker = ({
         {/* Main mic toggle button */}
         <button
           onClick={onToggleCapture}
-          className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-l-md transition-all cursor-pointer ${
+          className={`flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded-l-full transition-all cursor-pointer ${
             capturing
               ? audioMode === "auto"
-                ? "bg-red-600 text-white"
-                : "bg-emerald-600 text-white"
-              : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800"
+                ? "bg-red-500 text-white"
+                : "bg-emerald-500 text-white"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07]"
           }`}
           title={
             capturing
@@ -125,12 +125,12 @@ export const AudioModePicker = ({
         {/* Dropdown chevron */}
         <button
           onClick={() => setOpen((prev) => !prev)}
-          className={`flex items-center justify-center px-0.5 py-0.5 text-[11px] transition-all cursor-pointer rounded-r-md border-l ${
+          className={`flex items-center justify-center px-0.5 py-0.5 text-[11px] transition-all cursor-pointer rounded-r-full border-l ${
             capturing
               ? audioMode === "auto"
-                ? "bg-red-600 text-white border-red-500/50 hover:bg-red-500"
-                : "bg-emerald-600 text-white border-emerald-500/50 hover:bg-emerald-500"
-              : "text-zinc-500 hover:text-zinc-300 hover:bg-zinc-800 border-zinc-700/40"
+                ? "bg-red-500 text-white border-red-400/50 hover:bg-red-400"
+                : "bg-emerald-500 text-white border-emerald-400/50 hover:bg-emerald-400"
+              : "text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.07] border-white/[0.08]"
           }`}
           title="Select audio mode"
         >
@@ -142,8 +142,8 @@ export const AudioModePicker = ({
 
       {/* Dropdown */}
       {open && (
-        <div className="absolute bottom-full left-0 mb-1 w-56 bg-zinc-800 border border-zinc-700/60 rounded-lg shadow-xl overflow-hidden z-50 animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-150">
-          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-zinc-700/40">
+        <div className="absolute bottom-full left-0 mb-1 w-56 bg-zinc-900/95 border border-white/[0.09] rounded-xl shadow-2xl overflow-hidden z-50 backdrop-blur-xl animate-in fade-in-0 zoom-in-95 slide-in-from-bottom-2 duration-150">
+          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500 border-b border-white/[0.08]">
             Audio Listen Mode
           </div>
           {MODE_OPTIONS.map((option) => {
@@ -157,8 +157,8 @@ export const AudioModePicker = ({
                 }}
                 className={`w-full flex items-start gap-2.5 px-2.5 py-2 text-left transition-colors cursor-pointer ${
                   isSelected
-                    ? "bg-zinc-700/50 text-zinc-100"
-                    : "text-zinc-400 hover:bg-zinc-700/30"
+                    ? "bg-white/[0.08] text-zinc-100"
+                    : "text-zinc-400 hover:bg-white/[0.06]"
                 }`}
               >
                 <div className="mt-0.5 shrink-0">{option.icon}</div>

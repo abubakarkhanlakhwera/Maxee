@@ -37,7 +37,7 @@ function getWindowLabel(): WindowLabel {
 function DashboardRoot() {
   return (
     <BrowserRouter>
-      <ThemeProvider>
+      <ThemeProvider forcedTheme="light" persistForcedTheme>
         <AuthProvider>
           <SessionProvider>
             <AppProvider>
@@ -55,7 +55,7 @@ const OverlayApp = React.lazy(() => import("@/components/OverlayApp"));
 
 function OverlayRoot() {
   return (
-    <ThemeProvider>
+    <ThemeProvider forcedTheme="dark">
       <AppProvider>
         <React.Suspense fallback={<div className="h-13.5 w-150" />}>
           <OverlayApp />
@@ -87,7 +87,7 @@ function SessionRoot() {
   }, []);
 
   return (
-    <ThemeProvider>
+    <ThemeProvider forcedTheme="dark">
       <AuthProvider>
         <SessionProvider>
           <AppProvider>

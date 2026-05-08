@@ -13,6 +13,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
+from services.built_in_modes import get_built_in_mode_defaults
 from services.encryption import encrypt_api_key
 
 logger = logging.getLogger(__name__)
@@ -2044,74 +2045,46 @@ class DatabaseService:
         return True
 
     async def seed_built_in_modes(self, user_id: str):
-        """Seed built-in modes (Interview, Sales, Student, General) if none exist for the user."""
+        """Ensure every user has the default built-in modes."""
         cursor = await self.db.execute(
-            "SELECT COUNT(*) as cnt FROM modes WHERE user_id = ? AND is_built_in = 1",
+            "SELECT * FROM modes WHERE user_id = ? AND is_built_in = 1",
             (user_id,),
         )
-        row = await cursor.fetchone()
-        if row["cnt"] > 0:
-            return  # Already seeded
+        rows = await cursor.fetchall()
+        existing_by_name = {
+            (_row_to_dict(row).get("name") or "").strip().lower(): _row_to_dict(row)
+            for row in rows
+        }
 
-        built_in_modes = [
-            {
-                    "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "interview")),
-                "name": "Interview",
-                "description": "Real-time interview coaching with STAR method guidance",
-                "quick_actions": [
-                    {"id": "what-should-i-say", "label": "What should I say?", "prompt": "Based on the conversation context, suggest what I should say next. Be concise and natural.", "icon": "message-circle"},
-                    {"id": "star-my-answer", "label": "STAR my answer", "prompt": "Structure my previous response using the STAR method (Situation, Task, Action, Result).", "icon": "star"},
-                    {"id": "follow-up", "label": "Follow-up questions", "prompt": "Generate 3 likely follow-up questions the interviewer might ask based on this conversation.", "icon": "help-circle"},
-                    {"id": "recap", "label": "Recap", "prompt": "Summarize the key points discussed so far in this interview.", "icon": "list"},
-                ],
-                "is_built_in": True,
-                "sort_order": 0,
-            },
-            {
-                 "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "sales")),
-                "name": "Sales",
-                "description": "Sales call assistance with objection handling and positioning",
-                "quick_actions": [
-                    {"id": "handle-objection", "label": "Handle objection", "prompt": "The prospect raised an objection. Provide counter-arguments and reframing suggestions based on the conversation.", "icon": "shield"},
-                    {"id": "competitive-positioning", "label": "Competitive positioning", "prompt": "Provide competitive positioning points relevant to this sales conversation.", "icon": "target"},
-                    {"id": "pricing-guidance", "label": "Pricing guidance", "prompt": "Suggest pricing discussion strategies based on the conversation context.", "icon": "dollar-sign"},
-                    {"id": "meeting-recap", "label": "Meeting recap", "prompt": "Generate a structured meeting recap with action items from this sales conversation.", "icon": "clipboard"},
-                ],
-                "is_built_in": True,
-                "sort_order": 1,
-            },
-            {
-                 "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "student")),
-                "name": "Student",
-                "description": "Study companion for lectures, concepts, and active recall",
-                "quick_actions": [
-                    {"id": "explain-concept", "label": "Explain this concept", "prompt": "Explain the concept being discussed in simple terms with analogies. Use the conversation context.", "icon": "lightbulb"},
-                    {"id": "give-examples", "label": "Give me examples", "prompt": "Provide 3 concrete examples that illustrate the concept being discussed.", "icon": "book-open"},
-                    {"id": "quiz-me", "label": "Quiz me", "prompt": "Generate 3 quiz questions based on the material discussed so far. Include answers.", "icon": "help-circle"},
-                    {"id": "summarize", "label": "Summarize so far", "prompt": "Create study notes summarizing the key concepts covered in this session.", "icon": "file-text"},
-                ],
-                "is_built_in": True,
-                "sort_order": 2,
-            },
-            {
-                "id": str(uuid.uuid5(uuid.uuid5(uuid.NAMESPACE_DNS, "builtin-modes.imax"), "general")),
-                "name": "General",
-                "description": "General-purpose AI assistant",
-                "quick_actions": [
-                    {"id": "assist", "label": "Assist", "prompt": "Help me with the following based on our conversation context.", "icon": "sparkles"},
-                    {"id": "what-should-i-say", "label": "What should I say?", "prompt": "Suggest what I should say next based on the conversation.", "icon": "message-circle"},
-                    {"id": "follow-up", "label": "Follow-up questions", "prompt": "Generate relevant follow-up questions.", "icon": "help-circle"},
-                    {"id": "recap", "label": "Recap", "prompt": "Summarize the conversation so far.", "icon": "list"},
-                ],
-                "is_built_in": True,
-                "sort_order": 3,
-            },
-        ]
+        created_count = 0
+        updated_count = 0
+        for mode_data in get_built_in_mode_defaults(user_id):
+            existing = existing_by_name.get(mode_data["name"].lower())
+            if existing:
+                await self.update_mode(
+                    user_id,
+                    existing["id"],
+                    {
+                        "name": mode_data["name"],
+                        "description": mode_data["description"],
+                        "quick_actions": mode_data["quick_actions"],
+                        "is_active": True,
+                        "sort_order": mode_data["sort_order"],
+                        "system_prompt_id": existing.get("system_prompt_id"),
+                    },
+                )
+                updated_count += 1
+            else:
+                await self.create_mode(user_id, mode_data)
+                created_count += 1
 
-        for mode_data in built_in_modes:
-            await self.create_mode(user_id, mode_data)
-
-        logger.info("Built-in modes seeded for user %s", user_id)
+        if created_count or updated_count:
+            logger.info(
+                "Built-in modes ensured for user %s (created=%s updated=%s)",
+                user_id,
+                created_count,
+                updated_count,
+            )
 
     # ══════════════════════════════════════════════════════════════════════
     # SEED DATA

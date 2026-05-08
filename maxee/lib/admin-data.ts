@@ -74,12 +74,31 @@ export type UserFeatureEntitlementRow = {
   updated_at: string;
 };
 
+export type AppReleaseRow = {
+  id: string;
+  app_key: string;
+  version: string;
+  platform: string;
+  channel: "stable" | "beta" | "alpha";
+  file_name: string;
+  file_url: string;
+  file_size_bytes: number | null;
+  checksum_sha256: string | null;
+  release_notes: string | null;
+  is_active: boolean;
+  published_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
 export type AdminDashboardData = {
   promoCodes: PromoCodeRow[];
   promoRedemptions: PromoRedemptionRow[];
   entitlements: UserFeatureEntitlementRow[];
   recentEvents: UserFlowEventRow[];
   supportRequests: SupportRequestRow[];
+  appReleases: AppReleaseRow[];
+  activeRelease: AppReleaseRow | null;
   metrics: {
     totalPromoCodes: number;
     activePromoCodes: number;
@@ -92,6 +111,8 @@ export type AdminDashboardData = {
     totalAnalyticsEntitlements: number;
     openSupportRequests: number;
     supportRequestsLast24h: number;
+    totalReleases: number;
+    activeReleases: number;
   };
 };
 
@@ -107,9 +128,28 @@ export type PromoUpsertInput = {
   isActive?: boolean;
 };
 
+export type AppReleaseUpsertInput = {
+  version: string;
+  fileUrl: string;
+  fileName?: string;
+  fileSizeBytes?: number | null;
+  checksumSha256?: string | null;
+  releaseNotes?: string | null;
+  channel?: "stable" | "beta" | "alpha";
+  isActive?: boolean;
+};
+
 const METADATA_KEY_LIMIT = 20;
 const METADATA_VALUE_MAX_LENGTH = 240;
 const SUPPORT_TEXT_LIMIT = 4000;
+const DEFAULT_RELEASE_VERSION = "v0.1.0";
+const DEFAULT_RELEASE_FILE_NAME = "maxee_0.1.0_x64_en-US.msi";
+const RELEASE_VERSION_PATTERN = /^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
+const RELEASE_FILE_PATTERN = /^maxee_\d+\.\d+\.\d+(?:_\d+)?_x64_en-US\.msi$/;
+const RELEASE_CHANNELS = new Set(["stable", "beta", "alpha"]);
+
+export const RELEASE_NAMING_CONVENTION =
+  "Version: vMAJOR.MINOR.PATCH. MSI: maxee_MAJOR.MINOR.PATCH_x64_en-US.msi";
 
 const supportStatuses = new Set<SupportRequestStatus>([
   "new",
@@ -160,6 +200,116 @@ function normalizeSupportStatus(value: unknown): SupportRequestStatus {
   return typeof value === "string" && supportStatuses.has(value as SupportRequestStatus)
     ? (value as SupportRequestStatus)
     : "new";
+}
+
+function normalizeReleaseVersion(rawVersion: string): string {
+  const trimmed = rawVersion.trim();
+  const version = trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
+
+  if (!RELEASE_VERSION_PATTERN.test(version)) {
+    throw new Error("Use version format vMAJOR.MINOR.PATCH, for example v0.1.0.");
+  }
+
+  return version;
+}
+
+function releaseVersionToFileVersion(version: string): string {
+  return version.replace(/^v/, "").split("-")[0] || "0.1.0";
+}
+
+function normalizeReleaseFileName(version: string, rawFileName?: string): string {
+  const fileName =
+    rawFileName?.trim() || `maxee_${releaseVersionToFileVersion(version)}_x64_en-US.msi`;
+
+  if (!RELEASE_FILE_PATTERN.test(fileName)) {
+    throw new Error(
+      "Use MSI filename format maxee_MAJOR.MINOR.PATCH_x64_en-US.msi.",
+    );
+  }
+
+  return fileName;
+}
+
+function normalizeReleaseChannel(rawChannel?: string): "stable" | "beta" | "alpha" {
+  const channel = rawChannel?.trim().toLowerCase() || "stable";
+
+  if (!RELEASE_CHANNELS.has(channel)) {
+    throw new Error("Release channel must be stable, beta, or alpha.");
+  }
+
+  return channel as "stable" | "beta" | "alpha";
+}
+
+function normalizeReleaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  const driveFileMatch = trimmed.match(/drive\.google\.com\/file\/d\/([^/?#]+)/i);
+  const driveOpenMatch = trimmed.match(/[?&]id=([^&#]+)/i);
+  const url = driveFileMatch?.[1]
+    ? `https://drive.google.com/uc?export=download&id=${driveFileMatch[1]}`
+    : driveOpenMatch?.[1] && trimmed.includes("drive.google.com")
+      ? `https://drive.google.com/uc?export=download&id=${driveOpenMatch[1]}`
+      : trimmed;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error("Enter a valid HTTPS download URL.");
+  }
+
+  if (parsed.protocol !== "https:") {
+    throw new Error("Release download URL must use HTTPS.");
+  }
+
+  return parsed.toString();
+}
+
+function normalizeFileSizeBytes(value?: number | null): number | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error("File size must be a positive number of bytes.");
+  }
+
+  return Math.round(value);
+}
+
+function normalizeChecksum(value?: string | null): string | null {
+  const checksum = value?.trim().toLowerCase() || null;
+  if (!checksum) {
+    return null;
+  }
+
+  if (!/^[a-f0-9]{64}$/.test(checksum)) {
+    throw new Error("SHA-256 checksum must be 64 hexadecimal characters.");
+  }
+
+  return checksum;
+}
+
+function fallbackRelease(): AppReleaseRow {
+  const now = new Date().toISOString();
+
+  return {
+    id: "fallback",
+    app_key: "maxee",
+    version: DEFAULT_RELEASE_VERSION,
+    platform: "windows-x64",
+    channel: "stable",
+    file_name: DEFAULT_RELEASE_FILE_NAME,
+    file_url:
+      process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL ||
+      `/downloads/${DEFAULT_RELEASE_FILE_NAME}`,
+    file_size_bytes: 9_120_000,
+    checksum_sha256: null,
+    release_notes: "Bundled fallback release. Configure a live release in admin.",
+    is_active: true,
+    published_at: now,
+    created_at: now,
+    updated_at: now,
+  };
 }
 
 function supportRequestFromEvent(row: {
@@ -400,6 +550,126 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
   }
 }
 
+export async function getAppReleases(): Promise<AppReleaseRow[]> {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("app_releases")
+    .select(
+      "id, app_key, version, platform, channel, file_name, file_url, file_size_bytes, checksum_sha256, release_notes, is_active, published_at, created_at, updated_at",
+    )
+    .eq("app_key", "maxee")
+    .eq("platform", "windows-x64")
+    .order("published_at", { ascending: false })
+    .limit(50);
+
+  if (error) {
+    throw new Error(`Failed to read app releases: ${error.message}`);
+  }
+
+  return (data ?? []) as AppReleaseRow[];
+}
+
+export async function getActiveRelease(): Promise<AppReleaseRow> {
+  try {
+    const supabase = getSupabaseAdminClient();
+    const { data, error } = await supabase
+      .from("app_releases")
+      .select(
+        "id, app_key, version, platform, channel, file_name, file_url, file_size_bytes, checksum_sha256, release_notes, is_active, published_at, created_at, updated_at",
+      )
+      .eq("app_key", "maxee")
+      .eq("platform", "windows-x64")
+      .eq("channel", "stable")
+      .eq("is_active", true)
+      .order("published_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) {
+      console.error("Failed to read active app release; using fallback", { error });
+      return fallbackRelease();
+    }
+
+    return (data as AppReleaseRow | null) ?? fallbackRelease();
+  } catch (error) {
+    console.error("Failed to initialize release lookup; using fallback", { error });
+    return fallbackRelease();
+  }
+}
+
+export async function upsertAppRelease(input: AppReleaseUpsertInput): Promise<void> {
+  const version = normalizeReleaseVersion(input.version);
+  const channel = normalizeReleaseChannel(input.channel);
+  const fileName = normalizeReleaseFileName(version, input.fileName);
+  const fileUrl = normalizeReleaseUrl(input.fileUrl);
+  const fileSizeBytes = normalizeFileSizeBytes(input.fileSizeBytes);
+  const checksumSha256 = normalizeChecksum(input.checksumSha256);
+  const releaseNotes = input.releaseNotes?.trim().slice(0, 4000) || null;
+  const isActive = input.isActive ?? true;
+  const supabase = getSupabaseAdminClient();
+
+  const { data: existingRows, error: readError } = await supabase
+    .from("app_releases")
+    .select("id")
+    .eq("app_key", "maxee")
+    .eq("platform", "windows-x64")
+    .eq("channel", channel)
+    .eq("version", version)
+    .limit(1);
+
+  if (readError) {
+    throw new Error(`Failed to read app release: ${readError.message}`);
+  }
+
+  if (isActive) {
+    const { error: deactivateError } = await supabase
+      .from("app_releases")
+      .update({ is_active: false })
+      .eq("app_key", "maxee")
+      .eq("platform", "windows-x64")
+      .eq("channel", channel)
+      .eq("is_active", true);
+
+    if (deactivateError) {
+      throw new Error(`Failed to deactivate previous release: ${deactivateError.message}`);
+    }
+  }
+
+  const payload = {
+    app_key: "maxee",
+    version,
+    platform: "windows-x64",
+    channel,
+    file_name: fileName,
+    file_url: fileUrl,
+    file_size_bytes: fileSizeBytes,
+    checksum_sha256: checksumSha256,
+    release_notes: releaseNotes,
+    is_active: isActive,
+    published_at: new Date().toISOString(),
+  };
+
+  const existingId = existingRows?.[0]?.id as string | undefined;
+
+  if (existingId) {
+    const { error: updateError } = await supabase
+      .from("app_releases")
+      .update(payload)
+      .eq("id", existingId);
+
+    if (updateError) {
+      throw new Error(`Failed to update app release: ${updateError.message}`);
+    }
+    return;
+  }
+
+  const { error: insertError } = await supabase.from("app_releases").insert(payload);
+
+  if (insertError) {
+    throw new Error(`Failed to create app release: ${insertError.message}`);
+  }
+}
+
 export async function setPromoCodeActive(
   promoCodeId: string,
   isActive: boolean,
@@ -431,6 +701,7 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     entitlementResult,
     supportResult,
     recentSupportResult,
+    releaseResult,
   ] = await Promise.all([
     supabase
       .from("promo_codes")
@@ -489,6 +760,15 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
       .select("id", { count: "exact", head: true })
       .eq("event_name", "support_request")
       .gte("created_at", since),
+    supabase
+      .from("app_releases")
+      .select(
+        "id, app_key, version, platform, channel, file_name, file_url, file_size_bytes, checksum_sha256, release_notes, is_active, published_at, created_at, updated_at",
+      )
+      .eq("app_key", "maxee")
+      .eq("platform", "windows-x64")
+      .order("published_at", { ascending: false })
+      .limit(50),
   ]);
 
   if (promoResult.error) {
@@ -533,6 +813,10 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     throw new Error(`Failed to read recent support requests: ${recentSupportResult.error.message}`);
   }
 
+  if (releaseResult.error) {
+    throw new Error(`Failed to read app releases: ${releaseResult.error.message}`);
+  }
+
   const promoCodes = (promoResult.data ?? []) as PromoCodeRow[];
   const promoRedemptions = (redemptionResult.data ?? []).map((row) => ({
     ...row,
@@ -550,6 +834,14 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         : {},
   })) as UserFlowEventRow[];
   const supportRequests = (supportResult.data ?? []).map(supportRequestFromEvent);
+  const appReleases = (releaseResult.data ?? []) as AppReleaseRow[];
+  const activeRelease =
+    appReleases.find(
+      (release) =>
+        release.channel === "stable" &&
+        release.platform === "windows-x64" &&
+        release.is_active,
+    ) ?? null;
 
   const totalPromoCodes = promoCodes.length;
   const activePromoCodes = promoCodes.filter((promo) => promo.is_active).length;
@@ -572,6 +864,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
     entitlements,
     recentEvents,
     supportRequests,
+    appReleases,
+    activeRelease,
     metrics: {
       totalPromoCodes,
       activePromoCodes,
@@ -588,6 +882,8 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
         (request) => request.status !== "resolved",
       ).length,
       supportRequestsLast24h: recentSupportResult.count ?? 0,
+      totalReleases: appReleases.length,
+      activeReleases: appReleases.filter((release) => release.is_active).length,
     },
   };
 }

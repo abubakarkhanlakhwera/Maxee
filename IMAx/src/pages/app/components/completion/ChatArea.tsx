@@ -110,7 +110,7 @@ export const ChatArea = ({
   if (!hasContent) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3">
-        <p className="text-xs text-zinc-600 select-none">
+        <p className="text-xs text-zinc-500 select-none">
           Ask about your screen or conversation
         </p>
         {quickActions && quickActions.length > 0 && (
@@ -118,7 +118,7 @@ export const ChatArea = ({
             {quickActions.map((action) => (
               <button
                 key={action.label}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/60 rounded-md transition-colors cursor-pointer border border-zinc-700/30"
+                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.07] rounded-full transition-colors cursor-pointer border border-white/[0.07]"
                 onClick={() => onQuickAction?.(action.prompt)}
               >
                 {action.icon}

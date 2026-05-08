@@ -235,13 +235,13 @@ export function useSystemAudio() {
           }
 
           const base64Audio = payload as string;
-          console.log(`[STT] speech-detected — audio size ${Math.round(base64Audio.length / 1024)}KB`);
+          console.debug(`[STT] speech detected (${Math.round(base64Audio.length / 1024)}KB)`);
           setIsProcessing(true);
 
           try {
             // Read user's STT provider + API key + model from localStorage
             const { provider, apiKey, model } = getSttConfig();
-            console.log(`[STT] transcribing via ${provider} (model=${model || "default"}, hasKey=${!!apiKey})`);
+            console.debug(`[STT] transcribing via ${provider} (model=${model || "default"}, hasKey=${!!apiKey})`);
 
             if (!apiKey) {
               const msg = `No API key for STT provider "${provider}". Configure one in Settings → STT.`;
@@ -264,7 +264,7 @@ export function useSystemAudio() {
 
             if (result.text?.trim()) {
               const text = result.text.trim();
-              console.log(`[STT] transcription: "${text.slice(0, 80)}${text.length > 80 ? '…' : ''}"`);
+              console.debug("[STT] transcription received");
               setLastTranscription(text);
               setTranscriptions((prev) => [
                 ...prev,
@@ -321,7 +321,7 @@ export function useSystemAudio() {
       setCapturing(true);
       setIsContinuousMode(isContinuous);
       setRecordingProgress(0);
-      console.log(`[STT] starting capture (mode=${isContinuous ? 'continuous' : 'vad'}, provider=${provider})`);
+      console.debug(`[STT] starting capture (mode=${isContinuous ? 'continuous' : 'vad'}, provider=${provider})`);
 
       if (isContinuous) {
         setIsRecordingInContinuousMode(false);
@@ -334,7 +334,7 @@ export function useSystemAudio() {
         vadConfig,
         deviceId: null,
       });
-      console.log("[STT] audio capture started successfully");
+      console.debug("[STT] audio capture started");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[STT] startCapture error: ${msg}`);
@@ -354,7 +354,7 @@ export function useSystemAudio() {
       }
 
       await tauriInvoke("stop_system_audio_capture");
-      console.log("[STT] audio capture stopped");
+      console.debug("[STT] audio capture stopped");
 
       capturingRef.current = false;
       setCapturing(false);

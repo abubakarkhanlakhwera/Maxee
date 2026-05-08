@@ -1,5 +1,5 @@
 // maxee API Client - communicates with FastAPI backend
-import { getBackendUrl } from "@/config/constants";
+import { AUTH_REDIRECT_URL, getBackendUrl } from "@/config/constants";
 import type {
   AuthSession,
   HealthStatus,
@@ -504,7 +504,7 @@ export const signup = (email: string, password: string) =>
 
 export const getGoogleOAuthUrl = (redirectTo?: string) =>
   api.post<{ url: string }>("/api/auth/google", {
-    redirect_to: redirectTo || "http://localhost:1420/auth/callback",
+    redirect_to: redirectTo || AUTH_REDIRECT_URL,
   });
 
 export const refreshToken = (refreshToken: string) =>

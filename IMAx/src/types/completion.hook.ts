@@ -21,6 +21,9 @@ export interface UseCompletionReturn {
   isLoading: boolean;
   error: string | null;
   attachedFiles: AttachedFile[];
+  meetingContextText?: string;
+  setMeetingContextText?: (value: string) => void;
+  meetingContextFiles?: AttachedFile[];
   currentConversationId: string | null;
   conversationHistory: ChatMessage[];
   metadata?: Record<string, unknown> | null;
@@ -29,6 +32,9 @@ export interface UseCompletionReturn {
   clearState?: () => void;
   addFiles?: (files: File[]) => void;
   removeFile: (fileId: string) => void;
+  addMeetingContextFiles?: (files: File[]) => void;
+  removeMeetingContextFile?: (fileId: string) => void;
+  clearMeetingContext?: () => void;
 
   // Optional - used by components but may not be provided by the hook
   setResponse?: (value: string) => void;

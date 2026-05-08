@@ -4,7 +4,10 @@
  */
 export const STT_MODELS: Record<string, { label: string; value: string; isDefault?: boolean }[]> = {
   "openai-whisper": [
-    { label: "Whisper 1", value: "whisper-1", isDefault: true },
+    { label: "GPT-4o Mini Transcribe", value: "gpt-4o-mini-transcribe", isDefault: true },
+    { label: "GPT-4o Transcribe", value: "gpt-4o-transcribe" },
+    { label: "GPT-4o Transcribe Diarize", value: "gpt-4o-transcribe-diarize" },
+    { label: "Whisper 1", value: "whisper-1" },
   ],
   groq: [
     { label: "Whisper Large V3 Turbo", value: "whisper-large-v3-turbo", isDefault: true },

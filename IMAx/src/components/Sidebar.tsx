@@ -6,6 +6,7 @@ import { useMenuItems, useVersion } from "@/hooks";
 import { useAuthContext } from "@/contexts";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { BrandLogo } from "@/components/BrandLogo";
+import { openExternalLink } from "@/config";
 
 const SIDEBAR_KEY = "imax_sidebar_collapsed";
 
@@ -22,17 +23,6 @@ export const Sidebar = ({
 
   const navigate = useNavigate();
   const activeRoute = useLocation().pathname;
-
-  const openUrl = async (url: string) => {
-    try {
-      const { openUrl: tauriOpenUrl } = await import(
-        "@tauri-apps/plugin-opener"
-      );
-      await tauriOpenUrl(url);
-    } catch {
-      window.open(url, "_blank");
-    }
-  };
 
   return (
     <aside
@@ -130,7 +120,7 @@ export const Sidebar = ({
                 title={item.title}
                 size="sm"
                 variant="outline"
-                onClick={() => openUrl(item.link)}
+                onClick={() => openExternalLink(item.link)}
               >
                 <item.icon className="size-3 lg:size-4 transition-all duration-300" />
               </Button>
@@ -140,11 +130,16 @@ export const Sidebar = ({
 
         {!collapsed &&
           footerItems.map((item, index) => (
-            <a
-              href={(item as any).href}
-              onClick={(item as any).action}
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
+              onClick={() => {
+                if ((item as any).href) {
+                  void openExternalLink((item as any).href);
+                  return;
+                }
+
+                void (item as any).action?.();
+              }}
               key={`${item.label}-${index}`}
               className={cn(
                 "flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-xs lg:text-sm text-sidebar-foreground/70 transition-all duration-300 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground cursor-pointer"
@@ -154,7 +149,7 @@ export const Sidebar = ({
                 <item.icon className="size-3 lg:size-4 transition-all duration-300" />
                 {item.label}
               </div>
-            </a>
+            </button>
           ))}
 
         {/* Collapse toggle */}

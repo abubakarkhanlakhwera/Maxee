@@ -51,7 +51,7 @@ STT_ENDPOINTS = {
 }
 
 STT_DEFAULT_MODELS = {
-    "openai": "whisper-1",
+    "openai": "gpt-4o-mini-transcribe",
     "groq": "whisper-large-v3-turbo",
     "deepgram": "nova-2",
 }

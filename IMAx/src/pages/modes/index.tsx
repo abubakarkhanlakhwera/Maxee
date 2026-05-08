@@ -13,6 +13,7 @@ import {
 } from "@/components";
 import { useModes } from "@/hooks";
 import { api } from "@/lib/api";
+import { getBuiltInModePrompt } from "@/config";
 import { PageLayout } from "@/layouts";
 import type { QuickAction } from "@/types/modes";
 import {
@@ -58,18 +59,20 @@ const Modes = () => {
   const fetchModePrompt = useCallback(async (modeId: string) => {
     setLoadingPrompt(true);
     try {
+      const mode = modes.find((m) => m.id === modeId);
       const result = await api.get<{ prompt: string; is_built_in: boolean }>(
         `/api/modes/${modeId}/system-prompt`
       );
-      setSelectedModePrompt(result.prompt || "");
+      setSelectedModePrompt(result.prompt || getBuiltInModePrompt(mode) || "");
       setSelectedModePromptBuiltIn(result.is_built_in || false);
     } catch {
-      setSelectedModePrompt("");
-      setSelectedModePromptBuiltIn(false);
+      const mode = modes.find((m) => m.id === modeId);
+      setSelectedModePrompt(getBuiltInModePrompt(mode) || "");
+      setSelectedModePromptBuiltIn(!!mode?.is_built_in);
     } finally {
       setLoadingPrompt(false);
     }
-  }, []);
+  }, [modes]);
 
   useEffect(() => {
     if (selectedMode?.id) {
@@ -80,6 +83,29 @@ const Modes = () => {
   const handleCreateEmpty = () => {
     setForm({ name: "", description: "", system_prompt: "", quick_actions: [] });
     setShowCreateDialog(true);
+  };
+
+  const handleDuplicateSelected = async () => {
+    if (!selectedMode) return;
+    setSaving(true);
+    try {
+      const created = await createMode({
+        name: `${selectedMode.name} Copy`,
+        description: selectedMode.description || undefined,
+        quick_actions: selectedMode.quick_actions || [],
+      });
+      const prompt = selectedModePrompt || getBuiltInModePrompt(selectedMode) || "";
+      if (created && prompt.trim()) {
+        await api.put(`/api/modes/${created.id}/system-prompt`, {
+          prompt: prompt.trim(),
+        });
+        selectMode(created.id);
+      }
+    } catch (err) {
+      console.error("Failed to duplicate mode:", err);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveNew = async () => {
@@ -263,25 +289,29 @@ const Modes = () => {
                         <CheckCircle2 className="size-4 text-primary shrink-0" />
                       )}
                       <div className="hidden group-hover:flex items-center gap-0.5">
-                        <button
-                          className="p-1 rounded hover:bg-accent"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleEditClick(mode.id);
-                          }}
-                          title="Edit"
-                        >
-                          <Pencil className="size-3 text-muted-foreground" />
-                        </button>
-                        <button
-                          className="p-1 rounded hover:bg-destructive/10"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteClick(mode.id);
-                          }}
-                        >
-                          <Trash2 className="size-3 text-destructive" />
-                        </button>
+                        {!mode.is_built_in && (
+                          <>
+                            <button
+                              className="p-1 rounded hover:bg-accent"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEditClick(mode.id);
+                              }}
+                              title="Edit"
+                            >
+                              <Pencil className="size-3 text-muted-foreground" />
+                            </button>
+                          <button
+                            className="p-1 rounded hover:bg-destructive/10"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteClick(mode.id);
+                            }}
+                          >
+                            <Trash2 className="size-3 text-destructive" />
+                          </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -353,17 +383,34 @@ const Modes = () => {
               </div>
 
               <div className="flex gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => handleEditClick(selectedMode.id)}
-                >
-                  <Pencil className="size-3.5 mr-1.5" /> Edit
-                </Button>
+                {selectedMode.is_built_in ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDuplicateSelected}
+                    disabled={saving}
+                  >
+                    <SparklesIcon className="size-3.5 mr-1.5" /> Duplicate
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleEditClick(selectedMode.id)}
+                  >
+                    <Pencil className="size-3.5 mr-1.5" /> Edit
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={() => handleToggleActive(selectedMode.id)}
+                  disabled={selectedMode.is_built_in}
+                  title={
+                    selectedMode.is_built_in
+                      ? "Built-in modes stay available for every user"
+                      : undefined
+                  }
                 >
                   {selectedMode.is_active ? "Disable" : "Enable"}
                 </Button>

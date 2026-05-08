@@ -97,9 +97,13 @@ export const Providers = ({
           })}
           placeholder="Choose your AI provider"
           onChange={(value) => {
+            const defaultModel = getModelsForProvider(value)[0]?.id || "";
             onSetSelectedAIProvider({
               provider: value,
-              variables: selectedAIProvider?.variables || {},
+              variables: {
+                ...(selectedAIProvider?.variables || {}),
+                ...(defaultModel ? { model: defaultModel } : {}),
+              },
             });
           }}
         />
@@ -160,12 +164,12 @@ export const Providers = ({
               <AlertTriangle className="h-4 w-4 text-amber-500" />
               <span className="text-xs text-amber-500">No API key set</span>
               <Button
-                onClick={() => navigate("/api-keys")}
+                onClick={() => navigate("/dev-space")}
                 variant="outline"
                 size="sm"
                 className="shrink-0 ml-2"
               >
-                <span className="text-xs">Set up API Keys</span>
+                <span className="text-xs">Add key below</span>
               </Button>
             </div>
           )}

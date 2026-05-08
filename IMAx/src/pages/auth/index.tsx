@@ -5,8 +5,17 @@ import { getSupabaseAuthClient } from "@/lib/supabase";
 import { Loader2, Mail, Lock, Chrome } from "lucide-react";
 
 const DESKTOP_AUTH_REDIRECT_URL = "imax://auth/callback";
+const SUPABASE_PKCE_VERIFIER_KEY = "imax_supabase_auth-code-verifier";
 
 const isTauri = () => "__TAURI_INTERNALS__" in window;
+
+const clearStaleDesktopPkceState = () => {
+  try {
+    localStorage.removeItem(SUPABASE_PKCE_VERIFIER_KEY);
+  } catch {
+    // Storage may be unavailable in hardened webview contexts.
+  }
+};
 
 const AuthPage = () => {
   const { login, signup, loading, error, clearError } = useAuthContext();
@@ -17,6 +26,8 @@ const AuthPage = () => {
   const [localError, setLocalError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exchangeCodeRef = useRef<string | null>(null);
+  const desktopAuthCompletedRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -60,10 +71,13 @@ const AuthPage = () => {
         return;
       }
 
+      if (desktopAuthCompletedRef.current) return;
+
       const errorParam =
         callbackUrl.searchParams.get("error_description") ||
         callbackUrl.searchParams.get("error");
       if (errorParam) {
+        exchangeCodeRef.current = null;
         setGoogleLoading(false);
         setLocalError(errorParam);
         return;
@@ -71,9 +85,14 @@ const AuthPage = () => {
 
       const code = callbackUrl.searchParams.get("code");
       if (!code) return;
+      if (exchangeCodeRef.current === code) return;
+      exchangeCodeRef.current = code;
+      setGoogleLoading(true);
+      setLocalError(null);
 
       const supabase = await getSupabaseAuthClient();
       if (!supabase) {
+        exchangeCodeRef.current = null;
         setGoogleLoading(false);
         setLocalError("Supabase is not configured for Google sign-in.");
         return;
@@ -82,13 +101,20 @@ const AuthPage = () => {
       const { data, error: exchangeErr } =
         await supabase.auth.exchangeCodeForSession(code);
       if (exchangeErr || !data.session) {
+        exchangeCodeRef.current = null;
         setGoogleLoading(false);
-        setLocalError(exchangeErr?.message || "Google sign-in code exchange failed.");
+        const message = exchangeErr?.message || "Google sign-in code exchange failed.";
+        setLocalError(
+          message.toLowerCase().includes("code verifier")
+            ? "Google sign-in session expired before maxee received the callback. Please try again."
+            : message,
+        );
         return;
       }
 
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
+      desktopAuthCompletedRef.current = true;
       persistSupabaseSession(data.session);
       setGoogleLoading(false);
       window.location.replace("/dashboard");
@@ -165,6 +191,8 @@ const AuthPage = () => {
   const handleGoogleAuth = async () => {
     setLocalError(null);
     setGoogleLoading(true);
+    exchangeCodeRef.current = null;
+    desktopAuthCompletedRef.current = false;
 
     try {
       const supabase = await getSupabaseAuthClient();
@@ -175,6 +203,7 @@ const AuthPage = () => {
       }
 
       if (isTauri()) {
+        clearStaleDesktopPkceState();
         const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
@@ -223,9 +252,9 @@ const AuthPage = () => {
     <div className="flex h-screen w-screen items-center justify-center bg-background">
       <div className="w-full max-w-md px-4">
         <div className="mb-8 text-center">
-          <h1 className="text-4xl font-bold tracking-tight">IMAx</h1>
+          <h1 className="text-4xl font-bold tracking-tight">maxee</h1>
           <p className="mt-2 text-muted-foreground text-sm">
-            Free &amp; open-source AI assistant
+            Live meeting intelligence for Windows
           </p>
         </div>
 

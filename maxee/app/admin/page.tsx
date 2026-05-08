@@ -19,9 +19,11 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  PackageCheck,
   Send,
   ShieldCheck,
   Ticket,
+  UploadCloud,
   UserCheck,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -29,6 +31,7 @@ import type { Session } from "@supabase/supabase-js";
 
 import type {
   AdminDashboardData,
+  AppReleaseRow,
   PromoCodeRow,
   PromoRedemptionRow,
   SupportRequestRow,
@@ -86,6 +89,12 @@ function formatShortId(value?: string | null): string {
   if (!value) return "-";
   if (value.length <= 12) return value;
   return `${value.slice(0, 8)}...${value.slice(-4)}`;
+}
+
+function formatBytes(value?: number | null): string {
+  if (!value) return "-";
+  const mb = value / 1_000_000;
+  return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
 }
 
 function StatusPill({
@@ -538,6 +547,76 @@ function SupportRequestsTable({
   );
 }
 
+function AppReleasesTable({ releases }: { releases: AppReleaseRow[] }) {
+  if (releases.length === 0) {
+    return (
+      <EmptyState
+        icon={PackageCheck}
+        title="No releases configured"
+        description="Paste your Google Drive MSI link above to make /api/download point to the current installer."
+      />
+    );
+  }
+
+  return (
+    <div className={`${panelClass} overflow-x-auto rounded-2xl`}>
+      <table className="min-w-full border-collapse">
+        <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
+          <tr>
+            <th className="px-4 py-3">Version</th>
+            <th className="px-4 py-3">MSI</th>
+            <th className="px-4 py-3">Channel</th>
+            <th className="px-4 py-3">Size</th>
+            <th className="px-4 py-3">Published</th>
+            <th className="px-4 py-3">Status</th>
+            <th className="px-4 py-3">Link</th>
+          </tr>
+        </thead>
+        <tbody>
+          {releases.map((release) => (
+            <tr
+              key={release.id}
+              className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]"
+            >
+              <td className="px-4 py-3 font-semibold text-white">
+                {release.version}
+              </td>
+              <td className="px-4 py-3 font-mono text-xs text-zinc-300">
+                {release.file_name}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">{release.channel}</td>
+              <td className="px-4 py-3 text-xs text-zinc-300">
+                {formatBytes(release.file_size_bytes)}
+              </td>
+              <td className="px-4 py-3 text-xs text-zinc-300">
+                {formatDate(release.published_at)}
+              </td>
+              <td className="px-4 py-3">
+                <StatusPill
+                  active={release.is_active}
+                  activeLabel="download active"
+                  inactiveLabel="inactive"
+                />
+              </td>
+              <td className="px-4 py-3">
+                <a
+                  href={release.file_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8fc6f2] hover:text-[#4aa3f5]"
+                >
+                  Open
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const supabase = useMemo(() => {
     try {
@@ -571,6 +650,7 @@ export default function AdminPage() {
   const [toggleBusyId, setToggleBusyId] = useState<string | null>(null);
   const [supportBusyId, setSupportBusyId] = useState<number | null>(null);
   const [supportReplies, setSupportReplies] = useState<Record<number, string>>({});
+  const [releaseBusy, setReleaseBusy] = useState(false);
 
   const [promoForm, setPromoForm] = useState({
     code: "",
@@ -581,6 +661,16 @@ export default function AdminPage() {
     grantDurationDays: "",
     grantExpiresAt: "",
     expiresAt: "",
+  });
+  const [releaseForm, setReleaseForm] = useState({
+    version: "v0.1.0",
+    fileName: "maxee_0.1.0_x64_en-US.msi",
+    fileUrl: "",
+    fileSizeMb: "",
+    checksumSha256: "",
+    releaseNotes: "",
+    channel: "stable",
+    isActive: true,
   });
 
   useEffect(() => {
@@ -693,6 +783,55 @@ export default function AdminPage() {
     if (!supabase) return;
     await supabase.auth.signOut();
     setDashboard(null);
+  };
+
+  const handleReleaseSave = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session?.access_token) return;
+
+    const fileSizeBytes = releaseForm.fileSizeMb
+      ? Number.parseFloat(releaseForm.fileSizeMb) * 1_000_000
+      : null;
+
+    setReleaseBusy(true);
+    setNotice("");
+    setDashboardError("");
+
+    const response = await fetch("/api/admin/releases", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({
+        version: releaseForm.version,
+        fileName: releaseForm.fileName,
+        fileUrl: releaseForm.fileUrl,
+        fileSizeBytes: Number.isFinite(fileSizeBytes) ? fileSizeBytes : null,
+        checksumSha256: releaseForm.checksumSha256 || null,
+        releaseNotes: releaseForm.releaseNotes || null,
+        channel: releaseForm.channel,
+        isActive: releaseForm.isActive,
+      }),
+    });
+
+    const payload = (await response.json()) as AdminResponse<unknown>;
+    if (!response.ok) {
+      setDashboardError(payload.error || "Failed to save release.");
+      setReleaseBusy(false);
+      return;
+    }
+
+    setReleaseForm((prev) => ({
+      ...prev,
+      fileUrl: "",
+      checksumSha256: "",
+      releaseNotes: "",
+      isActive: true,
+    }));
+    setNotice("Release saved. /api/download now uses the active stable release.");
+    setReleaseBusy(false);
+    await fetchDashboard(session.access_token);
   };
 
   const handlePromoSave = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -1038,6 +1177,7 @@ export default function AdminPage() {
             <MetricCard label="Support 24h" value={dashboard.metrics.supportRequestsLast24h} icon={Inbox} tone="blue" detail="New public contact forms" />
             <MetricCard label="Active entitlements" value={dashboard.metrics.activeAnalyticsEntitlements} icon={ShieldCheck} tone="emerald" detail="Users with analytics access" />
             <MetricCard label="Total entitlements" value={dashboard.metrics.totalAnalyticsEntitlements} icon={Database} tone="blue" detail="All analytics grants" />
+            <MetricCard label="Releases" value={dashboard.metrics.totalReleases} icon={PackageCheck} tone="violet" detail={dashboard.activeRelease ? `Active ${dashboard.activeRelease.version}` : "No live release set"} />
           </section>
 
           <section className="mt-8">
@@ -1054,6 +1194,191 @@ export default function AdminPage() {
                 onReplyChange={handleSupportReplyChange}
                 onUpdate={handleSupportUpdate}
               />
+            </div>
+          </section>
+
+          <section className={`${panelClass} mt-8 rounded-3xl p-6 sm:p-7`}>
+            <SectionHeader
+              icon={UploadCloud}
+              title="Windows release management"
+              description="Paste a Google Drive or direct HTTPS MSI link. The public download CTA redirects to the active stable release."
+            />
+
+            <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_360px]">
+              <form onSubmit={handleReleaseSave} className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                  Version
+                  <input
+                    required
+                    placeholder="v0.1.0"
+                    value={releaseForm.version}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        version: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                  MSI filename
+                  <input
+                    required
+                    placeholder="maxee_0.1.0_x64_en-US.msi"
+                    value={releaseForm.fileName}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        fileName: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300 md:col-span-2">
+                  Google Drive or direct HTTPS MSI link
+                  <input
+                    required
+                    type="url"
+                    placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                    value={releaseForm.fileUrl}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        fileUrl: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                  File size MB (optional)
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="0.1"
+                    placeholder="9.1"
+                    value={releaseForm.fileSizeMb}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        fileSizeMb: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300">
+                  Channel
+                  <select
+                    value={releaseForm.channel}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        channel: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="stable">Stable</option>
+                    <option value="beta">Beta</option>
+                    <option value="alpha">Alpha</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300 md:col-span-2">
+                  SHA-256 checksum (optional)
+                  <input
+                    placeholder="64-character checksum"
+                    value={releaseForm.checksumSha256}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        checksumSha256: event.target.value,
+                      }))
+                    }
+                    className={inputClass}
+                  />
+                </label>
+
+                <label className="flex flex-col gap-2 text-sm text-zinc-300 md:col-span-2">
+                  Release notes (optional)
+                  <textarea
+                    placeholder="What changed in this MSI?"
+                    value={releaseForm.releaseNotes}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        releaseNotes: event.target.value,
+                      }))
+                    }
+                    className={`${inputClass} min-h-24`}
+                  />
+                </label>
+
+                <label className="flex items-center gap-3 text-sm font-semibold text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={releaseForm.isActive}
+                    onChange={(event) =>
+                      setReleaseForm((prev) => ({
+                        ...prev,
+                        isActive: event.target.checked,
+                      }))
+                    }
+                    className="h-4 w-4 accent-[#111827]"
+                  />
+                  Make active download
+                </label>
+
+                <div className="flex items-end md:justify-end">
+                  <button
+                    type="submit"
+                    disabled={releaseBusy}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-[#8fc6f2]/40 bg-[#223a52] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(143,198,242,0.12)] transition-colors hover:bg-[#2b4a67] disabled:cursor-not-allowed disabled:opacity-70 sm:w-auto"
+                  >
+                    {releaseBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                    Save release
+                  </button>
+                </div>
+              </form>
+
+              <aside className="rounded-2xl border border-[#e4e7ec] bg-[#f8fafc] p-5 text-sm text-neutral-600">
+                <p className="font-semibold text-neutral-950">Strict naming convention</p>
+                <p className="mt-2 leading-6">
+                  Version must be vMAJOR.MINOR.PATCH. MSI filename must be
+                  maxee_MAJOR.MINOR.PATCH_x64_en-US.msi.
+                </p>
+                <div className="mt-4 rounded-xl border border-[#e4e7ec] bg-white p-3 font-mono text-xs text-neutral-700">
+                  v0.1.0<br />
+                  maxee_0.1.0_x64_en-US.msi
+                </div>
+                {dashboard.activeRelease ? (
+                  <div className="mt-5">
+                    <p className="font-semibold text-neutral-950">Active release</p>
+                    <p className="mt-2 text-sm text-neutral-600">
+                      {dashboard.activeRelease.version} · {dashboard.activeRelease.file_name}
+                    </p>
+                    <p className="mt-1 text-xs text-neutral-500">
+                      {formatBytes(dashboard.activeRelease.file_size_bytes)} ·{" "}
+                      {formatDate(dashboard.activeRelease.published_at)}
+                    </p>
+                  </div>
+                ) : (
+                  <p className="mt-5 text-sm text-amber-700">
+                    No active Supabase release is set. The site uses the bundled fallback.
+                  </p>
+                )}
+              </aside>
+            </div>
+
+            <div className="mt-6">
+              <AppReleasesTable releases={dashboard.appReleases} />
             </div>
           </section>
 

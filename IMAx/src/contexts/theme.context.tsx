@@ -7,6 +7,8 @@ type Theme = "dark" | "light" | "system";
 type ThemeProviderProps = {
   children: React.ReactNode;
   defaultTheme?: Theme;
+  forcedTheme?: Exclude<Theme, "system">;
+  persistForcedTheme?: boolean;
   storageKey?: string;
 };
 
@@ -29,10 +31,13 @@ const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 export function ThemeProvider({
   children,
   defaultTheme = "light",
+  forcedTheme,
+  persistForcedTheme = false,
   storageKey = STORAGE_KEYS.THEME,
   ...props
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(() => {
+    if (forcedTheme) return forcedTheme;
     const storedTheme = localStorage.getItem(storageKey) as Theme | null;
     return storedTheme && storedTheme !== "system" ? storedTheme : defaultTheme;
   });
@@ -49,6 +54,7 @@ export function ThemeProvider({
       if (e.key === STORAGE_KEYS.TRANSPARENCY && e.newValue) {
         setTransparency(parseInt(e.newValue, 10));
       }
+      if (forcedTheme) return;
       if (e.key === storageKey && e.newValue) {
         setTheme(e.newValue as Theme);
       }
@@ -56,10 +62,11 @@ export function ThemeProvider({
 
     window.addEventListener("storage", handleStorageChange);
     return () => window.removeEventListener("storage", handleStorageChange);
-  }, [storageKey]);
+  }, [forcedTheme, storageKey]);
 
   useEffect(() => {
     const root = window.document.documentElement;
+    const activeTheme = forcedTheme ?? theme;
 
     const applyTheme = (currentTheme: Theme) => {
       root.classList.remove("light", "dark");
@@ -73,23 +80,31 @@ export function ThemeProvider({
     };
 
     const updateTheme = () => {
-      if (theme === "system") {
+      if (activeTheme === "system") {
         applyTheme("system");
       }
     };
 
-    applyTheme(theme);
+    applyTheme(activeTheme);
 
-    if (theme === "system") {
+    if (activeTheme === "system") {
       mediaQuery.addEventListener("change", updateTheme);
     }
 
     return () => {
-      if (theme === "system") {
+      if (activeTheme === "system") {
         mediaQuery.removeEventListener("change", updateTheme);
       }
     };
-  }, [theme]);
+  }, [forcedTheme, theme]);
+
+  useEffect(() => {
+    if (!forcedTheme) return;
+    setTheme(forcedTheme);
+    if (persistForcedTheme) {
+      localStorage.setItem(storageKey, forcedTheme);
+    }
+  }, [forcedTheme, persistForcedTheme, storageKey]);
 
   useEffect(() => {
     const root = window.document.documentElement;
@@ -109,8 +124,16 @@ export function ThemeProvider({
   };
 
   const value = {
-    theme,
+    theme: forcedTheme ?? theme,
     setTheme: (newTheme: Theme) => {
+      if (forcedTheme) {
+        if (persistForcedTheme) {
+          localStorage.setItem(storageKey, forcedTheme);
+          scheduleSyncToBackend();
+        }
+        setTheme(forcedTheme);
+        return;
+      }
       localStorage.setItem(storageKey, newTheme);
       setTheme(newTheme);
       scheduleSyncToBackend();

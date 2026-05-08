@@ -1,6 +1,6 @@
 /**
  * Model options per AI provider for the Dev Space dropdown.
- * Pricing data sourced from cloudprice.net (per 1M tokens, USD).
+ * Pricing data is per 1M tokens in USD and mirrors backend/config/pricing.py.
  */
 
 export interface ModelOption {
@@ -19,7 +19,12 @@ export type ModelSpecTag = "fast" | "vision" | "reasoning" | "search";
 export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
   /* ───────────────────────── OpenAI ───────────────────────── */
   openai: [
-    // Flagship (GPT-5 family)
+    // Current flagship/reasoning families
+    { id: "gpt-5.5",       label: "openai/gpt-5.5",       inputPrice: 5.00,  outputPrice: 30.00 },
+    { id: "gpt-5.5-pro",   label: "openai/gpt-5.5-pro",   inputPrice: 30.00, outputPrice: 180.00 },
+    { id: "gpt-5.4",       label: "openai/gpt-5.4",       inputPrice: 2.50,  outputPrice: 15.00 },
+    { id: "gpt-5.4-mini",  label: "openai/gpt-5.4-mini",  inputPrice: 0.75,  outputPrice: 4.50  },
+    { id: "gpt-5.4-nano",  label: "openai/gpt-5.4-nano",  inputPrice: 0.20,  outputPrice: 1.25  },
     { id: "gpt-5.2",       label: "openai/gpt-5.2",       inputPrice: 1.75,  outputPrice: 14.00 },
     { id: "gpt-5.1",       label: "openai/gpt-5.1",       inputPrice: 1.25,  outputPrice: 10.00 },
     { id: "gpt-5",         label: "openai/gpt-5",         inputPrice: 1.25,  outputPrice: 10.00 },
@@ -41,6 +46,7 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
 
   /* ───────────────────── Anthropic ────────────────────── */
   claude: [
+    { id: "claude-opus-4-7",   label: "anthropic/claude-opus-4-7",   inputPrice: 5.00,  outputPrice: 25.00 },
     { id: "claude-opus-4-6",   label: "anthropic/claude-opus-4-6",   inputPrice: 5.00,  outputPrice: 25.00 },
     { id: "claude-sonnet-4-6", label: "anthropic/claude-sonnet-4-6", inputPrice: 3.00,  outputPrice: 15.00 },
     { id: "claude-haiku-4-5",  label: "anthropic/claude-haiku-4-5",  inputPrice: 1.00,  outputPrice: 5.00  },
@@ -48,17 +54,19 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
 
   /* ──────────────────── xAI / Grok ───────────────────── */
   grok: [
-    { id: "grok-4",           label: "xai/grok-4",           inputPrice: 3.00,  outputPrice: 15.00 },
-    { id: "grok-3",           label: "xai/grok-3",           inputPrice: 3.00,  outputPrice: 15.00 },
-    { id: "grok-3-mini",      label: "xai/grok-3-mini",      inputPrice: 0.30,  outputPrice: 0.50  },
-    { id: "grok-3-fast",      label: "xai/grok-3-fast",      inputPrice: 5.00,  outputPrice: 25.00 },
-    { id: "grok-3-mini-fast", label: "xai/grok-3-mini-fast", inputPrice: 0.60,  outputPrice: 4.00  },
+    { id: "grok-4.3",                         label: "xai/grok-4.3",                         inputPrice: 1.25, outputPrice: 2.50 },
+    { id: "grok-4.20-multi-agent-0309",       label: "xai/grok-4.20-multi-agent",             inputPrice: 1.25, outputPrice: 2.50 },
+    { id: "grok-4.20-0309-reasoning",         label: "xai/grok-4.20-reasoning",               inputPrice: 1.25, outputPrice: 2.50 },
+    { id: "grok-4.20-0309-non-reasoning",     label: "xai/grok-4.20-non-reasoning",           inputPrice: 1.25, outputPrice: 2.50 },
+    { id: "grok-4-1-fast-reasoning",          label: "xai/grok-4.1-fast-reasoning (retiring)", inputPrice: 0.20, outputPrice: 0.50 },
+    { id: "grok-4-1-fast-non-reasoning",      label: "xai/grok-4.1-fast-non-reasoning (retiring)", inputPrice: 0.20, outputPrice: 0.50 },
   ],
 
   /* ──────────────────── Google Gemini ─────────────────── */
   gemini: [
     // Gemini 3 (preview)
     { id: "gemini-3.1-pro-preview", label: "google/gemini-3.1-pro-preview", inputPrice: 2.00,  outputPrice: 12.00 },
+    { id: "gemini-3.1-flash-lite-preview", label: "google/gemini-3.1-flash-lite-preview", inputPrice: 0.25, outputPrice: 1.50 },
     { id: "gemini-3-pro-preview",   label: "google/gemini-3-pro-preview",   inputPrice: 2.00,  outputPrice: 12.00 },
     { id: "gemini-3-flash-preview", label: "google/gemini-3-flash-preview", inputPrice: 0.50,  outputPrice: 3.00  },
     // Gemini 2.5 (stable)
@@ -97,6 +105,7 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
     { id: "llama-3.1-8b-instant",      label: "groq/llama-3.1-8b-instant",      inputPrice: 0.05,   outputPrice: 0.08  },
     { id: "openai/gpt-oss-120b",       label: "groq/gpt-oss-120b",              inputPrice: 0.15,   outputPrice: 0.60  },
     { id: "openai/gpt-oss-20b",        label: "groq/gpt-oss-20b",               inputPrice: 0.075,  outputPrice: 0.30  },
+    { id: "openai/gpt-oss-safeguard-20b", label: "groq/gpt-oss-safeguard-20b",  inputPrice: 0.075,  outputPrice: 0.30  },
     // Preview
     { id: "meta-llama/llama-4-scout-17b-16e-instruct", label: "groq/llama-4-scout", inputPrice: 0.11, outputPrice: 0.34 },
     { id: "qwen/qwen3-32b",           label: "groq/qwen3-32b",                  inputPrice: 0.29,   outputPrice: 0.59  },
@@ -114,6 +123,11 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
   /* ──────────────────── OpenRouter ───────────────────── */
   openrouter: [
     // OpenAI
+    { id: "openai/gpt-5.5",            label: "openai/gpt-5.5",              inputPrice: 5.00,  outputPrice: 30.00 },
+    { id: "openai/gpt-5.5-pro",        label: "openai/gpt-5.5-pro",          inputPrice: 30.00, outputPrice: 180.00 },
+    { id: "openai/gpt-5.4",            label: "openai/gpt-5.4",              inputPrice: 2.50,  outputPrice: 15.00 },
+    { id: "openai/gpt-5.4-mini",       label: "openai/gpt-5.4-mini",         inputPrice: 0.75,  outputPrice: 4.50  },
+    { id: "openai/gpt-5.4-nano",       label: "openai/gpt-5.4-nano",         inputPrice: 0.20,  outputPrice: 1.25  },
     { id: "openai/gpt-5.2",            label: "openai/gpt-5.2",              inputPrice: 1.75,  outputPrice: 14.00 },
     { id: "openai/gpt-5.1",            label: "openai/gpt-5.1",              inputPrice: 1.25,  outputPrice: 10.00 },
     { id: "openai/gpt-5",              label: "openai/gpt-5",                inputPrice: 1.25,  outputPrice: 10.00 },
@@ -125,12 +139,18 @@ export const PROVIDER_MODELS: Record<string, ModelOption[]> = {
     { id: "openai/o3",                 label: "openai/o3",                    inputPrice: 2.00,  outputPrice: 8.00  },
     { id: "openai/o4-mini",            label: "openai/o4-mini",               inputPrice: 1.10,  outputPrice: 4.40  },
     // Anthropic
+    { id: "anthropic/claude-opus-4-7",   label: "anthropic/claude-opus-4-7",   inputPrice: 5.00,  outputPrice: 25.00 },
     { id: "anthropic/claude-opus-4-6",   label: "anthropic/claude-opus-4-6",   inputPrice: 5.00,  outputPrice: 25.00 },
     { id: "anthropic/claude-sonnet-4-6", label: "anthropic/claude-sonnet-4-6", inputPrice: 3.00,  outputPrice: 15.00 },
     { id: "anthropic/claude-haiku-4-5",  label: "anthropic/claude-haiku-4-5",  inputPrice: 1.00,  outputPrice: 5.00  },
     // Google
     { id: "google/gemini-2.5-pro",       label: "google/gemini-2.5-pro",      inputPrice: 1.25,  outputPrice: 10.00 },
     { id: "google/gemini-2.5-flash",     label: "google/gemini-2.5-flash",    inputPrice: 0.30,  outputPrice: 2.50  },
+    { id: "google/gemini-3.1-pro-preview", label: "google/gemini-3.1-pro-preview", inputPrice: 2.00, outputPrice: 12.00 },
+    { id: "google/gemini-3-flash-preview", label: "google/gemini-3-flash-preview", inputPrice: 0.50, outputPrice: 3.00 },
+    // xAI
+    { id: "xai/grok-4.3",                  label: "xai/grok-4.3",             inputPrice: 1.25, outputPrice: 2.50 },
+    { id: "xai/grok-4.20-0309-reasoning",  label: "xai/grok-4.20-reasoning",  inputPrice: 1.25, outputPrice: 2.50 },
     // Mistral
     { id: "mistralai/mistral-large-latest", label: "mistral/mistral-large-latest", inputPrice: 0.50, outputPrice: 1.50 },
     // DeepSeek
@@ -190,7 +210,10 @@ export function getModelSpecTags(providerId: string, modelId: string): ModelSpec
     id.includes("reasoning") ||
     id.includes("deepseek-r1") ||
     id.includes("/r1") ||
-    id.includes("magistral")
+    id.includes("magistral") ||
+    id.includes("grok-4.20") ||
+    id.includes("grok-4.3") ||
+    id.includes("multi-agent")
   ) {
     addTag("reasoning");
   }

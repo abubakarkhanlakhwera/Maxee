@@ -234,11 +234,23 @@ pub fn run() {
     // deep links are forwarded to the already-running process instead of
     // launching a second app window on every OAuth callback sign-in.
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        let urls: Vec<String> = argv
+            .iter()
+            .filter(|arg| is_allowed_deep_link(arg))
+            .cloned()
+            .collect();
+
         let _ = window::open_dashboard(app.clone());
         if let Some(win) = app.get_webview_window("dashboard") {
             let _ = win.show();
             let _ = win.set_focus();
+            if !urls.is_empty() {
+                if let Ok(mut pending) = app.state::<DeepLinkState>().pending_urls.lock() {
+                    pending.extend(urls.clone());
+                }
+                let _ = win.emit("deep-link-received", &urls);
+            }
         }
     }));
 
@@ -260,8 +272,9 @@ pub fn run() {
                 // Non-fatal — show_overlay_window will create on-the-fly as fallback
             }
 
-            // Spawn backend health-check task (FR-034)
-            // Pings localhost:8000 every 5s via TCP connect, emits "backend-status" event
+            // Spawn backend health-check task.
+            // Production desktop uses the Vercel backend, so this checks the
+            // deployed host instead of assuming a local FastAPI process exists.
             let health_handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 use std::sync::atomic::{AtomicBool, Ordering};
@@ -271,7 +284,7 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(5)).await;
 
-                    let online = tokio::net::TcpStream::connect("127.0.0.1:8000")
+                    let online = tokio::net::TcpStream::connect("im-ax-001.vercel.app:443")
                         .await
                         .is_ok();
 

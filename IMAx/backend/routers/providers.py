@@ -210,14 +210,14 @@ class VerifyProviderRequest(BaseModel):
 # Default lightweight model per provider — used when model field is empty
 DEFAULT_VERIFY_MODELS = {
     "openai": "gpt-4.1-mini",
-    "anthropic": "claude-haiku-4-5-20250415",
+    "anthropic": "claude-haiku-4-5",
     "google": "gemini-2.5-flash",
-    "groq": "llama-3.1-70b-versatile",
+    "groq": "llama-3.1-8b-instant",
     "mistral": "mistral-large-latest",
     "cohere": "command-r",
     "perplexity": "sonar",
     "openrouter": "openai/gpt-4.1-mini",
-    "xai": "grok-3-mini",
+    "xai": "grok-4.3",
     "ollama": "llama3",
 }
 

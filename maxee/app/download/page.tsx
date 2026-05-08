@@ -8,8 +8,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-const RELEASE_VERSION = "0.1.0";
-const RELEASE_SIZE = "9.12 MB";
+import { getActiveRelease } from "@/lib/admin-data";
 
 const releaseChecks = [
   { icon: CheckCircle2, label: "Production MSI installer" },
@@ -22,7 +21,21 @@ export const metadata: Metadata = {
   description: "Download maxee, live meeting intelligence for Windows.",
 };
 
-export default function DownloadPage() {
+export const dynamic = "force-dynamic";
+
+function formatBytes(value?: number | null): string {
+  if (!value) {
+    return "Size pending";
+  }
+
+  const mb = value / 1_000_000;
+  return `${mb.toFixed(mb >= 10 ? 0 : 1)} MB`;
+}
+
+export default async function DownloadPage() {
+  const release = await getActiveRelease();
+  const displayVersion = release.version.replace(/^v/, "");
+
   return (
     <main className="site-shell">
       <section className="site-container pb-24 pt-28">
@@ -58,8 +71,9 @@ export default function DownloadPage() {
             </div>
 
             <div className="mt-6 flex flex-wrap gap-3 text-sm font-semibold text-neutral-700">
-              <span className="mini-pill">Version {RELEASE_VERSION}</span>
-              <span className="mini-pill">{RELEASE_SIZE}</span>
+              <span className="mini-pill">Version {displayVersion}</span>
+              <span className="mini-pill">{formatBytes(release.file_size_bytes)}</span>
+              <span className="mini-pill">{release.file_name}</span>
               <span className="mini-pill">Windows 10 or later</span>
             </div>
           </section>

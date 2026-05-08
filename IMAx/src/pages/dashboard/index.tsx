@@ -6,8 +6,19 @@ import { cn } from "@/lib/utils";
 import { ProfileAvatar } from "@/components/ProfileAvatar";
 import { useSession } from "@/contexts/session.context";
 import { SYNC_HEARTBEAT_EVENT, SYNC_HEARTBEAT_KEY } from "@/lib/storage/sync-heartbeat";
-import { PlayIcon, Loader2, PauseIcon, KeyRound } from "lucide-react";
-import { usePromoAccess } from "@/hooks";
+import {
+  PlayIcon,
+  Loader2,
+  PauseIcon,
+  KeyRound,
+  BrainCircuit,
+  CheckCircle2,
+  Cloud,
+  Mic2,
+  SparklesIcon,
+} from "lucide-react";
+import { useApiKeys, useModes, usePromoAccess } from "@/hooks";
+import { useApp } from "@/contexts/app.context";
 
 interface PeriodSummary {
   total_requests: number;
@@ -50,6 +61,9 @@ const Dashboard = () => {
   const lastRefreshAtRef = useRef(0);
 
   const { status, startSession, endSession, pauseSession, resumeSession, renameSession, elapsed, sessions, currentSession } = useSession();
+  const { selectedAIProvider, selectedSttProvider, backendConnected } = useApp();
+  const { activeMode } = useModes();
+  const { hasApiKey } = useApiKeys();
   const {
     hasAccess: hasAnalyticsAccess,
     loading: analyticsAccessLoading,
@@ -309,6 +323,58 @@ const Dashboard = () => {
       {/* Content — scrollable */}
       <div className="flex-1 overflow-y-auto">
         <div className="px-4 sm:px-6 py-6 flex flex-col gap-6">
+          <div className="grid gap-3 md:grid-cols-4">
+            {[
+              {
+                icon: BrainCircuit,
+                label: "AI provider",
+                value: selectedAIProvider.provider || "Not selected",
+                ok:
+                  selectedAIProvider.provider === "ollama" ||
+                  (selectedAIProvider.provider
+                    ? hasApiKey(selectedAIProvider.provider)
+                    : false),
+              },
+              {
+                icon: Mic2,
+                label: "Speech",
+                value: selectedSttProvider.provider || "Not selected",
+                ok: Boolean(selectedSttProvider.provider),
+              },
+              {
+                icon: SparklesIcon,
+                label: "Mode",
+                value: activeMode?.name || "General",
+                ok: true,
+              },
+              {
+                icon: Cloud,
+                label: "Cloud backend",
+                value: backendConnected ? "Connected" : "Connecting",
+                ok: backendConnected,
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="rounded-xl border border-border bg-muted/20 p-3"
+              >
+                <div className="mb-3 flex items-center justify-between">
+                  <item.icon className="size-4 text-primary" />
+                  <CheckCircle2
+                    className={cn(
+                      "size-4",
+                      item.ok ? "text-emerald-500" : "text-muted-foreground/40"
+                    )}
+                  />
+                </div>
+                <div className="text-xs text-muted-foreground">{item.label}</div>
+                <div className="mt-1 truncate text-sm font-semibold">
+                  {item.value}
+                </div>
+              </div>
+            ))}
+          </div>
+
           {/* Cost Analytics Overview */}
           {analyticsAccessLoading ? (
             <div className="flex items-center gap-2 rounded-xl border border-border/70 px-4 py-6 text-sm text-muted-foreground">

@@ -2,7 +2,17 @@ import { useState, useCallback, useRef } from "react";
 import { useApp } from "@/contexts/app.context";
 import { api, fetchConversation, generateConversationTitle } from "@/lib/api";
 import { generateId } from "@/lib";
-import { MARKDOWN_FORMATTING_INSTRUCTIONS, ALL_ALLOWED_MIMES, getFileSizeLimit, formatFileSize, MAX_FILES, MAX_CONTEXT_MESSAGES, ATTACHMENT_RECENCY_LIMIT } from "@/config";
+import {
+  MARKDOWN_FORMATTING_INSTRUCTIONS,
+  getFileSizeLimit,
+  formatFileSize,
+  MAX_FILES,
+  MAX_CONTEXT_MESSAGES,
+  ATTACHMENT_RECENCY_LIMIT,
+  isAllowedContextFile,
+  normalizeFileMimeType,
+  getBuiltInModePrompt,
+} from "@/config";
 import type { AttachedFile, ChatMessage } from "@/types/completion";
 import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
@@ -22,6 +32,8 @@ export const useCompletion = (sessionId?: string | null) => {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([]);
+  const [meetingContextText, setMeetingContextText] = useState("");
+  const [meetingContextFiles, setMeetingContextFiles] = useState<AttachedFile[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
   const [conversationTitle, setConversationTitle] = useState<string | null>(null);
@@ -38,6 +50,8 @@ export const useCompletion = (sessionId?: string | null) => {
     setSearchQuery("");
     setError(null);
     setAttachedFiles([]);
+    setMeetingContextText("");
+    setMeetingContextFiles([]);
     setCurrentConversationId(null);
     setConversationHistory([]);
     setConversationTitle(null);
@@ -57,7 +71,10 @@ export const useCompletion = (sessionId?: string | null) => {
       const text = messageText || input;
       // Merge state attachedFiles with any directly-provided extraFiles
       const allFiles = [...attachedFiles, ...(extraFiles || [])];
-      if (!text.trim() && allFiles.length === 0) return;
+      const persistentContextText = meetingContextText.trim();
+      const hasPersistentContext =
+        persistentContextText.length > 0 || meetingContextFiles.length > 0;
+      if (!text.trim() && allFiles.length === 0 && !hasPersistentContext) return;
 
       // Rapid mode: screenshot-and-send (Ctrl+Shift+X) — skip history for speed
       const isRapid = options?.rapid === true;
@@ -93,9 +110,28 @@ export const useCompletion = (sessionId?: string | null) => {
         attached_files: { name: string; type: string; size: number; data: string }[];
       }[];
 
+      const persistentContextMessage = hasPersistentContext
+        ? {
+            role: "user" as const,
+            content:
+              "[Persistent meeting context]\n" +
+              (persistentContextText ||
+                "Use the attached persistent meeting context files for this response.") +
+              "\n[End persistent meeting context]",
+            attached_files: meetingContextFiles.map((f) => ({
+              name: f.name,
+              type: f.type,
+              size: f.size,
+              data: f.base64 || f.data || "",
+            })),
+          }
+        : null;
+
       if (isRapid) {
         // Rapid mode: send ONLY the current message — no history, no old images
-        messages = [{
+        messages = [
+          ...(persistentContextMessage ? [persistentContextMessage] : []),
+          {
           role: "user" as const,
           content: text,
           attached_files: allFiles.map((f) => ({
@@ -104,7 +140,8 @@ export const useCompletion = (sessionId?: string | null) => {
             size: f.size,
             data: f.base64 || f.data || "",
           })),
-        }];
+          },
+        ];
       } else {
         // Normal mode: full context window with smart attachment trimming
         const history = conversationHistory;
@@ -136,6 +173,10 @@ export const useCompletion = (sessionId?: string | null) => {
 
         if (contextPrefix && messages.length > 0) {
           messages[0] = { ...messages[0], content: contextPrefix + messages[0].content };
+        }
+
+        if (persistentContextMessage) {
+          messages.unshift(persistentContextMessage);
         }
 
         messages.push({
@@ -174,7 +215,8 @@ export const useCompletion = (sessionId?: string | null) => {
           "If it's a pattern/sequence, state the answer. " +
           "Be extremely concise (1-3 sentences max).";
       } else {
-        enhancedSystemPrompt = systemPrompt || "You are a helpful AI assistant.";
+        const builtInModePrompt = getBuiltInModePrompt(activeMode);
+        enhancedSystemPrompt = builtInModePrompt || systemPrompt || "You are a helpful AI assistant.";
         // Skip heavy markdown formatting for interview prompts (they need plain text + speed)
         const isInterviewMode = /interview|live.*interview|answer.*engine/i.test(enhancedSystemPrompt);
         if (!isInterviewMode) {
@@ -227,13 +269,6 @@ export const useCompletion = (sessionId?: string | null) => {
           },
           // onDone
           (doneData) => {
-            // Debug: log final response to check for code fences and newlines
-            const hasFence = fullResponse.includes("```");
-            const lines = fullResponse.split("\n").length;
-            console.log(
-              `[useCompletion] done: len=${fullResponse.length} lines=${lines} fences=${hasFence}`,
-              fullResponse.substring(0, 300)
-            );
             const convId = (doneData.conversation_id as string) || currentConversationId;
             if (doneData.conversation_id) {
               setCurrentConversationId(doneData.conversation_id as string);
@@ -323,22 +358,39 @@ export const useCompletion = (sessionId?: string | null) => {
         setIsLoading(false);
       }
     },
-    [input, attachedFiles, conversationHistory, currentConversationId, systemPrompt, selectedAIProvider]
+    [
+      input,
+      attachedFiles,
+      meetingContextText,
+      meetingContextFiles,
+      conversationHistory,
+      currentConversationId,
+      systemPrompt,
+      selectedAIProvider,
+      sessionId,
+      activeMode?.id,
+      getApiKey,
+    ]
   );
 
-  const addFiles = useCallback(
-    (files: File[]) => {
+  const addFilesToState = useCallback(
+    (
+      files: File[],
+      setTargetFiles: (updater: (prev: AttachedFile[]) => AttachedFile[]) => void,
+      existingCount: number,
+      limit = MAX_FILES,
+    ) => {
+      let availableSlots = Math.max(0, limit - existingCount);
       for (const file of files) {
-        if (attachedFiles.length >= MAX_FILES) break;
+        if (availableSlots <= 0) break;
 
-        // Validate file type
-        if (!ALL_ALLOWED_MIMES.has(file.type) && !file.type.startsWith("image/")) {
+        const normalizedType = normalizeFileMimeType(file.name, file.type);
+        if (!isAllowedContextFile(file.name, file.type)) {
           console.warn(`[addFiles] Unsupported file type: ${file.type} (${file.name})`);
           continue;
         }
 
-        // Validate file size
-        const sizeLimit = getFileSizeLimit(file.type);
+        const sizeLimit = getFileSizeLimit(normalizedType, file.name);
         if (file.size > sizeLimit) {
           console.warn(
             `[addFiles] File too large: ${file.name} (${formatFileSize(file.size)}) exceeds limit of ${formatFileSize(sizeLimit)}`
@@ -346,14 +398,15 @@ export const useCompletion = (sessionId?: string | null) => {
           continue;
         }
 
-        if (file.type.startsWith("image/")) {
-          // Compress & resize images to reduce network payload
+        availableSlots -= 1;
+
+        if (normalizedType.startsWith("image/")) {
+          // Compress & resize images to reduce network payload.
           const img = new Image();
           const objectUrl = URL.createObjectURL(file);
           img.onload = () => {
             URL.revokeObjectURL(objectUrl);
 
-            // Determine target dimensions (max 1024px on longest side)
             const MAX_DIM = 1024;
             let { width, height } = img;
             if (width > MAX_DIM || height > MAX_DIM) {
@@ -369,8 +422,7 @@ export const useCompletion = (sessionId?: string | null) => {
             if (!ctx) return;
             ctx.drawImage(img, 0, 0, width, height);
 
-            // Encode as JPEG for photos, PNG for transparent images
-            const outputType = file.type === "image/png" ? "image/png" : "image/jpeg";
+            const outputType = normalizedType === "image/png" ? "image/png" : "image/jpeg";
             const quality = outputType === "image/jpeg" ? 0.8 : undefined;
             const dataUrl = canvas.toDataURL(outputType, quality);
             const base64 = dataUrl.split(",")[1];
@@ -380,19 +432,18 @@ export const useCompletion = (sessionId?: string | null) => {
               name: file.name,
               type: outputType,
               base64,
-              size: Math.round(base64.length * 0.75), // approximate decoded size
+              size: Math.round(base64.length * 0.75),
             };
-            setAttachedFiles((prev) => (prev.length < MAX_FILES ? [...prev, attachedFile] : prev));
+            setTargetFiles((prev) => (prev.length < limit ? [...prev, attachedFile] : prev));
           };
           img.onerror = () => {
             URL.revokeObjectURL(objectUrl);
-            // Fallback: send raw if image decoding fails
             const reader = new FileReader();
             reader.onload = () => {
               const base64 = (reader.result as string).split(",")[1];
-              setAttachedFiles((prev) =>
-                prev.length < MAX_FILES
-                  ? [...prev, { id: generateId(), name: file.name, type: file.type, base64, size: file.size }]
+              setTargetFiles((prev) =>
+                prev.length < limit
+                  ? [...prev, { id: generateId(), name: file.name, type: normalizedType, base64, size: file.size }]
                   : prev
               );
             };
@@ -400,28 +451,50 @@ export const useCompletion = (sessionId?: string | null) => {
           };
           img.src = objectUrl;
         } else {
-          // Non-image files: read as-is
           const reader = new FileReader();
           reader.onload = () => {
             const base64 = (reader.result as string).split(",")[1];
             const attachedFile: AttachedFile = {
               id: generateId(),
               name: file.name,
-              type: file.type,
+              type: normalizedType,
               base64,
               size: file.size,
             };
-            setAttachedFiles((prev) => (prev.length < MAX_FILES ? [...prev, attachedFile] : prev));
+            setTargetFiles((prev) => (prev.length < limit ? [...prev, attachedFile] : prev));
           };
           reader.readAsDataURL(file);
         }
       }
     },
-    [attachedFiles]
+    []
+  );
+
+  const addFiles = useCallback(
+    (files: File[]) => {
+      addFilesToState(files, setAttachedFiles, attachedFiles.length);
+    },
+    [addFilesToState, attachedFiles.length]
+  );
+
+  const addMeetingContextFiles = useCallback(
+    (files: File[]) => {
+      addFilesToState(files, setMeetingContextFiles, meetingContextFiles.length);
+    },
+    [addFilesToState, meetingContextFiles.length]
   );
 
   const removeFile = useCallback((id: string) => {
     setAttachedFiles((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  const removeMeetingContextFile = useCallback((id: string) => {
+    setMeetingContextFiles((prev) => prev.filter((f) => f.id !== id));
+  }, []);
+
+  const clearMeetingContext = useCallback(() => {
+    setMeetingContextText("");
+    setMeetingContextFiles([]);
   }, []);
 
   /** Load an existing conversation from the backend and populate history. */
@@ -481,6 +554,9 @@ export const useCompletion = (sessionId?: string | null) => {
     isLoading,
     error,
     attachedFiles,
+    meetingContextText,
+    setMeetingContextText,
+    meetingContextFiles,
     currentConversationId,
     conversationHistory,
     conversationTitle,
@@ -490,6 +566,9 @@ export const useCompletion = (sessionId?: string | null) => {
     clearState,
     addFiles,
     removeFile,
+    addMeetingContextFiles,
+    removeMeetingContextFile,
+    clearMeetingContext,
     loadConversation,
     startNewConversation,
   };

@@ -22,9 +22,20 @@ export const STORAGE_KEYS = {
 const normalizeBackendUrl = (value: string): string => value.replace(/\/+$/, "");
 
 const ENV_BACKEND_URL = (import.meta.env.VITE_BACKEND_URL || "").trim();
+const ENV_AUTH_REDIRECT_URL = (import.meta.env.VITE_AUTH_REDIRECT_URL || "").trim();
+
+export const PRODUCTION_BACKEND_URL = "https://im-ax-001.vercel.app";
 
 export const DEFAULT_BACKEND_URL =
-  ENV_BACKEND_URL || "http://localhost:8000";
+  ENV_BACKEND_URL || PRODUCTION_BACKEND_URL;
+
+export const AUTH_REDIRECT_URL =
+  ENV_AUTH_REDIRECT_URL || "imax://auth/callback";
+
+export const isLocalBackendUrl = (value: string | null | undefined): boolean => {
+  if (!value) return false;
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?/i.test(value.trim());
+};
 
 export const getBackendUrl = (): string => {
   // If configured at build-time, env URL is authoritative.
@@ -34,6 +45,9 @@ export const getBackendUrl = (): string => {
 
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.BACKEND_URL);
+    if (isLocalBackendUrl(stored) && !ENV_BACKEND_URL) {
+      return normalizeBackendUrl(DEFAULT_BACKEND_URL);
+    }
     return normalizeBackendUrl(stored || DEFAULT_BACKEND_URL);
   } catch {
     return normalizeBackendUrl(DEFAULT_BACKEND_URL);
@@ -96,6 +110,43 @@ export const ALLOWED_FILE_TYPES: Record<string, string[]> = {
   ],
 } as const;
 
+export const FILE_EXTENSION_MIME_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".bmp": "image/bmp",
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".csv": "text/csv",
+  ".rtf": "application/rtf",
+  ".html": "text/html",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".py": "text/x-python",
+  ".js": "text/javascript",
+  ".ts": "text/typescript",
+  ".jsx": "text/javascript",
+  ".tsx": "text/typescript",
+  ".java": "text/x-java",
+  ".c": "text/x-c",
+  ".cpp": "text/x-c++",
+  ".rs": "text/x-rust",
+  ".go": "text/x-go",
+  ".yaml": "text/x-yaml",
+  ".yml": "text/x-yaml",
+  ".toml": "text/x-toml",
+  ".xml": "application/xml",
+  ".json": "application/json",
+};
+
 /** Flat set of all allowed MIME types for quick lookup */
 export const ALL_ALLOWED_MIMES = new Set(
   Object.values(ALLOWED_FILE_TYPES).flat()
@@ -115,6 +166,21 @@ export const FILE_INPUT_ACCEPT = [
   ".toml", ".xml", ".json",
 ].join(",");
 
+export function getFileExtension(fileName: string): string {
+  const dotIndex = fileName.lastIndexOf(".");
+  return dotIndex >= 0 ? fileName.slice(dotIndex).toLowerCase() : "";
+}
+
+export function normalizeFileMimeType(fileName: string, mimeType: string): string {
+  if (mimeType) return mimeType;
+  return FILE_EXTENSION_MIME_TYPES[getFileExtension(fileName)] || "";
+}
+
+export function isAllowedContextFile(fileName: string, mimeType: string): boolean {
+  const normalized = normalizeFileMimeType(fileName, mimeType);
+  return ALL_ALLOWED_MIMES.has(normalized) || normalized.startsWith("image/");
+}
+
 /** Get the category for a MIME type */
 export function getFileCategory(mimeType: string): keyof typeof FILE_SIZE_LIMITS {
   for (const [category, mimes] of Object.entries(ALLOWED_FILE_TYPES)) {
@@ -124,8 +190,8 @@ export function getFileCategory(mimeType: string): keyof typeof FILE_SIZE_LIMITS
 }
 
 /** Get the size limit for a file */
-export function getFileSizeLimit(mimeType: string): number {
-  return FILE_SIZE_LIMITS[getFileCategory(mimeType)];
+export function getFileSizeLimit(mimeType: string, fileName = ""): number {
+  return FILE_SIZE_LIMITS[getFileCategory(normalizeFileMimeType(fileName, mimeType))];
 }
 
 /** Human-readable size */

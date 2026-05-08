@@ -6,10 +6,12 @@ the IMAx desktop app.
 ## Responsibilities
 
 - Publish product, resource, support, legal, status, and download pages.
-- Serve the Windows desktop installer through the download route.
+- Serve the active Windows desktop installer through `/api/download`.
 - Provide the admin dashboard for user flow events and analytics access codes.
 - Create user-bound `analytics` codes that can be assigned by Supabase user ID
   or email.
+- Manage Windows release versions and Google Drive/direct HTTPS MSI links from
+  the admin release panel.
 - Keep Supabase service-role access server-only.
 
 ## Local Development
@@ -33,6 +35,12 @@ Required environment variables include:
 Analytics access is controlled through Supabase-backed entitlements. Admin code
 creation updates `promo_codes`; desktop redemption activates the
 `user_feature_entitlements` row for the authenticated user.
+
+Windows releases are controlled by `app_releases` in Supabase. Use the admin
+panel to paste a Google Drive or direct HTTPS MSI link, set the version, and
+mark one stable Windows x64 release active. Version names MUST use
+`vMAJOR.MINOR.PATCH`; MSI files MUST use
+`maxee_MAJOR.MINOR.PATCH_x64_en-US.msi`.
 
 ## License
 

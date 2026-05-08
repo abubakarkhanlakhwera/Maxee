@@ -18,7 +18,7 @@ import { getModelsForProvider } from "@/config/model-options.constants";
 const PROVIDER_DISPLAY: Record<string, { name: string; description: string }> = {
   openai: {
     name: "OpenAI",
-    description: "GPT-5, GPT-4.1, o3 and more",
+    description: "GPT-5.5, GPT-5.4, GPT-4.1, o3 and more",
   },
   claude: {
     name: "Anthropic (Claude)",
@@ -26,11 +26,11 @@ const PROVIDER_DISPLAY: Record<string, { name: string; description: string }> = 
   },
   grok: {
     name: "xAI (Grok)",
-    description: "Grok-4, Grok-3 models",
+    description: "Grok 4.3 and Grok 4.20 models",
   },
   gemini: {
     name: "Google Gemini",
-    description: "Gemini 3, 2.5 Pro/Flash",
+    description: "Gemini 3.1, 3, and 2.5 Pro/Flash",
   },
   mistral: {
     name: "Mistral AI",
@@ -58,12 +58,24 @@ const PROVIDER_DISPLAY: Record<string, { name: string; description: string }> = 
   },
 };
 
+const PROVIDER_VERIFY_MODELS: Record<string, string> = {
+  openai: "gpt-4.1-mini",
+  claude: "claude-haiku-4-5",
+  grok: "grok-4.3",
+  gemini: "gemini-2.5-flash",
+  mistral: "mistral-small-latest",
+  cohere: "command-r",
+  groq: "llama-3.1-8b-instant",
+  perplexity: "sonar",
+  openrouter: "openai/gpt-4.1-mini",
+};
+
 type VerifyState = {
   loading: boolean;
   result: { valid: boolean; latency_ms?: number; error?: string } | null;
 };
 
-const ApiKeys = () => {
+export const ApiKeysPanel = () => {
   const { getApiKey, setApiKey } = useApiKeys();
   const [verifyStates, setVerifyStates] = useState<Record<string, VerifyState>>({});
   const [editingKeys, setEditingKeys] = useState<Record<string, string>>({});
@@ -122,9 +134,9 @@ const ApiKeys = () => {
     }));
 
     try {
-      // Use the first model for this provider as the verify model
+      // Verify with an inexpensive model instead of the default flagship model.
       const models = getModelsForProvider(providerId);
-      const model = models[0]?.id || "";
+      const model = PROVIDER_VERIFY_MODELS[providerId] || models[0]?.id || "";
       const result = await verifyProvider(providerId, apiKey, model);
       setVerifyStates((prev) => ({
         ...prev,
@@ -145,11 +157,7 @@ const ApiKeys = () => {
   };
 
   return (
-    <PageLayout
-      title="API Keys"
-      description="Manage your API keys for each provider. Keys are stored locally on your device."
-    >
-      <div className="space-y-4">
+    <div className="space-y-4">
         {providers.map((provider) => {
           const info = PROVIDER_DISPLAY[provider.id] || {
             name: provider.id,
@@ -279,7 +287,17 @@ const ApiKeys = () => {
             </div>
           );
         })}
-      </div>
+    </div>
+  );
+};
+
+const ApiKeys = () => {
+  return (
+    <PageLayout
+      title="AI Setup"
+      description="Manage provider keys, model access, and local-only credentials."
+    >
+      <ApiKeysPanel />
     </PageLayout>
   );
 };
