@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -8,7 +7,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+import { ProductPreview } from "@/components/site/ProductPreview";
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
 import { getActiveRelease } from "@/lib/admin-data";
+import { createPageMetadata } from "@/lib/seo";
 
 const releaseChecks = [
   { icon: CheckCircle2, label: "Production MSI installer" },
@@ -16,10 +19,13 @@ const releaseChecks = [
   { icon: ShieldCheck, label: "Secure hosted backend connection" },
 ] as const;
 
-export const metadata: Metadata = {
+export const metadata = createPageMetadata({
   title: "Download maxee for Windows",
-  description: "Download maxee, live meeting intelligence for Windows.",
-};
+  description:
+    "Download maxee for Windows, a real-time AI meeting assistant with live guidance, transcripts, BYOK provider control, and cost visibility.",
+  path: "/download",
+  keywords: ["download maxee", "AI meeting assistant Windows download", "maxee Windows MSI"],
+});
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +44,9 @@ export default async function DownloadPage() {
 
   return (
     <main className="site-shell">
-      <section className="site-container pb-24 pt-28">
+      <Navbar />
+
+      <section className="site-container pb-20 pt-28">
         <Link
           href="/"
           className="text-sm font-semibold text-neutral-500 transition-colors hover:text-neutral-950"
@@ -46,7 +54,7 @@ export default async function DownloadPage() {
           Back to home
         </Link>
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_360px] lg:items-start">
+        <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
           <section className="subtle-card p-6 sm:p-10">
             <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#4aa3f5]">
               Windows release
@@ -111,6 +119,24 @@ export default async function DownloadPage() {
           ))}
         </section>
       </section>
+
+      <section className="section-pad bg-[#f7f8fa]">
+        <div className="site-container grid gap-8 lg:grid-cols-[0.78fr_1.22fr] lg:items-center">
+          <div>
+            <p className="section-kicker">After install</p>
+            <h2 className="mt-4 text-4xl font-semibold tracking-[-0.04em] text-black sm:text-5xl">
+              Sign in, connect providers, and start from a clean desktop workflow.
+            </h2>
+            <p className="mt-4 text-lg leading-8 text-[#475467]">
+              The desktop app handles live assistance, transcripts, attached context,
+              and optional analytics in one focused interface.
+            </p>
+          </div>
+          <ProductPreview />
+        </div>
+      </section>
+
+      <SiteFooter />
     </main>
   );
 }
