@@ -8,6 +8,7 @@ import { FaqList } from "@/components/site/FaqList";
 import { FinalCta } from "@/components/site/sections/FinalCta";
 import { SiteFooter } from "@/components/site/SiteFooter";
 import Navbar from "@/components/ui/Navbar";
+import ScrollReveal from "@/components/ui/ScrollReveal";
 import {
   createPageMetadata,
   faqPageJsonLd,
@@ -45,12 +46,12 @@ export default function Home() {
       <Navbar />
       <Hero />
       <TrustStrip />
-      <HowItWorks />
-      <Capabilities />
-      <CostByok />
-      <Privacy />
-      <FaqList />
-      <FinalCta />
+      <ScrollReveal><HowItWorks /></ScrollReveal>
+      <ScrollReveal><Capabilities /></ScrollReveal>
+      <ScrollReveal><CostByok /></ScrollReveal>
+      <ScrollReveal><Privacy /></ScrollReveal>
+      <ScrollReveal><FaqList /></ScrollReveal>
+      <ScrollReveal><FinalCta /></ScrollReveal>
       <SiteFooter />
     </main>
   );
