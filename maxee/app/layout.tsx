@@ -1,12 +1,22 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
+import { Fraunces, Inter, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
 import FlowTracker from "@/components/FlowTracker";
+import { SITE_URL } from "@/lib/seo";
 
-const spaceGrotesk = Space_Grotesk({
-  variable: "--font-space-grotesk",
+const display = Fraunces({
+  variable: "--font-display",
   subsets: ["latin"],
+  axes: ["opsz"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+
+const sans = Inter({
+  variable: "--font-sans",
+  subsets: ["latin"],
+  display: "swap",
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -15,16 +25,14 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500"],
 });
 
-const siteUrl = "https://www.maxee.app";
-
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "maxee - Live Meeting Intelligence for Windows",
+    default: "maxee - Real-Time AI Meeting Assistant for Windows | BYOK",
     template: "%s | maxee",
   },
   description:
-    "maxee gives you real-time meeting guidance, notes, traces, and cost visibility on Windows. Bring your own AI keys and stay in control.",
+    "maxee is a real-time AI meeting assistant for Windows with live guidance, transcripts, file context, BYOK provider control, traces, and cost visibility.",
   keywords: [
     "maxee",
     "meeting intelligence",
@@ -37,34 +45,31 @@ export const metadata: Metadata = {
     "meeting overlay",
     "Windows AI app",
   ],
-  authors: [{ name: "maxee", url: siteUrl }],
+  authors: [{ name: "maxee", url: SITE_URL }],
   creator: "maxee",
   publisher: "maxee",
-  alternates: {
-    canonical: siteUrl,
-  },
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: siteUrl,
+    url: SITE_URL,
     siteName: "maxee",
-    title: "maxee - Live Meeting Intelligence for Windows",
+    title: "maxee - Real-Time AI Meeting Assistant for Windows | BYOK",
     description:
-      "Real-time meeting guidance, notes, traces, and cost visibility. Bring your own AI keys and download for Windows.",
+      "Real-time meeting guidance, transcripts, file context, traces, and BYOK provider control for Windows.",
     images: [
       {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "maxee - Live Meeting Intelligence for Windows",
+        alt: "maxee - Real-Time AI Meeting Assistant for Windows",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "maxee - Live Meeting Intelligence for Windows",
+    title: "maxee - Real-Time AI Meeting Assistant for Windows | BYOK",
     description:
-      "Real-time meeting guidance, BYOK provider control, notes, traces, and cost visibility for Windows.",
+      "Real-time meeting guidance, BYOK provider control, transcripts, traces, and cost visibility for Windows.",
     images: ["/og-image.png"],
   },
   robots: {
@@ -92,42 +97,19 @@ export const metadata: Metadata = {
   },
 };
 
-const jsonLd = {
-  "@context": "https://schema.org",
-  "@type": "SoftwareApplication",
-  name: "maxee",
-  url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon-bw.png`,
-  description:
-    "Live meeting intelligence for Windows. Real-time guidance, notes, traces, AI cost tracking, and provider control.",
-  applicationCategory: "BusinessApplication",
-  operatingSystem: "Windows",
-  offers: {
-    "@type": "Offer",
-    price: "0",
-    priceCurrency: "USD",
-    description: "Free Windows desktop download",
-  },
-  author: {
-    "@type": "Organization",
-    name: "maxee",
-    url: siteUrl,
-  },
-};
-
 const orgJsonLd = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: "maxee",
-  url: siteUrl,
-  logo: `${siteUrl}/maxee-logo-icon-bw.png`,
+  url: SITE_URL,
+  logo: `${SITE_URL}/maxee-logo-icon-bw.png`,
 };
 
 const siteJsonLd = {
   "@context": "https://schema.org",
   "@type": "WebSite",
   name: "maxee",
-  url: siteUrl,
+  url: SITE_URL,
 };
 
 export default function RootLayout({
@@ -138,14 +120,10 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${spaceGrotesk.variable} ${plexMono.variable} h-full antialiased`}
+      className={`${display.variable} ${sans.variable} ${plexMono.variable} h-full antialiased`}
     >
       <head>
         <link rel="icon" href="/favicon.ico" />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
