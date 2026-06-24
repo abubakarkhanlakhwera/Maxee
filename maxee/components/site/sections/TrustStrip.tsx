@@ -1,5 +1,15 @@
-import Image from "next/image";
+import { Check, CircleDollarSign, Code, KeyRound, ShieldCheck } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { trustPoints } from "@/lib/site-content";
+
+function iconForLabel(label: string): LucideIcon {
+  const l = label.toLowerCase();
+  if (l.includes("key") || l.includes("byok")) return KeyRound;
+  if (l.includes("open source") || l.includes("agpl")) return Code;
+  if (l.includes("dollar") || l.includes("cost") || l.includes("track")) return CircleDollarSign;
+  if (l.includes("local") || l.includes("private") || l.includes("privacy")) return ShieldCheck;
+  return Check;
+}
 
 export function TrustStrip() {
   return (
@@ -16,32 +26,25 @@ export function TrustStrip() {
           className="flex flex-wrap items-center justify-center gap-x-10 gap-y-3 list-none m-0 p-0"
           role="list"
         >
-          {trustPoints.map((point) => (
-            <li key={point.label} className="flex items-center gap-2">
-              {point.icon ? (
-                <Image
-                  src={`/badges/${point.icon}`}
-                  alt=""
-                  width={18}
-                  height={18}
-                  className="shrink-0 opacity-70"
+          {trustPoints.map((point) => {
+            const Icon = iconForLabel(point.label);
+            return (
+              <li key={point.label} className="flex items-center gap-2">
+                <Icon
+                  size={16}
                   aria-hidden="true"
+                  className="shrink-0"
+                  style={{ color: "var(--accent)" }}
                 />
-              ) : (
                 <span
-                  className="block h-1.5 w-1.5 rounded-full shrink-0"
-                  style={{ background: "var(--accent-soft)" }}
-                  aria-hidden="true"
-                />
-              )}
-              <span
-                className="text-sm font-medium"
-                style={{ color: "var(--text-body)" }}
-              >
-                {point.label}
-              </span>
-            </li>
-          ))}
+                  className="text-sm font-medium"
+                  style={{ color: "var(--text-body)" }}
+                >
+                  {point.label}
+                </span>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>
