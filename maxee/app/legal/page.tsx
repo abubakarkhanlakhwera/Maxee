@@ -1,7 +1,10 @@
 import Link from "next/link";
 import Image from "next/image";
-import type { Metadata } from "next";
 import { ArrowRight, FileCheck2, LockKeyhole, Users } from "lucide-react";
+
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
 
 const legalLinks = [
   {
@@ -27,6 +30,8 @@ const legalLinks = [
 export default function LegalIndexPage() {
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container pb-24 pt-28">
         <Link
           href="/"
@@ -73,11 +78,14 @@ export default function LegalIndexPage() {
           })}
         </section>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }
 
-export const metadata: Metadata = {
+export const metadata = createPageMetadata({
   title: "Legal - maxee",
   description: "Legal pages for maxee including Privacy Policy, Terms, and Subprocessors.",
-};
+  path: "/legal",
+});

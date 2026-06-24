@@ -144,6 +144,7 @@ const METADATA_VALUE_MAX_LENGTH = 240;
 const SUPPORT_TEXT_LIMIT = 4000;
 const DEFAULT_RELEASE_VERSION = "v0.1.0";
 const DEFAULT_RELEASE_FILE_NAME = "maxee_0.1.0_x64_en-US.msi";
+const DEFAULT_RELEASE_PATH = "/downloads/v0.1.0/maxee_0.1.0_x64_en-US.msi";
 const RELEASE_VERSION_PATTERN = /^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/;
 const RELEASE_FILE_PATTERN = /^maxee_\d+\.\d+\.\d+(?:_\d+)?_x64_en-US\.msi$/;
 const RELEASE_CHANNELS = new Set(["stable", "beta", "alpha"]);
@@ -157,6 +158,9 @@ const supportStatuses = new Set<SupportRequestStatus>([
   "waiting",
   "resolved",
 ]);
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function normalizePromoCode(rawCode: string): string {
   return rawCode.trim().toUpperCase().replace(/\s+/g, "");
@@ -301,10 +305,11 @@ function fallbackRelease(): AppReleaseRow {
     file_name: DEFAULT_RELEASE_FILE_NAME,
     file_url:
       process.env.NEXT_PUBLIC_WINDOWS_DOWNLOAD_URL ||
-      `/downloads/${DEFAULT_RELEASE_FILE_NAME}`,
-    file_size_bytes: 9_120_000,
-    checksum_sha256: null,
-    release_notes: "Bundled fallback release. Configure a live release in admin.",
+      DEFAULT_RELEASE_PATH,
+    file_size_bytes: 10_194_944,
+    checksum_sha256:
+      "873ef312af8ade553f8ee4554c09f47c2d08af603187f4f5c7bb2b5953aaaa67",
+    release_notes: "Bundled v0.1.0 Windows x64 MSI release.",
     is_active: true,
     published_at: now,
     created_at: now,
@@ -475,8 +480,13 @@ export async function upsertPromoCode(input: PromoUpsertInput): Promise<void> {
     input.maxRedemptions && input.maxRedemptions > 0 ? input.maxRedemptions : null;
   const assignedUserId = input.assignedUserId?.trim() || null;
   const assignedEmail = input.assignedEmail?.trim().toLowerCase() || null;
-  if (!assignedUserId && !assignedEmail) {
-    throw new Error("Assign the analytics code to a Supabase user ID or email.");
+
+  if (assignedUserId && !UUID_PATTERN.test(assignedUserId)) {
+    throw new Error("Assigned Supabase user ID must be a valid UUID.");
+  }
+
+  if (assignedEmail && !EMAIL_PATTERN.test(assignedEmail)) {
+    throw new Error("Assigned email is invalid.");
   }
   const grantDurationDays =
     input.grantDurationDays && input.grantDurationDays > 0
@@ -682,6 +692,19 @@ export async function setPromoCodeActive(
 
   if (error) {
     throw new Error(`Failed to update promo status: ${error.message}`);
+  }
+
+  const { error: entitlementError } = await supabase
+    .from("user_feature_entitlements")
+    .update({
+      is_active: isActive,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("promo_code_id", promoCodeId)
+    .eq("feature_key", "analytics");
+
+  if (entitlementError) {
+    throw new Error(`Failed to update bound entitlements: ${entitlementError.message}`);
   }
 }
 
