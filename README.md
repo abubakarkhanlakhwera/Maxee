@@ -1,151 +1,89 @@
-# IMAx-001
+# Maxee
 
-> **maxee** - Free, open-source AI assistant with comprehensive cost tracking and logging
+**Live Meeting Intelligence for Windows** — a free, open-source AI assistant that lives in an ambient overlay bar at the top of your screen. Ask questions, get streaming answers, and keep context across a conversation, all without breaking your flow during interviews, sales calls, lectures, and study sessions.
 
-A modern AI assistant platform built with TypeScript, featuring real-time interactions, advanced cost tracking, and seamless integration with multiple AI providers.
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
+[![Platform: Windows](https://img.shields.io/badge/Platform-Windows-0078D6.svg)](#)
+[![Built with Tauri](https://img.shields.io/badge/Built%20with-Tauri-FFC131.svg)](https://tauri.app)
 
-## 🌐 Live Demo
-
-Check out the live application at: [https://im-ax-001.vercel.app](https://im-ax-001.vercel.app)
-
-## 🚀 Features
-
-- **Cost Tracking**: Real-time monitoring and logging of API costs
-- **Multiple AI Integrations**: Support for various AI providers
-- **Open Source**: Fully transparent codebase under AGPL-3.0
-- **TypeScript**: Fully typed for better developer experience
-- **Modern UI**: Built with React and Radix UI components
-- **Cross-Platform**: Desktop (Tauri) and Web (Next.js) versions
-
-## 📊 Tech Stack
-
-| Language | Percentage |
-|----------|-----------|
-| TypeScript | 67.4% |
-| Python | 23.3% |
-| Rust | 4.1% |
-| PowerShell | 2.6% |
-| CSS | 1.3% |
-| PLpgSQL | 1.3% |
-
-### Core Technologies
-
-**Frontend:**
-- **React** 19.x - UI library
-- **Next.js** 16.x - Web framework
-- **Vite** - Build tool
-- **Tauri** - Desktop application framework
-- **Tailwind CSS** 4.x - Styling
-- **Radix UI** - Accessible component library
-
-**Backend & Services:**
-- **Supabase** - Backend as a Service
-- **Node.js** - Runtime
-
-**Development:**
-- **TypeScript** 5.8 - Type safety
-- **ESLint** - Code linting
-
-## 📁 Project Structure
-
-```
-IMAx-001/
-├── IMAx/                 # Desktop application (Tauri + React + Vite)
-├── maxee/               # Web application (Next.js)
-├── package.json
-└── README.md
-```
-
-### IMAx (Desktop App)
-- Built with **Tauri** for cross-platform desktop support
-- **Vite** for fast development and building
-- Features:
-  - Global shortcuts plugin
-  - Auto-start capabilities
-  - App opener integration
-
-### maxee (Web App)
-- **Next.js** 16 for server-side rendering and static generation
-- Full-stack TypeScript application
-- Deployed on Vercel
-
-## 🛠️ Installation
-
-### Prerequisites
-- Node.js 18+ 
-- npm or yarn
-- For desktop: Rust (for Tauri)
-
-### Desktop (IMAx)
-
-```bash
-cd IMAx
-npm install
-npm run dev      # Development
-npm run build    # Build for production
-npm run tauri    # Tauri-specific commands
-```
-
-### Web (maxee)
-
-```bash
-cd maxee
-npm install
-npm run dev      # Development server
-npm run build    # Production build
-npm start        # Start production server
-```
-
-## 📝 Development
-
-### Available Scripts
-
-**IMAx (Desktop):**
-```bash
-npm run dev       # Start dev server with Vite
-npm run build     # Build with TypeScript + Vite
-npm run preview   # Preview production build
-npm run tauri     # Tauri commands
-```
-
-**maxee (Web):**
-```bash
-npm run dev       # Start Next.js dev server
-npm run build     # Build for production
-npm run start     # Run production server
-npm run lint      # Run ESLint
-```
-
-## 🔐 License
-
-This project is licensed under the **AGPL-3.0-only** license. See LICENSE file for details.
-
-## 📦 Dependencies Highlights
-
-### UI Components
-- `@radix-ui/*` - Accessible UI primitives
-- `lucide-react` - Beautiful icon library
-- `class-variance-authority` - Component variant management
-
-### Data & State
-- `zustand` - Lightweight state management
-- `@supabase/supabase-js` - Backend services
-
-### Utilities
-- `recharts` - Charting library
-- `moment` - Date handling
-- `cmdk` - Command menu
-- `shiki` - Syntax highlighting
-- `remark-gfm` & `rehype-katex` - Markdown processing
-
-## 🤝 Contributing
-
-Contributions are welcome! Please feel free to submit a Pull Request.
-
-## 📧 Support
-
-For issues, questions, or suggestions, please open an issue in the repository.
+> 🌐 **Web demo:** https://im-ax-001.vercel.app
 
 ---
 
-**Built with ❤️ by the maxee team**
+## What is Maxee?
+
+Maxee is an always-on-top assistant that feels like a built-in OS utility rather than a separate app. It appears as a thin bar (~600×54 px) pinned to the top-center of your screen. Type a question, press Enter, and the bar expands into a popover where the AI response streams in real time. Press Escape and it collapses back to a thin bar.
+
+It's designed for real-time assistance during live conversations, with first-class stealth, global keyboard shortcuts, and contextual "modes" tuned for different situations.
+
+---
+
+## Features
+
+- **Collapsed-bar overlay** — An unobtrusive ~54px bar that expands to a ~600px popover on demand and collapses again when you're done.
+- **Real-time streaming responses** — Answers stream in live from your chosen AI provider and model.
+- **Keep Engaged (multi-turn) mode** — Toggle with `Ctrl+K` to preserve conversation history so follow-up questions stay in context. A thread badge shows the message count.
+- **Global keyboard shortcuts** — Drive everything from the keyboard: toggle visibility, focus the input, move the bar, and more, without ever touching the mouse.
+- **Comprehensive stealth mode** — Content protection hides Maxee from screen recordings and screen shares, invisible-cursor mode hides the OS cursor over the overlay, and optional taskbar/Alt-Tab hiding keeps it out of the task switcher.
+- **Contextual modes & quick actions** — Extensible modes (e.g. interview, sales, lecture, study) provide tailored quick-action prompts. Modes are designed to be easily added.
+- **Real-time system audio transcription** — Captures system audio via WASAPI loopback (Windows) and transcribes it live into the overlay's Transcript tab. No manual device setup required.
+- **Cost tracking** — Real-time monitoring and logging of API usage and costs across your configured AI providers.
+- **Per-user cloud sync** — Conversations, prompts, provider configs, and settings sync per user through Supabase with last-write-wins conflict resolution, while working offline against a local SQLite database.
+- **Separate dashboard window** — A dedicated window for managing settings, history, and configuration.
+- **Cross-platform foundation** — Desktop app built with Tauri, plus a web build for development and demos.
+
+---
+
+## Stealth & Privacy
+
+Maxee is built so it stays invisible when you need it to:
+
+- **Content protection** makes all Maxee windows appear as blank/transparent regions in screen recordings and shares (Zoom, Teams, Meet, OBS, etc.).
+- **Invisible cursor** hides the OS cursor over the overlay so no interaction is visible on a shared screen.
+- **App-icon stealth** keeps Maxee out of the taskbar and Alt-Tab switcher.
+- **Quick hide** instantly vanishes every Maxee window with a single global shortcut.
+
+> API keys are **device-local only** (stored in local SQLite) and are never synced to the cloud. You re-enter keys on each new device.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Enter` | Send the typed question / expand the popover |
+| `Esc` | Collapse the bar / dismiss the popover |
+| `Ctrl+K` | Toggle **Keep Engaged** (multi-turn) mode |
+| `Ctrl+\` | Show / hide all Maxee windows instantly (quick hide) |
+| `Ctrl+Shift+I` | Focus the overlay input field |
+| `Ctrl+Shift+D` | Show / hide the dashboard window |
+| `Ctrl+Arrow keys` | Nudge the overlay position |
+
+> Shortcuts are configurable in **Settings → Shortcuts** (use `Cmd` in place of `Ctrl` on macOS builds).
+
+---
+
+## Tech Stack
+
+**Frontend**
+- React 19
+- Next.js 16 (web app)
+- Vite (desktop bundling)
+- Tauri (desktop application framework)
+- Tailwind CSS 4
+- Radix UI
+
+**Backend & Services**
+- Supabase (auth, sync, storage)
+- Local SQLite (offline-first storage)
+- Python sidecar (audio capture / transcription)
+- Node.js runtime
+
+**Tooling**
+- TypeScript 5.8
+- ESLint
+- Rust (Tauri core)
+
+---
+
+## Project Structure
