@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { Activity, CheckCircle2, Clock3 } from "lucide-react";
 
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
+
 const services = [
   { name: "Website", status: "Operational", detail: "Public pages and download route" },
   { name: "Downloads", status: "Operational", detail: "Windows installer redirect" },
@@ -8,9 +12,18 @@ const services = [
   { name: "Desktop API", status: "Monitored", detail: "Hosted backend endpoints" },
 ];
 
+export const metadata = createPageMetadata({
+  title: "System Status - maxee",
+  description:
+    "Current public launch checklist for the maxee website, downloads, authentication, and desktop backend.",
+  path: "/status",
+});
+
 export default function StatusPage() {
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container pb-24 pt-28">
         <Link
           href="/"
@@ -75,6 +88,8 @@ export default function StatusPage() {
           Status is updated as part of release verification.
         </p>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }

@@ -1,6 +1,10 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, LifeBuoy } from "lucide-react";
 
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
+
 const supportLinks = [
   {
     href: "/support/help-center",
@@ -16,9 +20,18 @@ const supportLinks = [
   },
 ] as const;
 
+export const metadata = createPageMetadata({
+  title: "Support - maxee",
+  description:
+    "Get help with maxee setup, Google sign-in, entitlement codes, downloads, Microsoft Store testing, and release issues.",
+  path: "/support",
+});
+
 export default function SupportIndexPage() {
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container pb-24 pt-28">
         <Link
           href="/"
@@ -55,6 +68,8 @@ export default function SupportIndexPage() {
           })}
         </section>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }
