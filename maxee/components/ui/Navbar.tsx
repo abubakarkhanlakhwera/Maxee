@@ -6,10 +6,13 @@ import Link from "next/link";
 import { Download, Menu, X } from "lucide-react";
 
 const navLinks = [
-  { label: "Product", href: "#product" },
-  { label: "How it works", href: "#workflow" },
-  { label: "Notes", href: "#notes" },
-  { label: "Trust", href: "#trust" },
+  { label: "Features", href: "/#features" },
+  { label: "How it works", href: "/#workflow" },
+  { label: "Windows", href: "/windows" },
+  { label: "BYOK", href: "/byok" },
+  { label: "Blog", href: "/blog" },
+  { label: "Download", href: "/download" },
+  { label: "Support", href: "/support" },
 ] as const;
 
 export default function Navbar() {
@@ -58,17 +61,17 @@ export default function Navbar() {
 
           <div className="hidden items-center gap-8 text-[14px] font-semibold text-[#5f6673] md:flex">
             {navLinks.map((link) => (
-              <a key={link.href} href={link.href} className="transition-colors hover:text-black">
+              <Link key={link.href} href={link.href} className="transition-colors hover:text-black">
                 {link.label}
-              </a>
+              </Link>
             ))}
           </div>
 
           <div className="flex items-center gap-3">
-            <a href="/api/download" className="primary-button hidden sm:inline-flex">
+            <Link href="/download" className="primary-button hidden sm:inline-flex">
               <Download className="h-4 w-4" />
               Download
-            </a>
+            </Link>
             <button
               type="button"
               onClick={() => setIsOpen((value) => !value)}
@@ -100,24 +103,24 @@ export default function Navbar() {
             </div>
             <div className="mt-6 grid gap-2">
               {navLinks.map((link) => (
-                <a
+                <Link
                   key={link.href}
                   href={link.href}
                   onClick={() => setIsOpen(false)}
                   className="rounded-2xl px-4 py-3 text-base font-semibold text-[#111827] hover:bg-[#f3f4f6]"
                 >
                   {link.label}
-                </a>
+                </Link>
               ))}
             </div>
-            <a
-              href="/api/download"
+            <Link
+              href="/download"
               onClick={() => setIsOpen(false)}
               className="primary-button mt-5 w-full"
             >
               <Download className="h-4 w-4" />
               Download for Windows
-            </a>
+            </Link>
           </div>
         </div>
       ) : null}

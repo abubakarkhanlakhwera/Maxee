@@ -1,5 +1,10 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
 
 const RESOURCE_PAGES = {
   manifesto: {
@@ -30,6 +35,25 @@ export function generateStaticParams() {
   return Object.keys(RESOURCE_PAGES).map((slug) => ({ slug }));
 }
 
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const page = RESOURCE_PAGES[slug as ResourceSlug];
+
+  if (!page) {
+    return {};
+  }
+
+  return createPageMetadata({
+    title: `${page.title} - maxee`,
+    description: page.description,
+    path: `/resources/${slug}`,
+  });
+}
+
 export default async function ResourcePage({
   params,
 }: {
@@ -44,6 +68,8 @@ export default async function ResourcePage({
 
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container max-w-4xl pb-24 pt-28">
         <Link
           href="/"
@@ -71,6 +97,8 @@ export default async function ResourcePage({
           </ul>
         </section>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }
