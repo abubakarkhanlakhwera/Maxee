@@ -40,6 +40,17 @@ import { SyncManager } from "@/components/SyncManager";
 import { FILE_INPUT_ACCEPT, formatFileSize } from "@/config";
 
 type OverlayTab = "chat" | "threads" | "transcript";
+const LIVE_TRANSCRIPT_CONTEXT_MAX_AGE_MS = 90_000;
+type PipelineStage =
+  | "idle"
+  | "listening"
+  | "audio-detected"
+  | "transcribing"
+  | "transcribed"
+  | "sending-to-model"
+  | "reasoning"
+  | "generating-response"
+  | "response-ready";
 
 // Icon map for mode quick actions
 const ICON_MAP: Record<string, React.ReactNode> = {
@@ -232,6 +243,211 @@ const App = () => {
     };
   }, [completion.meetingContextText, completion.meetingContextFiles]);
 
+  const combinedTranscriptions = useMemo(
+    () =>
+      systemAudio.transcriptions.map((item) => ({
+        ...item,
+        source: "system" as const,
+      })),
+    [systemAudio.transcriptions],
+  );
+  const latestLiveTranscript = useMemo(
+    () => combinedTranscriptions[combinedTranscriptions.length - 1],
+    [combinedTranscriptions],
+  );
+
+  const activeAudioSources = useMemo(() => {
+    const sources: string[] = [];
+    if (systemAudio.capturing) sources.push("system");
+    return sources;
+  }, [systemAudio.capturing]);
+
+  const liveStatus = useMemo(
+    () => [
+      {
+        label: "Interviewer",
+        active: systemAudio.capturing,
+        detail: activeAudioSources.length > 0
+          ? activeAudioSources.join("+")
+          : systemAudio.capturing
+          ? systemAudio.audioMode === "auto"
+            ? "auto"
+            : "manual"
+          : "off",
+      },
+      {
+        label: "Screen",
+        active: useScreen,
+        detail: useScreen ? "on" : "off",
+      },
+      {
+        label: "Context",
+        active: meetingContextSummary.active,
+        detail: meetingContextSummary.active
+          ? `${completion.meetingContextFiles.length || 1}`
+          : "off",
+      },
+      {
+        label: "Smart",
+        active: smartMode,
+        detail: smartMode ? "on" : "off",
+      },
+    ],
+    [
+      completion.meetingContextFiles.length,
+      meetingContextSummary.active,
+      activeAudioSources,
+      smartMode,
+      systemAudio.audioMode,
+      systemAudio.capturing,
+      useScreen,
+    ],
+  );
+
+  const captureError = systemAudio.error;
+
+  const [pipelineStage, setPipelineStage] = useState<PipelineStage>("idle");
+  const pipelineTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAssistantCountRef = useRef(0);
+
+  const setPacedPipelineStage = useCallback(
+    (nextStage: PipelineStage, holdMs = 900) => {
+      if (pipelineTimerRef.current) {
+        clearTimeout(pipelineTimerRef.current);
+        pipelineTimerRef.current = null;
+      }
+      setPipelineStage(nextStage);
+      if (
+        nextStage === "transcribed" ||
+        nextStage === "response-ready"
+      ) {
+        pipelineTimerRef.current = setTimeout(() => {
+          setPipelineStage(
+            systemAudio.capturing
+              ? "listening"
+              : "idle",
+          );
+        }, holdMs);
+      }
+    },
+    [systemAudio.capturing],
+  );
+
+  useEffect(() => {
+    const nextStage =
+      systemAudio.stage === "transcribing"
+        ? "transcribing"
+        : systemAudio.stage === "audio-detected"
+          ? "audio-detected"
+          : systemAudio.stage === "transcribed"
+            ? "transcribed"
+            : systemAudio.capturing
+              ? "listening"
+              : "idle";
+    setPacedPipelineStage(nextStage, nextStage === "transcribed" ? 1500 : 900);
+  }, [
+    setPacedPipelineStage,
+    systemAudio.capturing,
+    systemAudio.stage,
+  ]);
+
+  useEffect(() => {
+    if (completion.isLoading) {
+      setPacedPipelineStage(
+        completion.response
+          ? "generating-response"
+          : completion.reasoningContent
+            ? "reasoning"
+            : "sending-to-model",
+      );
+      return;
+    }
+
+    const assistantCount = completion.conversationHistory.filter(
+      (message) => message.role === "assistant",
+    ).length;
+    if (assistantCount > lastAssistantCountRef.current) {
+      lastAssistantCountRef.current = assistantCount;
+      setPacedPipelineStage("response-ready", 1800);
+    }
+  }, [
+    completion.conversationHistory,
+    completion.isLoading,
+    completion.reasoningContent,
+    completion.response,
+    setPacedPipelineStage,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (pipelineTimerRef.current) clearTimeout(pipelineTimerRef.current);
+    },
+    [],
+  );
+
+  const emptyHint = useMemo(() => {
+    if (systemAudio.capturing) {
+      return `Listening via ${activeAudioSources.join(" + ")}`;
+    }
+    return "Turn on system audio, then ask for help anytime";
+  }, [activeAudioSources, systemAudio.capturing]);
+
+  const chatActivityStatus = useMemo(() => {
+    if (completion.isLoading) {
+      if (completion.response && completion.reasoningContent) {
+        return "Generating final response...";
+      }
+      if (completion.response) return "Model is responding...";
+      if (completion.reasoningContent) return "Reasoning...";
+      return "Sending message to model...";
+    }
+
+    switch (pipelineStage) {
+      case "audio-detected":
+        return "Audio detected";
+      case "transcribing":
+        return "Transcribing audio...";
+      case "transcribed":
+        return "Transcription completed";
+      case "response-ready":
+        return "Ready for next input";
+      case "listening":
+        return "Listening...";
+      case "idle":
+        return systemAudio.capturing ? "Listening..." : undefined;
+      default:
+        return undefined;
+    }
+  }, [
+    completion.isLoading,
+    completion.reasoningContent,
+    completion.response,
+    pipelineStage,
+    systemAudio.capturing,
+  ]);
+
+  const emptyActions = useMemo(() => {
+    if (systemAudio.capturing) return null;
+
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-1.5">
+        {!systemAudio.capturing && (
+          <button
+            onClick={() => systemAudio.startCapture()}
+            disabled={systemAudio.isToggling}
+            className="rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-medium text-white shadow-[0_0_18px_rgba(16,185,129,0.18)] transition-colors hover:bg-emerald-400 disabled:cursor-wait disabled:opacity-70"
+          >
+            {systemAudio.isToggling ? "Starting..." : "Start interviewer audio"}
+          </button>
+        )}
+      </div>
+    );
+  }, [
+    systemAudio.capturing,
+    systemAudio.isToggling,
+    systemAudio.startCapture,
+  ]);
+
   const toggleStealth = async () => {
     const next = !stealth;
     try {
@@ -370,7 +586,6 @@ const App = () => {
               break;
             }
             case "toggle_system_audio":
-            case "toggle_recording":
               if (systemAudioRef.current.capturing) {
                 systemAudioRef.current.stopCapture();
               } else {
@@ -498,20 +713,36 @@ const App = () => {
   };
 
   /**
-   * Smart Submit: wraps completion.submitMessage with automatic context gathering.
-   * When Smart mode is ON:
-   *  - Auto-captures a fresh screenshot if Screen is active
-   *  - Prepends recent transcript to the message if Mic is active
+   * Submit with optional Smart enrichment.
+   * Smart mode may add a fresh screenshot, but audio responses continue even
+   * when Smart mode is off.
    */
+  const lastSubmittedTranscriptAtRef = useRef<number>(0);
+  // Turn-aggregation state: buffer the fragments of an in-progress spoken turn
+  // and submit once (after a short idle gap) so one question -> one answer.
+  const turnBufferRef = useRef<{ text: string; timestamp: number }[]>([]);
+  const turnIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const turnStartedAtRef = useRef<number>(0);
+  const lastAutoSubmitAtRef = useRef<number>(0);
   const handleSmartSubmit = useCallback(
-    async (messageText?: string) => {
-      if (!smartMode) {
-        completion.submitMessage?.(messageText, undefined, { reasoning_effort: reasoningEffort, web_search: webSearchEnabled || undefined });
-        return;
+    async (
+      messageText?: string,
+      submitOptions?: { source?: "manual" | "auto" },
+    ) => {
+      const submitSource = submitOptions?.source ?? "manual";
+
+      // A manual (typed) submit ends any in-progress spoken turn so a queued
+      // auto flush can't shadow it with a second answer.
+      if (submitSource === "manual") {
+        turnBufferRef.current = [];
+        if (turnIdleTimerRef.current) {
+          clearTimeout(turnIdleTimerRef.current);
+          turnIdleTimerRef.current = null;
+        }
       }
 
-      // 1. Auto-capture screenshot when Screen toggle is active
-      if (useScreen && !isCapturing) {
+      // 1. Auto-capture screenshot when Smart + Screen are active.
+      if (smartMode && useScreen && !isCapturing) {
         try {
           const { invoke } = await import("@tauri-apps/api/core");
           const monitorIdx = selectedMonitor ?? 0;
@@ -529,85 +760,195 @@ const App = () => {
         }
       }
 
-      // 2. Prepend recent transcript text if Mic is active
-      let enrichedText = messageText || undefined;
-      if (systemAudio.capturing && systemAudio.transcriptions.length > 0) {
-        // Gather last ~5 transcript chunks as context
-        const recentTranscripts = systemAudio.transcriptions
-          .slice(-5)
+      // 2. Keep transcript context hidden from the chat UI and only send fresh
+      // chunks so the same old audio is not replayed every turn.
+      let hiddenTranscriptContext = "";
+      if (systemAudio.capturing && combinedTranscriptions.length > 0) {
+        const now = Date.now();
+        const freshTranscripts = combinedTranscriptions
+          .filter((t) => t.timestamp > lastSubmittedTranscriptAtRef.current)
+          .filter((t) => now - t.timestamp <= LIVE_TRANSCRIPT_CONTEXT_MAX_AGE_MS)
+          .sort((a, b) => a.timestamp - b.timestamp)
+          .slice(-6);
+        const latestFallback =
+          freshTranscripts.length === 0 &&
+          latestLiveTranscript &&
+          now - latestLiveTranscript.timestamp <= 15_000
+            ? [latestLiveTranscript]
+            : [];
+        const transcriptSegments =
+          freshTranscripts.length > 0 ? freshTranscripts : latestFallback;
+
+        hiddenTranscriptContext = transcriptSegments
           .map((t) => t.text)
           .filter(Boolean)
           .join(" ");
-        if (recentTranscripts.trim()) {
-          const prefix = `[Live transcript context]: "${recentTranscripts.trim()}"\n\n`;
-          enrichedText = prefix + (messageText || completion.input || "");
+        if (transcriptSegments.length > 0) {
+          lastSubmittedTranscriptAtRef.current = Math.max(
+            lastSubmittedTranscriptAtRef.current,
+            ...transcriptSegments.map((t) => t.timestamp),
+          );
         }
       }
+
+      const systemState = [
+        `mode=${systemAudio.audioMode}`,
+        `smart_mode=${smartMode ? "on" : "off"}`,
+        `listening=${systemAudio.capturing ? "on" : "off"}`,
+        `response_status=${completion.isLoading ? "busy" : "ready"}`,
+      ].join(", ");
 
       // Small delay so addFiles state propagates before submit
       await new Promise((r) => setTimeout(r, 50));
-      completion.submitMessage?.(enrichedText, undefined, { reasoning_effort: reasoningEffort, web_search: webSearchEnabled || undefined });
+      completion.submitMessage?.(messageText, undefined, {
+        reasoning_effort: reasoningEffort,
+        web_search: webSearchEnabled || undefined,
+        hiddenContext: hiddenTranscriptContext || undefined,
+        systemState,
+        suppressVisibleUserMessage: submitSource === "auto",
+        visibleText: submitSource === "auto" ? "" : undefined,
+      });
     },
-    [smartMode, useScreen, isCapturing, selectedMonitor, systemAudio.capturing, systemAudio.transcriptions, completion, reasoningEffort, webSearchEnabled]
+    [
+      smartMode,
+      useScreen,
+      isCapturing,
+      selectedMonitor,
+      systemAudio.audioMode,
+      systemAudio.capturing,
+      combinedTranscriptions,
+      latestLiveTranscript,
+      completion,
+      reasoningEffort,
+      webSearchEnabled,
+    ],
   );
 
   // ── Auto-respond logic based on audio listen mode ─────────────────
-  const AUTO_TRIGGER_COOLDOWN_MS = 8_000;
+  const AUTO_FALLBACK_MIN_CHARS = 12;
+  // Auto mode: wait this long after the last fragment before answering, so a
+  // paused question is captured whole (one question -> one answer).
+  const AUTO_AGGREGATION_IDLE_MS = 1_300;
+  // Hard flush for a non-stop talker; matches the Rust ~8s force-emit cap.
+  const AUTO_AGGREGATION_MAX_MS = 8_000;
+  // Anti-thrash: don't abort/replace a running answer more than once per window.
+  const AUTO_SUPERSEDE_MIN_GAP_MS = 800;
+  // General (trigger-phrase) mode keeps its simple one-at-a-time cooldown.
+  const AUTO_TRIGGER_COOLDOWN_MS = 3_000;
   const lastAutoTriggerRef = useRef<number>(0);
-  const lastProcessedTranscriptIdx = useRef<number>(0);
+  const lastProcessedTranscriptAtRef = useRef<number>(0);
   const pendingAutoTriggerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    if (!systemAudio.capturing || !smartMode) return;
-    if (completion.isLoading) return;
-
-    const transcripts = systemAudio.transcriptions;
-    if (transcripts.length === 0) return;
-    // Only process new transcriptions
-    if (transcripts.length <= lastProcessedTranscriptIdx.current) return;
-
-    const newTranscripts = transcripts.slice(lastProcessedTranscriptIdx.current);
-
-    // Cooldown: don't auto-trigger more than once every 8 seconds.
-    // If a trigger is detected during cooldown, queue one delayed submit
-    // instead of dropping it.
+  // Flush the buffered spoken turn as a single AI request. If an answer is
+  // already streaming (a follow-up question), replace it: abort and answer the
+  // latest. Latest-ref pattern so pending timers always call the current fn.
+  const flushTurnRef = useRef<() => void>(() => {});
+  const flushTurn = () => {
+    if (turnIdleTimerRef.current) {
+      clearTimeout(turnIdleTimerRef.current);
+      turnIdleTimerRef.current = null;
+    }
+    const buffer = turnBufferRef.current;
+    if (buffer.length === 0) {
+      turnStartedAtRef.current = 0;
+      return;
+    }
+    const hasQuestion = buffer.some((b) => isQuestion(b.text));
+    const combinedChars = buffer.reduce((n, b) => n + b.text.trim().length, 0);
+    if (!hasQuestion && combinedChars < AUTO_FALLBACK_MIN_CHARS) {
+      turnBufferRef.current = [];
+      turnStartedAtRef.current = 0;
+      return;
+    }
     const now = Date.now();
-    const cooldownRemaining = AUTO_TRIGGER_COOLDOWN_MS - (now - lastAutoTriggerRef.current);
+    // A follow-up wants to replace the in-progress answer, but one just started
+    // — wait a beat and re-check instead of thrashing. Keep the buffer.
+    if (
+      completionRef.current?.isLoading &&
+      now - lastAutoSubmitAtRef.current < AUTO_SUPERSEDE_MIN_GAP_MS
+    ) {
+      turnIdleTimerRef.current = setTimeout(
+        () => flushTurnRef.current(),
+        AUTO_AGGREGATION_IDLE_MS,
+      );
+      return;
+    }
+    if (completionRef.current?.isLoading) {
+      completionRef.current.stopGeneration?.();
+    }
+    turnBufferRef.current = [];
+    turnStartedAtRef.current = 0;
+    lastAutoSubmitAtRef.current = now;
+    handleSmartSubmit(
+      hasQuestion
+        ? "Answer the latest question from the conversation."
+        : "Respond to the latest live conversation turn.",
+      { source: "auto" },
+    );
+  };
+  flushTurnRef.current = flushTurn;
 
-    const scheduleDelayedSubmit = (prompt: string) => {
-      if (pendingAutoTriggerTimeoutRef.current) return;
-      pendingAutoTriggerTimeoutRef.current = setTimeout(() => {
-        pendingAutoTriggerTimeoutRef.current = null;
-        if (completionRef.current?.isLoading) return;
-        lastAutoTriggerRef.current = Date.now();
-        handleSmartSubmit(prompt);
-      }, cooldownRemaining);
-    };
+  useEffect(() => {
+    if (!systemAudio.capturing) return;
+
+    const now = Date.now();
+    const newTranscripts = combinedTranscriptions
+      .filter((t) => t.timestamp > lastProcessedTranscriptAtRef.current)
+      .filter((t) => now - t.timestamp <= LIVE_TRANSCRIPT_CONTEXT_MAX_AGE_MS);
+    if (newTranscripts.length === 0) return;
+
+    // Always advance the processed pointer, even while an answer is streaming,
+    // so segments aren't re-evaluated (and re-answered) after it finishes.
+    lastProcessedTranscriptAtRef.current = Math.max(
+      lastProcessedTranscriptAtRef.current,
+      ...newTranscripts.map((t) => t.timestamp),
+    );
 
     if (systemAudio.audioMode === "auto") {
-      // Auto mode: check if any new transcription contains a question
-      const questionTranscript = newTranscripts.find((t) => isQuestion(t.text));
-      if (questionTranscript) {
-        if (cooldownRemaining > 0) {
-          scheduleDelayedSubmit("Answer the latest question from the conversation.");
-        } else {
-          if (pendingAutoTriggerTimeoutRef.current) {
-            clearTimeout(pendingAutoTriggerTimeoutRef.current);
-            pendingAutoTriggerTimeoutRef.current = null;
-          }
-          lastAutoTriggerRef.current = now;
-          handleSmartSubmit("Answer the latest question from the conversation.");
+      // Buffer meaningful fragments and (re)arm the idle debounce. Consecutive
+      // fragments within the window merge into one turn; flushTurn submits once
+      // and supersedes any in-progress answer on a follow-up.
+      let added = false;
+      for (const t of newTranscripts) {
+        const text = t.text.trim();
+        if (!text) continue;
+        if (isQuestion(t.text) || text.length >= AUTO_FALLBACK_MIN_CHARS) {
+          turnBufferRef.current.push({ text: t.text, timestamp: t.timestamp });
+          added = true;
         }
       }
+      if (!added) return;
+
+      if (turnStartedAtRef.current === 0) turnStartedAtRef.current = now;
+      if (turnIdleTimerRef.current) clearTimeout(turnIdleTimerRef.current);
+      if (now - turnStartedAtRef.current >= AUTO_AGGREGATION_MAX_MS) {
+        flushTurnRef.current();
+      } else {
+        turnIdleTimerRef.current = setTimeout(
+          () => flushTurnRef.current(),
+          AUTO_AGGREGATION_IDLE_MS,
+        );
+      }
     } else if (systemAudio.audioMode === "general") {
-      // General mode: check for verbal trigger phrases
+      // General mode: verbal trigger phrases, one answer at a time (no supersede).
+      if (completionRef.current?.isLoading) return;
+      const cooldownRemaining =
+        AUTO_TRIGGER_COOLDOWN_MS - (now - lastAutoTriggerRef.current);
+      const scheduleDelayedSubmit = (prompt: string) => {
+        if (pendingAutoTriggerTimeoutRef.current) return;
+        pendingAutoTriggerTimeoutRef.current = setTimeout(() => {
+          pendingAutoTriggerTimeoutRef.current = null;
+          if (completionRef.current?.isLoading) return;
+          lastAutoTriggerRef.current = Date.now();
+          handleSmartSubmit(prompt, { source: "auto" });
+        }, Math.max(0, cooldownRemaining));
+      };
       for (const t of newTranscripts) {
         const trigger = detectTriggerPhrase(t.text);
         if (trigger) {
-          // Remove the trigger phrase from the transcript entry
           const cleaned = stripTriggerPhrase(t.text, trigger);
           if (cleaned && cleaned !== t.text) {
-            // Mutate in place so the submitted context doesn't include "give a response"
+            // Mutate in place so the submitted context omits "give a response".
             t.text = cleaned;
           }
           if (cooldownRemaining > 0) {
@@ -618,20 +959,33 @@ const App = () => {
               pendingAutoTriggerTimeoutRef.current = null;
             }
             lastAutoTriggerRef.current = now;
-            handleSmartSubmit("Based on the conversation so far, provide a helpful response.");
+            handleSmartSubmit("Based on the conversation so far, provide a helpful response.", {
+              source: "auto",
+            });
           }
           break;
         }
       }
     }
-
-    lastProcessedTranscriptIdx.current = transcripts.length;
-  }, [systemAudio.transcriptions.length, systemAudio.capturing, systemAudio.audioMode, smartMode, completion.isLoading, handleSmartSubmit]);
+  }, [
+    combinedTranscriptions,
+    systemAudio.capturing,
+    systemAudio.audioMode,
+    handleSmartSubmit,
+  ]);
 
   // Reset transcript index when capture stops
   useEffect(() => {
     if (!systemAudio.capturing) {
-      lastProcessedTranscriptIdx.current = 0;
+      lastProcessedTranscriptAtRef.current = 0;
+      lastSubmittedTranscriptAtRef.current = 0;
+      turnBufferRef.current = [];
+      turnStartedAtRef.current = 0;
+      lastAutoSubmitAtRef.current = 0;
+      if (turnIdleTimerRef.current) {
+        clearTimeout(turnIdleTimerRef.current);
+        turnIdleTimerRef.current = null;
+      }
       if (pendingAutoTriggerTimeoutRef.current) {
         clearTimeout(pendingAutoTriggerTimeoutRef.current);
         pendingAutoTriggerTimeoutRef.current = null;
@@ -785,9 +1139,13 @@ const App = () => {
               conversationHistory={completion.conversationHistory}
               isLoading={completion.isLoading}
               error={completion.error}
+              activityStatus={chatActivityStatus}
               reasoningContent={completion.reasoningContent}
               sources={completion.sources}
               searchQuery={completion.searchQuery}
+              emptyHint={emptyHint}
+              emptyActions={emptyActions}
+              liveTranscript={latestLiveTranscript?.text}
             />
           )}
           {activeTab === "threads" && (
@@ -816,9 +1174,10 @@ const App = () => {
           )}
           {activeTab === "transcript" && (
             <TranscriptPanel
-              transcriptions={systemAudio.transcriptions}
+              transcriptions={combinedTranscriptions}
               capturing={systemAudio.capturing}
               isProcessing={systemAudio.isProcessing}
+              activeSources={activeAudioSources}
             />
           )}
         </div>
@@ -826,6 +1185,64 @@ const App = () => {
         {/* ─── Compact Footer: Input + Toolbar (hidden on threads tab) ─── */}
         {activeTab !== "threads" && (
         <div className="shrink-0 bg-[#1f2023]/92 border-t border-white/[0.07]">
+          <div className="flex flex-wrap items-center gap-1 border-b border-white/[0.06] px-2.5 py-1.5">
+            <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-zinc-500">
+              Live
+            </span>
+            {liveStatus.map((item) => (
+              <span
+                key={item.label}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] ${
+                  item.active
+                    ? "bg-emerald-500/15 text-emerald-200"
+                    : "bg-white/[0.045] text-zinc-500"
+                }`}
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    item.active ? "bg-emerald-400" : "bg-zinc-600"
+                  }`}
+                />
+                {item.label}
+                <span className="opacity-70">{item.detail}</span>
+              </span>
+            ))}
+            <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-white/[0.045] px-2 py-0.5 text-[10px] text-zinc-300">
+              <span className={`size-1.5 rounded-full ${
+                pipelineStage === "response-ready"
+                  ? "bg-emerald-400"
+                  : pipelineStage === "reasoning"
+                    ? "bg-fuchsia-400"
+                    : pipelineStage === "sending-to-model"
+                      ? "bg-blue-400"
+                  : pipelineStage === "generating-response"
+                    ? "bg-cyan-400"
+                    : pipelineStage === "transcribing"
+                      ? "bg-amber-400"
+                      : pipelineStage === "audio-detected"
+                        ? "bg-sky-400"
+                        : pipelineStage === "transcribed"
+                          ? "bg-violet-400"
+                          : "bg-zinc-500"
+              }`} />
+              {pipelineStage === "audio-detected" && "Audio detected"}
+              {pipelineStage === "transcribing" && "Transcription in progress"}
+              {pipelineStage === "transcribed" && "Transcription completed"}
+              {pipelineStage === "sending-to-model" && "Sending to model"}
+              {pipelineStage === "reasoning" && "Reasoning"}
+              {pipelineStage === "generating-response" && "Generating response"}
+              {pipelineStage === "response-ready" && "Response ready"}
+              {pipelineStage === "listening" && "Listening"}
+              {pipelineStage === "idle" && "Ready"}
+            </span>
+          </div>
+
+          {captureError && (
+            <div className="border-b border-red-400/15 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-200">
+              {captureError}
+            </div>
+          )}
+
           {showContextPanel && (
             <div className="border-b border-white/[0.07] bg-black/20 px-2.5 py-2.5">
               <div className="flex items-center justify-between gap-2 mb-2">
@@ -963,6 +1380,7 @@ const App = () => {
             {/* Voice / Audio Mode */}
             <AudioModePicker
               capturing={systemAudio.capturing}
+              isToggling={systemAudio.isToggling}
               audioMode={systemAudio.audioMode}
               onToggleCapture={() => systemAudio.capturing ? systemAudio.stopCapture() : systemAudio.startCapture()}
               onSetMode={systemAudio.setAudioMode}

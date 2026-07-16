@@ -21,6 +21,7 @@ interface ChatAreaProps {
   conversationHistory: ChatMessage[];
   isLoading: boolean;
   error: string | null;
+  activityStatus?: string;
   /** Quick actions shown only when conversation is empty */
   quickActions?: QuickAction[];
   onQuickAction?: (prompt: string) => void;
@@ -30,6 +31,12 @@ interface ChatAreaProps {
   sources?: string[];
   /** Live web search query indicator */
   searchQuery?: string;
+  /** Context-aware empty-state guidance for the live session */
+  emptyHint?: string;
+  /** Primary setup actions shown before the conversation starts */
+  emptyActions?: ReactNode;
+  /** Latest live transcript segment shown separately from chat history */
+  liveTranscript?: string;
 }
 
 export const ChatArea = ({
@@ -37,15 +44,21 @@ export const ChatArea = ({
   conversationHistory,
   isLoading,
   error,
+  activityStatus,
   quickActions,
   onQuickAction,
   reasoningContent,
   sources,
   searchQuery,
+  emptyHint = "Ask about your screen or conversation",
+  emptyActions,
+  liveTranscript,
 }: ChatAreaProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const streamingRef = useRef<HTMLDivElement>(null);
   const [autoScroll, setAutoScroll] = useState(true);
   const prevIsLoadingRef = useRef(false);
+  const prevResponseEmptyRef = useRef(true);
   const [reasoningExpanded, setReasoningExpanded] = useState(true);
 
   // Get the radix scroll viewport element
@@ -69,50 +82,78 @@ export const ChatArea = ({
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  // When streaming completes, scroll to the latest user question
+  // When streaming completes, keep the just-finished answer top-aligned (the
+  // streaming block was top-aligned; realign to the now-rendered assistant
+  // message so it doesn't jump).
   useEffect(() => {
     const wasLoading = prevIsLoadingRef.current;
     prevIsLoadingRef.current = isLoading;
 
+    if (!autoScroll) return;
     // Detect streaming complete: was loading, now not loading, and response cleared
     if (wasLoading && !isLoading && !response) {
-      // Use setTimeout to ensure DOM is fully updated with the new assistant message
+      // setTimeout so the DOM has the newly-appended assistant message
       setTimeout(() => {
         const viewport = getViewport();
         if (!viewport) return;
-        // Find the last user message element
-        const userMessages = viewport.querySelectorAll("[data-role='user']");
-        const lastUserMsg = userMessages[userMessages.length - 1] as HTMLElement | undefined;
-        if (lastUserMsg) {
-          // Calculate offset and scroll directly (scrollIntoView doesn't work well in Radix ScrollArea)
+        // Align the newest ASSISTANT answer's top (auto user messages are hidden)
+        const assistantMessages = viewport.querySelectorAll("[data-role='assistant']");
+        const lastAssistantMsg = assistantMessages[assistantMessages.length - 1] as
+          | HTMLElement
+          | undefined;
+        if (lastAssistantMsg) {
+          // Offset-scroll (scrollIntoView is unreliable in Radix ScrollArea)
           const containerRect = viewport.getBoundingClientRect();
-          const msgRect = lastUserMsg.getBoundingClientRect();
+          const msgRect = lastAssistantMsg.getBoundingClientRect();
           const scrollOffset = msgRect.top - containerRect.top + viewport.scrollTop - 8;
           viewport.scrollTo({ top: Math.max(0, scrollOffset), behavior: "smooth" });
         }
       }, 100);
       return;
     }
-  }, [isLoading, response, getViewport]);
+  }, [isLoading, response, autoScroll, getViewport]);
 
-  // Auto-scroll to bottom while streaming (if enabled)
+  // When a new answer starts streaming, align its TOP to the viewport so it's
+  // read from the beginning (instead of pinning to the bottom); it then grows
+  // downward from that top-aligned start.
   useEffect(() => {
-    if (!autoScroll || !response) return;
-    const el = getViewport();
-    if (el) {
-      el.scrollTop = el.scrollHeight;
-    }
+    const wasEmpty = prevResponseEmptyRef.current;
+    prevResponseEmptyRef.current = !response;
+    if (!autoScroll) return;
+    if (!(wasEmpty && response)) return;
+    setTimeout(() => {
+      const viewport = getViewport();
+      const el = streamingRef.current;
+      if (!viewport || !el) return;
+      const containerRect = viewport.getBoundingClientRect();
+      const elRect = el.getBoundingClientRect();
+      const scrollOffset = elRect.top - containerRect.top + viewport.scrollTop - 8;
+      viewport.scrollTo({ top: Math.max(0, scrollOffset), behavior: "smooth" });
+    }, 50);
   }, [response, autoScroll, getViewport]);
 
+  const visibleConversationHistory = conversationHistory.filter(
+    (message) =>
+      !message.ui_hidden &&
+      !/^\[(Live transcript context|Current transcript|System state)\]/i.test(
+        message.content.trim(),
+      ),
+  );
   const hasContent =
-    response || conversationHistory.length > 0 || isLoading || error;
+    response ||
+    visibleConversationHistory.length > 0 ||
+    isLoading ||
+    error ||
+    activityStatus ||
+    liveTranscript;
 
   if (!hasContent) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-4 gap-3">
         <p className="text-xs text-zinc-500 select-none">
-          Ask about your screen or conversation
+          {emptyHint}
         </p>
+        {emptyActions}
         {quickActions && quickActions.length > 0 && (
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             {quickActions.map((action) => (
@@ -134,12 +175,31 @@ export const ChatArea = ({
   return (
     <ScrollArea ref={scrollRef} className="flex-1 min-h-0 overflow-hidden">
       <div className="px-2 min-[500px]:px-3 py-2 space-y-2 max-w-full overflow-hidden">
+        {activityStatus && (
+          <div className="flex items-center gap-2 rounded-md border border-white/[0.07] bg-white/[0.035] px-2 py-1.5 text-[11px] text-zinc-300">
+            <span className="relative flex size-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-300/70" />
+              <span className="relative inline-flex size-1.5 rounded-full bg-emerald-300" />
+            </span>
+            <span>{activityStatus}</span>
+          </div>
+        )}
+
+        {liveTranscript && (
+          <div className="rounded-md border border-emerald-400/15 bg-emerald-400/[0.06] px-2 py-1.5 text-[11px] text-emerald-200">
+            <span className="mr-1.5 font-medium text-emerald-300">
+              Live transcript
+            </span>
+            <span>{liveTranscript}</span>
+          </div>
+        )}
+
         {/* All conversation messages */}
-        {conversationHistory
+        {visibleConversationHistory
           .filter((_, index) => {
             // Skip the latest assistant message if we're showing streaming response
-            if (response && index === conversationHistory.length - 1) {
-              return conversationHistory[index].role !== "assistant";
+            if (response && index === visibleConversationHistory.length - 1) {
+              return visibleConversationHistory[index].role !== "assistant";
             }
             return true;
           })
@@ -217,7 +277,11 @@ export const ChatArea = ({
 
         {/* Streaming response */}
         {response && (
-          <div className="overlay-response prose prose-invert prose-sm max-w-none">
+          <div
+            ref={streamingRef}
+            data-role="assistant-streaming"
+            className="overlay-response prose prose-invert prose-sm max-w-none"
+          >
             <Markdown isStreaming={isLoading}>{response}</Markdown>
           </div>
         )}

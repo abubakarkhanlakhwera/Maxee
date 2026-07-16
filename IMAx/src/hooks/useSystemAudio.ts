@@ -29,7 +29,10 @@ const DEFAULT_VAD_CONFIG: VadConfig = {
   hop_size: 1024,
   sensitivity_rms: 0.012,
   peak_threshold: 0.035,
-  silence_chunks: 45,
+  // ~0.68s of silence ends a turn (32 * 1024/48000). Long enough to ride over
+  // normal mid-sentence/thinking pauses; the frontend turn debounce (~1.3s) is
+  // the real turn boundary, this just reduces source fragmentation.
+  silence_chunks: 32,
   min_speech_chunks: 7,
   pre_speech_chunks: 12,
   noise_gate_threshold: 0.003,
@@ -42,15 +45,58 @@ interface AudioTranscription {
   model: string;
 }
 
+const STALE_TRANSCRIPTION_RESULT_MS = 60_000;
+
 /** Audio listening mode — Auto detects questions, General responds on trigger phrase */
 export type AudioListenMode = "auto" | "general";
+export type TranscriptionStage =
+  | "idle"
+  | "listening"
+  | "audio-detected"
+  | "transcribing"
+  | "transcribed";
 
 export type UseSystemAudioReturn = ReturnType<typeof useSystemAudio>;
+
+type StoredApiKeyRecord = {
+  provider_key?: string;
+  api_key?: string;
+  is_active?: boolean;
+};
+
+const SELECTED_AUDIO_DEVICE_KEY = "imax_audio_device_id";
+
+const getStoredApiKeyForProvider = (
+  raw: string | null,
+  provider: string,
+): string => {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const match = parsed.find(
+        (entry: StoredApiKeyRecord) =>
+          entry?.provider_key === provider &&
+          entry?.is_active !== false &&
+          typeof entry?.api_key === "string",
+      );
+      return match?.api_key?.trim() || "";
+    }
+    if (parsed && typeof parsed === "object") {
+      const value = (parsed as Record<string, unknown>)[provider];
+      return typeof value === "string" ? value.trim() : "";
+    }
+  } catch {
+    // Ignore malformed localStorage values.
+  }
+  return "";
+};
 
 // ── Hook ────────────────────────────────────────────────────────────────
 
 export function useSystemAudio() {
   const [capturing, setCapturing] = useState(false);
+  const [isToggling, setIsToggling] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [lastTranscription, setLastTranscription] = useState("");
   const [transcriptions, setTranscriptions] = useState<
@@ -62,6 +108,7 @@ export function useSystemAudio() {
   const [isContinuousMode, setIsContinuousMode] = useState(false);
   const [isRecordingInContinuousMode, setIsRecordingInContinuousMode] =
     useState(false);
+  const [stage, setStage] = useState<TranscriptionStage>("idle");
 
   // Audio listen mode: "auto" (detect questions) or "general" (respond on trigger)
   const [audioMode, setAudioModeState] = useState<AudioListenMode>(() => {
@@ -73,6 +120,11 @@ export function useSystemAudio() {
   });
 
   const abortControllerRef = useRef<AbortController | null>(null);
+  const transcriptionSequenceRef = useRef(0);
+  const latestAcceptedSequenceRef = useRef(0);
+  const inFlightTranscriptionsRef = useRef(0);
+  const captureGenerationRef = useRef(0);
+  const stageResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Ref mirrors the `capturing` state so the speech-detected listener
   // (registered once on mount) always reads the latest value without
@@ -86,8 +138,18 @@ export function useSystemAudio() {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
         return await invoke<T>(cmd, args);
-      } catch {
-        throw new Error(`Tauri command "${cmd}" failed or not available`);
+      } catch (err) {
+        const detail =
+          err instanceof Error
+            ? err.message
+            : typeof err === "string"
+              ? err
+              : JSON.stringify(err);
+        throw new Error(
+          detail
+            ? `Tauri command "${cmd}" failed: ${detail}`
+            : `Tauri command "${cmd}" failed`,
+        );
       }
     },
     [],
@@ -112,7 +174,20 @@ export function useSystemAudio() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem("imax_vad_config");
-      if (saved) setVadConfig(JSON.parse(saved));
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<VadConfig>;
+        setVadConfig({
+          ...DEFAULT_VAD_CONFIG,
+          ...parsed,
+          // Roll legacy defaults forward (45 = original, 24 = too-aggressive
+          // release that fragmented questions) to the current default, while
+          // preserving any genuinely user-customized value.
+          silence_chunks:
+            parsed.silence_chunks === 45 || parsed.silence_chunks === 24
+              ? DEFAULT_VAD_CONFIG.silence_chunks
+              : parsed.silence_chunks ?? DEFAULT_VAD_CONFIG.silence_chunks,
+        });
+      }
     } catch {
       // ignore
     }
@@ -124,6 +199,40 @@ export function useSystemAudio() {
     const unlisteners: (() => void)[] = [];
 
     (async () => {
+      try {
+        const isCapturing = await tauriInvoke<boolean>("get_capture_status");
+        capturingRef.current = isCapturing;
+        setCapturing(isCapturing);
+      } catch {
+        // Ignore status sync failures outside Tauri.
+      }
+
+      unlisteners.push(
+        await tauriListen("capture-started", () => {
+          capturingRef.current = true;
+          setCapturing(true);
+          setStage("listening");
+          setError("");
+        }),
+      );
+      unlisteners.push(
+        await tauriListen("capture-stopped", () => {
+          capturingRef.current = false;
+          captureGenerationRef.current += 1;
+          inFlightTranscriptionsRef.current = 0;
+          setCapturing(false);
+          setIsProcessing(false);
+          setIsContinuousMode(false);
+          setIsRecordingInContinuousMode(false);
+          setRecordingProgress(0);
+          setStage("idle");
+        }),
+      );
+      unlisteners.push(
+        await tauriListen("speech-start", () => {
+          setStage("audio-detected");
+        }),
+      );
       unlisteners.push(
         await tauriListen("recording-progress", (payload) => {
           setRecordingProgress(payload as number);
@@ -157,8 +266,11 @@ export function useSystemAudio() {
 
     return () => {
       unlisteners.forEach((u) => u());
+      if (stageResetTimerRef.current) {
+        clearTimeout(stageResetTimerRef.current);
+      }
     };
-  }, [tauriListen]);
+  }, [tauriInvoke, tauriListen]);
 
   // ── Helpers: read STT config from localStorage ─────────────────────
 
@@ -204,17 +316,22 @@ export function useSystemAudio() {
     if (!apiKey) {
       try {
         const savedKeys = localStorage.getItem("imax_api_keys");
-        if (savedKeys) {
-          const keys = JSON.parse(savedKeys);
-          // Map: backend "openai" → keys["openai"], "groq" → keys["groq"]
-          apiKey = keys[provider] || "";
-        }
+        apiKey = getStoredApiKeyForProvider(savedKeys, provider);
       } catch {
         /* ignore */
       }
     }
 
     return { provider, apiKey, model };
+  }, []);
+
+  const getSelectedAudioDeviceId = useCallback((): string | null => {
+    try {
+      const selected = localStorage.getItem(SELECTED_AUDIO_DEVICE_KEY);
+      return selected?.trim() || null;
+    } catch {
+      return null;
+    }
   }, []);
 
   // ── Speech detection → transcription pipeline ─────────────────────
@@ -235,8 +352,13 @@ export function useSystemAudio() {
           }
 
           const base64Audio = payload as string;
+          const detectedAt = Date.now();
+          const sequence = ++transcriptionSequenceRef.current;
+          const captureGeneration = captureGenerationRef.current;
           console.debug(`[STT] speech detected (${Math.round(base64Audio.length / 1024)}KB)`);
+          inFlightTranscriptionsRef.current += 1;
           setIsProcessing(true);
+          setStage("transcribing");
 
           try {
             // Read user's STT provider + API key + model from localStorage
@@ -264,13 +386,37 @@ export function useSystemAudio() {
 
             if (result.text?.trim()) {
               const text = result.text.trim();
+              const resultAgeMs = Date.now() - detectedAt;
+              if (
+                captureGeneration !== captureGenerationRef.current ||
+                !capturingRef.current
+              ) {
+                console.debug("[STT] ignoring transcription from inactive capture session");
+                return;
+              }
+              if (resultAgeMs > STALE_TRANSCRIPTION_RESULT_MS) {
+                console.warn(
+                  `[STT] dropping stale transcription result (${Math.round(resultAgeMs / 1000)}s old)`,
+                );
+                return;
+              }
               console.debug("[STT] transcription received");
-              setLastTranscription(text);
               setTranscriptions((prev) => [
                 ...prev,
-                { text, timestamp: Date.now() },
+                { text, timestamp: detectedAt },
               ]);
+              if (sequence >= latestAcceptedSequenceRef.current) {
+                latestAcceptedSequenceRef.current = sequence;
+                setLastTranscription(text);
+              }
               setError("");
+              setStage("transcribed");
+              if (stageResetTimerRef.current) {
+                clearTimeout(stageResetTimerRef.current);
+              }
+              stageResetTimerRef.current = setTimeout(() => {
+                if (capturingRef.current) setStage("listening");
+              }, 1500);
             } else {
               console.warn("[STT] empty transcription received");
               setError("Empty transcription received");
@@ -281,7 +427,11 @@ export function useSystemAudio() {
             console.error(`[STT] transcription error: ${msg}`);
             setError(msg);
           } finally {
-            setIsProcessing(false);
+            inFlightTranscriptionsRef.current = Math.max(
+              0,
+              inFlightTranscriptionsRef.current - 1,
+            );
+            setIsProcessing(inFlightTranscriptionsRef.current > 0);
           }
         },
       );
@@ -295,6 +445,7 @@ export function useSystemAudio() {
   // ── Start capture ─────────────────────────────────────────────────
 
   const startCapture = useCallback(async () => {
+    setIsToggling(true);
     try {
       setError("");
 
@@ -317,36 +468,50 @@ export function useSystemAudio() {
       }
 
       const isContinuous = !vadConfig.enabled;
-      capturingRef.current = true;
-      setCapturing(true);
-      setIsContinuousMode(isContinuous);
-      setRecordingProgress(0);
+      captureGenerationRef.current += 1;
+      setTranscriptions([]);
+      setLastTranscription("");
+      latestAcceptedSequenceRef.current = 0;
       console.debug(`[STT] starting capture (mode=${isContinuous ? 'continuous' : 'vad'}, provider=${provider})`);
 
-      if (isContinuous) {
-        setIsRecordingInContinuousMode(false);
-        return;
-      }
-
-      // VAD mode — start immediately
+      // Force-stop any stale native task first so the UI toggle can recover
+      // from desynced frontend/backend capture state.
       await tauriInvoke("stop_system_audio_capture");
       await tauriInvoke("start_system_audio_capture", {
         vadConfig,
-        deviceId: null,
+        deviceId: getSelectedAudioDeviceId(),
       });
+      const nativeCapturing = await tauriInvoke<boolean>("get_capture_status");
+      if (!nativeCapturing) {
+        throw new Error("System audio did not start. Check your playback device and try again.");
+      }
+
+      capturingRef.current = true;
+      setCapturing(true);
+      setStage("listening");
+      setIsContinuousMode(isContinuous);
+      setRecordingProgress(0);
+      if (isContinuous) {
+        setIsRecordingInContinuousMode(false);
+      }
       console.debug("[STT] audio capture started");
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(`[STT] startCapture error: ${msg}`);
       capturingRef.current = false;
+      captureGenerationRef.current += 1;
+      inFlightTranscriptionsRef.current = 0;
       setCapturing(false);
       setError(msg);
+    } finally {
+      setIsToggling(false);
     }
-  }, [vadConfig, tauriInvoke, getSttConfig]);
+  }, [vadConfig, tauriInvoke, getSttConfig, getSelectedAudioDeviceId]);
 
   // ── Stop capture ──────────────────────────────────────────────────
 
   const stopCapture = useCallback(async () => {
+    setIsToggling(true);
     try {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
@@ -354,9 +519,15 @@ export function useSystemAudio() {
       }
 
       await tauriInvoke("stop_system_audio_capture");
+      const nativeCapturing = await tauriInvoke<boolean>("get_capture_status");
+      if (nativeCapturing) {
+        throw new Error("System audio is still active. Try stopping it again.");
+      }
       console.debug("[STT] audio capture stopped");
 
       capturingRef.current = false;
+      captureGenerationRef.current += 1;
+      inFlightTranscriptionsRef.current = 0;
       setCapturing(false);
       setIsProcessing(false);
       setIsContinuousMode(false);
@@ -364,8 +535,11 @@ export function useSystemAudio() {
       setRecordingProgress(0);
       setLastTranscription("");
       setError("");
+      setStage("idle");
     } catch (err) {
       setError(`Failed to stop: ${err}`);
+    } finally {
+      setIsToggling(false);
     }
   }, [tauriInvoke]);
 
@@ -377,12 +551,12 @@ export function useSystemAudio() {
       setError("");
       await tauriInvoke("start_system_audio_capture", {
         vadConfig,
-        deviceId: null,
+        deviceId: getSelectedAudioDeviceId(),
       });
     } catch (err) {
       setError(`Failed to start recording: ${err}`);
     }
-  }, [vadConfig, tauriInvoke]);
+  }, [vadConfig, tauriInvoke, getSelectedAudioDeviceId]);
 
   const stopContinuousRecording = useCallback(async () => {
     try {
@@ -424,6 +598,7 @@ export function useSystemAudio() {
   const clearTranscriptions = useCallback(() => {
     setTranscriptions([]);
     setLastTranscription("");
+    latestAcceptedSequenceRef.current = 0;
   }, []);
 
   const setAudioMode = useCallback((mode: AudioListenMode) => {
@@ -436,6 +611,7 @@ export function useSystemAudio() {
   return {
     // State
     capturing,
+    isToggling,
     isProcessing,
     lastTranscription,
     transcriptions,
@@ -445,6 +621,7 @@ export function useSystemAudio() {
     isContinuousMode,
     isRecordingInContinuousMode,
     audioMode,
+    stage,
 
     // Actions
     startCapture,
