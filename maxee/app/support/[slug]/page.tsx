@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   AlertTriangle,
@@ -11,6 +12,9 @@ import {
 } from "lucide-react";
 
 import { ContactSupportForm } from "@/app/support/ContactSupportForm";
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
 
 const SUPPORT_EMAIL = "abubakarkhanlakhwara@gmail.com";
 
@@ -76,6 +80,25 @@ export function generateStaticParams() {
   return Object.keys(SUPPORT_PAGES).map((slug) => ({ slug }));
 }
 
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const page = SUPPORT_PAGES[slug as SupportSlug];
+
+  if (!page) {
+    return {};
+  }
+
+  return createPageMetadata({
+    title: `${page.title} - maxee Support`,
+    description: page.description,
+    path: `/support/${slug}`,
+  });
+}
+
 export default async function SupportPage({
   params,
 }: {
@@ -91,6 +114,8 @@ export default async function SupportPage({
   if (slug === "contact-us") {
     return (
       <main className="site-shell">
+        <Navbar />
+
         <section className="site-container pb-24 pt-28">
           <Link
             href="/"
@@ -177,12 +202,16 @@ export default async function SupportPage({
             </aside>
           </div>
         </section>
+
+        <SiteFooter />
       </main>
     );
   }
 
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container max-w-4xl pb-24 pt-28">
         <Link
           href="/"
@@ -210,6 +239,8 @@ export default async function SupportPage({
           </ul>
         </section>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }

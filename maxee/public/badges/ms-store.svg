@@ -1,0 +1,33 @@
+<!-- Placeholder badge — replace with the official asset from Microsoft brand resources before launch. -->
+<svg viewBox="0 0 200 60" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Get it from Microsoft Store">
+  <title>Get it from Microsoft Store</title>
+
+  <!-- Background pill -->
+  <rect width="200" height="60" rx="8" ry="8" fill="#111111"/>
+
+  <!-- Microsoft four-square logo mark -->
+  <!-- Top-left square: red -->
+  <rect x="14" y="17" width="11" height="11" fill="#F25022"/>
+  <!-- Top-right square: green -->
+  <rect x="27" y="17" width="11" height="11" fill="#7FBA00"/>
+  <!-- Bottom-left square: blue -->
+  <rect x="14" y="30" width="11" height="11" fill="#00A4EF"/>
+  <!-- Bottom-right square: yellow -->
+  <rect x="27" y="30" width="11" height="11" fill="#FFB900"/>
+
+  <!-- "GET IT FROM" label -->
+  <text x="52" y="28"
+        font-family="Segoe UI, sans-serif"
+        font-size="8"
+        font-weight="400"
+        letter-spacing="1.2"
+        fill="#FFFFFF"
+        opacity="0.85">GET IT FROM</text>
+
+  <!-- "Microsoft Store" label -->
+  <text x="52" y="44"
+        font-family="Segoe UI, sans-serif"
+        font-size="14"
+        font-weight="600"
+        fill="#FFFFFF">Microsoft Store</text>
+</svg>

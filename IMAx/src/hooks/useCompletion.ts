@@ -7,7 +7,6 @@ import {
   getFileSizeLimit,
   formatFileSize,
   MAX_FILES,
-  MAX_CONTEXT_MESSAGES,
   ATTACHMENT_RECENCY_LIMIT,
   isAllowedContextFile,
   normalizeFileMimeType,
@@ -18,6 +17,40 @@ import { getResponseSettings } from "@/lib/storage/response-settings.storage";
 import { publishSyncHeartbeat } from "@/lib/storage/sync-heartbeat";
 import { useApiKeys } from "./useApiKeys";
 import { useModes } from "./useModes";
+
+const RECENT_CONTEXT_MESSAGE_COUNT = 6;
+const LONG_TERM_SUMMARY_MAX_CHARS = 1200;
+
+type SubmitMessageOptions = {
+  rapid?: boolean;
+  reasoning_effort?: string;
+  web_search?: boolean;
+  visibleText?: string;
+  hiddenContext?: string;
+  systemState?: string;
+  suppressVisibleUserMessage?: boolean;
+};
+
+const compactText = (value: string, maxLength = 220): string => {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLength) return normalized;
+  return `${normalized.slice(0, maxLength - 1).trimEnd()}...`;
+};
+
+const buildLongTermSummary = (messages: ChatMessage[]): string => {
+  const visibleMessages = messages.filter(
+    (message) => !message.ui_hidden && message.content.trim().length > 0,
+  );
+  if (visibleMessages.length === 0) return "";
+
+  return compactText(
+    visibleMessages
+      .slice(-10)
+      .map((message) => `${message.role}: ${compactText(message.content)}`)
+      .join("\n"),
+    LONG_TERM_SUMMARY_MAX_CHARS,
+  );
+};
 
 export const useCompletion = (sessionId?: string | null) => {
   const { systemPrompt, selectedAIProvider } = useApp();
@@ -36,6 +69,7 @@ export const useCompletion = (sessionId?: string | null) => {
   const [meetingContextFiles, setMeetingContextFiles] = useState<AttachedFile[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [conversationHistory, setConversationHistory] = useState<ChatMessage[]>([]);
+  const [conversationSummary, setConversationSummary] = useState("");
   const [conversationTitle, setConversationTitle] = useState<string | null>(null);
   const [metadata, setMetadata] = useState<Record<string, unknown> | null>(null);
   const titleGeneratedRef = useRef(false);
@@ -54,6 +88,7 @@ export const useCompletion = (sessionId?: string | null) => {
     setMeetingContextFiles([]);
     setCurrentConversationId(null);
     setConversationHistory([]);
+    setConversationSummary("");
     setConversationTitle(null);
     setMetadata(null);
   }, []);
@@ -67,7 +102,11 @@ export const useCompletion = (sessionId?: string | null) => {
   }, []);
 
   const submitMessage = useCallback(
-    async (messageText?: string, extraFiles?: AttachedFile[], options?: { rapid?: boolean; reasoning_effort?: string; web_search?: boolean }) => {
+    async (
+      messageText?: string,
+      extraFiles?: AttachedFile[],
+      options?: SubmitMessageOptions,
+    ) => {
       const text = messageText || input;
       // Merge state attachedFiles with any directly-provided extraFiles
       const allFiles = [...attachedFiles, ...(extraFiles || [])];
@@ -80,6 +119,26 @@ export const useCompletion = (sessionId?: string | null) => {
       const isRapid = options?.rapid === true;
       const reasoningEffort = options?.reasoning_effort;
       const webSearch = options?.web_search;
+      const visibleText = options?.visibleText ?? text;
+      const hiddenContext = options?.hiddenContext?.trim();
+      const systemState = options?.systemState?.trim();
+      const suppressVisibleUserMessage =
+        options?.suppressVisibleUserMessage === true;
+      const modelText = [
+        text.trim(),
+        hiddenContext
+          ? `[Current transcript]\n${hiddenContext}\n[End current transcript]`
+          : "",
+        systemState ? `[System state]\n${systemState}\n[End system state]` : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+
+      // Cancel any in-flight completion before starting a new one, so a
+      // superseding turn (a follow-up question) replaces the current answer
+      // instead of stacking a second one. The aborted stream throws AbortError
+      // (swallowed in the catch below) and never appends an assistant message.
+      abortControllerRef.current?.abort();
 
       setIsLoading(true);
       setError(null);
@@ -91,7 +150,8 @@ export const useCompletion = (sessionId?: string | null) => {
       const userMessage: ChatMessage = {
         id: generateId(),
         role: "user",
-        content: text,
+        content: suppressVisibleUserMessage ? modelText : visibleText || text,
+        ui_hidden: suppressVisibleUserMessage,
         timestamp: Date.now(),
         attachedFiles: allFiles.length > 0 ? [...allFiles] : undefined,
       };
@@ -114,7 +174,7 @@ export const useCompletion = (sessionId?: string | null) => {
         ? {
             role: "user" as const,
             content:
-              "[Persistent meeting context]\n" +
+              "[Persistent meeting context - use this as authoritative background for every answer]\n" +
               (persistentContextText ||
                 "Use the attached persistent meeting context files for this response.") +
               "\n[End persistent meeting context]",
@@ -133,7 +193,7 @@ export const useCompletion = (sessionId?: string | null) => {
           ...(persistentContextMessage ? [persistentContextMessage] : []),
           {
           role: "user" as const,
-          content: text,
+          content: modelText,
           attached_files: allFiles.map((f) => ({
             name: f.name,
             type: f.type,
@@ -145,14 +205,10 @@ export const useCompletion = (sessionId?: string | null) => {
       } else {
         // Normal mode: full context window with smart attachment trimming
         const history = conversationHistory;
-        const total = history.length;
-        const windowStart = Math.max(0, total - MAX_CONTEXT_MESSAGES);
-        const recentHistory = history.slice(windowStart);
-
-        const droppedCount = total - recentHistory.length;
-        const contextPrefix = droppedCount > 0
-          ? `[Context: ${droppedCount} earlier messages omitted for brevity]\n\n`
-          : "";
+        const recentHistory = history.slice(-RECENT_CONTEXT_MESSAGE_COUNT);
+        const olderHistory = history.slice(0, -RECENT_CONTEXT_MESSAGE_COUNT);
+        const summary = buildLongTermSummary(olderHistory);
+        setConversationSummary(summary);
 
         messages = recentHistory.map((msg, idx) => {
           const files = msg.attachedFiles || msg.attached_files || [];
@@ -171,17 +227,24 @@ export const useCompletion = (sessionId?: string | null) => {
           };
         });
 
-        if (contextPrefix && messages.length > 0) {
-          messages[0] = { ...messages[0], content: contextPrefix + messages[0].content };
+        if (summary) {
+          messages.unshift({
+            role: "system",
+            content:
+              "[Long-term conversation summary]\n" +
+              summary +
+              "\n[End long-term conversation summary]",
+            attached_files: [],
+          });
         }
 
-        if (persistentContextMessage) {
-          messages.unshift(persistentContextMessage);
-        }
+        // Keep persistent context immediately before the latest user prompt so it
+        // remains high-salience for the model and survives attachment trimming.
+        if (persistentContextMessage) messages.push(persistentContextMessage);
 
         messages.push({
           role: "user" as const,
-          content: text,
+          content: modelText,
           attached_files: allFiles.map((f) => ({
             name: f.name,
             type: f.type,
@@ -297,7 +360,7 @@ export const useCompletion = (sessionId?: string | null) => {
               const convTitle = (doneData.conversation_title as string) || "";
               const isUntitled = !convTitle || convTitle === "Untitled";
               if (isUntitled && !titleGeneratedRef.current && convId) {
-                const userMsgs = updated.filter((m) => m.role === "user");
+                const userMsgs = updated.filter((m) => m.role === "user" && !m.ui_hidden);
                 // Trigger when: 2+ user messages, OR 1st message is long enough (>50 chars)
                 const shouldGenerate = userMsgs.length >= 2 || (userMsgs.length === 1 && userMsgs[0].content.length > 50);
                 if (shouldGenerate) {
@@ -519,6 +582,9 @@ export const useCompletion = (sessionId?: string | null) => {
 
       setCurrentConversationId(conversationId);
       setConversationHistory(msgs);
+      setConversationSummary(
+        buildLongTermSummary(msgs.slice(0, -RECENT_CONTEXT_MESSAGE_COUNT)),
+      );
       setResponse("");
       setError(null);
       setInput("");
@@ -532,6 +598,7 @@ export const useCompletion = (sessionId?: string | null) => {
   const startNewConversation = useCallback(() => {
     setCurrentConversationId(null);
     setConversationHistory([]);
+    setConversationSummary("");
     setConversationTitle(null);
     setResponse("");
     setReasoningContent("");
@@ -559,6 +626,7 @@ export const useCompletion = (sessionId?: string | null) => {
     meetingContextFiles,
     currentConversationId,
     conversationHistory,
+    conversationSummary,
     conversationTitle,
     metadata,
     submitMessage,

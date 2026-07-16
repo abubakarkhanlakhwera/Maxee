@@ -237,25 +237,25 @@ function PromoCodeTableRow({
   busy: boolean;
 }) {
   return (
-    <tr className="border-b border-white/8 text-sm text-zinc-200 transition-colors hover:bg-white/[0.03]">
-      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#f8d9a4]">
+    <tr className="border-b border-[#eef1f5] text-sm text-[#111827] transition-colors hover:bg-[#f8fafc]">
+      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0f172a]">
         {promo.code}
       </td>
-      <td className="px-4 py-3 text-zinc-300">{promo.description || "-"}</td>
-      <td className="px-4 py-3 text-xs text-zinc-300">{promo.feature_key || "analytics"}</td>
-      <td className="px-4 py-3 text-xs text-zinc-300">
-        {promo.assigned_email || promo.assigned_user_id || "unassigned legacy code"}
+      <td className="px-4 py-3 text-[#4b5563]">{promo.description || "-"}</td>
+      <td className="px-4 py-3 text-xs text-[#4b5563]">{promo.feature_key || "analytics"}</td>
+      <td className="px-4 py-3 text-xs text-[#4b5563]">
+        {promo.assigned_email || promo.assigned_user_id || "any signed-in user"}
       </td>
-      <td className="px-4 py-3 font-semibold text-white">{promo.redemption_count}</td>
+      <td className="px-4 py-3 font-semibold text-[#111827]">{promo.redemption_count}</td>
       <td className="px-4 py-3">{promo.max_redemptions ?? "unlimited"}</td>
-      <td className="px-4 py-3 text-xs text-zinc-300">
+      <td className="px-4 py-3 text-xs text-[#4b5563]">
         {promo.grant_duration_days
           ? `${promo.grant_duration_days} days`
           : promo.grant_expires_at
             ? formatDate(promo.grant_expires_at)
             : "no expiry"}
       </td>
-      <td className="px-4 py-3 text-xs text-zinc-300">{formatDate(promo.expires_at)}</td>
+      <td className="px-4 py-3 text-xs text-[#4b5563]">{formatDate(promo.expires_at)}</td>
       <td className="px-4 py-3">
         <StatusPill active={promo.is_active} />
       </td>
@@ -264,7 +264,7 @@ function PromoCodeTableRow({
           type="button"
           onClick={() => onToggle(promo.id, !promo.is_active)}
           disabled={busy}
-          className="rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-zinc-100 transition-colors hover:border-[#8fc6f2]/35 hover:bg-[#8fc6f2]/10 disabled:cursor-not-allowed disabled:opacity-70"
+          className="rounded-lg border border-[#d8dde5] bg-white px-3 py-1.5 text-xs font-semibold text-[#111827] transition-colors hover:border-[#8fc6f2] hover:bg-[#eff8ff] disabled:cursor-not-allowed disabled:opacity-70"
         >
           {promo.is_active ? "Disable" : "Enable"}
         </button>
@@ -651,6 +651,7 @@ export default function AdminPage() {
   const [supportBusyId, setSupportBusyId] = useState<number | null>(null);
   const [supportReplies, setSupportReplies] = useState<Record<number, string>>({});
   const [releaseBusy, setReleaseBusy] = useState(false);
+  const [promoBusy, setPromoBusy] = useState(false);
 
   const [promoForm, setPromoForm] = useState({
     code: "",
@@ -847,46 +848,51 @@ export default function AdminPage() {
 
     setNotice("");
     setDashboardError("");
+    setPromoBusy(true);
 
-    const response = await fetch("/api/admin/promo", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${session.access_token}`,
-      },
-      body: JSON.stringify({
-        code: promoForm.code,
-        description: promoForm.description || undefined,
-        assignedEmail: promoForm.assignedEmail || null,
-        assignedUserId: promoForm.assignedUserId || null,
-        maxRedemptions: Number.isFinite(maxRedemptions) ? maxRedemptions : null,
-        grantDurationDays: Number.isFinite(grantDurationDays)
-          ? grantDurationDays
-          : null,
-        grantExpiresAt: promoForm.grantExpiresAt || null,
-        expiresAt: promoForm.expiresAt || null,
-        isActive: true,
-      }),
-    });
+    try {
+      const response = await fetch("/api/admin/promo", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          code: promoForm.code,
+          description: promoForm.description || undefined,
+          assignedEmail: promoForm.assignedEmail || null,
+          assignedUserId: promoForm.assignedUserId || null,
+          maxRedemptions: Number.isFinite(maxRedemptions) ? maxRedemptions : null,
+          grantDurationDays: Number.isFinite(grantDurationDays)
+            ? grantDurationDays
+            : null,
+          grantExpiresAt: promoForm.grantExpiresAt || null,
+          expiresAt: promoForm.expiresAt || null,
+          isActive: true,
+        }),
+      });
 
-    const payload = (await response.json()) as AdminResponse<unknown>;
-    if (!response.ok) {
-      setDashboardError(payload.error || "Failed to save promo code.");
-      return;
+      const payload = (await response.json()) as AdminResponse<unknown>;
+      if (!response.ok) {
+        setDashboardError(payload.error || "Failed to save promo code.");
+        return;
+      }
+
+      setPromoForm({
+        code: "",
+        description: "",
+        assignedEmail: "",
+        assignedUserId: "",
+        maxRedemptions: "",
+        grantDurationDays: "",
+        grantExpiresAt: "",
+        expiresAt: "",
+      });
+      setNotice("Promo code saved successfully.");
+      await fetchDashboard(session.access_token);
+    } finally {
+      setPromoBusy(false);
     }
-
-    setPromoForm({
-      code: "",
-      description: "",
-      assignedEmail: "",
-      assignedUserId: "",
-      maxRedemptions: "",
-      grantDurationDays: "",
-      grantExpiresAt: "",
-      expiresAt: "",
-    });
-    setNotice("Promo code saved successfully.");
-    await fetchDashboard(session.access_token);
   };
 
   const handlePromoToggle = async (promoId: string, nextActive: boolean) => {
@@ -1053,7 +1059,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={signingIn}
-                className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.03] px-5 py-2.5 text-sm font-semibold text-white/90 transition-colors hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-70"
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#d8dde5] bg-white px-5 py-2.5 text-sm font-semibold text-[#111827] shadow-sm transition-colors hover:bg-[#f7f8fa] disabled:cursor-not-allowed disabled:opacity-70"
               >
                 <KeyRound className="h-4 w-4" />
                 Sign in with Google
@@ -1201,7 +1207,7 @@ export default function AdminPage() {
             <SectionHeader
               icon={UploadCloud}
               title="Windows release management"
-              description="Paste a Google Drive or direct HTTPS MSI link. The public download CTA redirects to the active stable release."
+              description="Paste a versioned direct HTTPS MSI link. The public download CTA redirects to the active stable release."
             />
 
             <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_360px]">
@@ -1239,11 +1245,11 @@ export default function AdminPage() {
                 </label>
 
                 <label className="flex flex-col gap-2 text-sm text-zinc-300 md:col-span-2">
-                  Google Drive or direct HTTPS MSI link
+                  Versioned direct HTTPS MSI link
                   <input
                     required
                     type="url"
-                    placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
+                    placeholder="https://www.maxee.app/downloads/v0.1.0/maxee_0.1.0_x64_en-US.msi"
                     value={releaseForm.fileUrl}
                     onChange={(event) =>
                       setReleaseForm((prev) => ({
@@ -1352,11 +1358,13 @@ export default function AdminPage() {
                 <p className="font-semibold text-neutral-950">Strict naming convention</p>
                 <p className="mt-2 leading-6">
                   Version must be vMAJOR.MINOR.PATCH. MSI filename must be
-                  maxee_MAJOR.MINOR.PATCH_x64_en-US.msi.
+                  maxee_MAJOR.MINOR.PATCH_x64_en-US.msi. Public installers should
+                  use a versioned maxee.app URL, not a file-sharing page.
                 </p>
                 <div className="mt-4 rounded-xl border border-[#e4e7ec] bg-white p-3 font-mono text-xs text-neutral-700">
                   v0.1.0<br />
-                  maxee_0.1.0_x64_en-US.msi
+                  maxee_0.1.0_x64_en-US.msi<br />
+                  /downloads/v0.1.0/maxee_0.1.0_x64_en-US.msi
                 </div>
                 {dashboard.activeRelease ? (
                   <div className="mt-5">
@@ -1386,11 +1394,11 @@ export default function AdminPage() {
             <SectionHeader
               icon={KeyRound}
               title="Create analytics access code"
-              description="Assign every code by email or Supabase user ID. The desktop app activates analytics only after the matching signed-in user redeems it."
+              description="Create a general code for any signed-in user, or bind it to one email or Supabase user ID."
             />
 
             <form onSubmit={handlePromoSave} className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
                 Promo code
                 <input
                   name="code"
@@ -1405,7 +1413,7 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
                 Max redemptions (optional)
                 <input
                   name="maxRedemptions"
@@ -1423,7 +1431,7 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300 md:col-span-2">
+              <label className="flex flex-col gap-2 text-sm text-[#374151] md:col-span-2">
                 Description (optional)
                 <input
                   name="description"
@@ -1440,8 +1448,8 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
-                Assigned email
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
+                Assigned email (optional)
                 <input
                   name="assignedEmail"
                   type="email"
@@ -1457,8 +1465,8 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
-                Assigned Supabase user ID
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
+                Assigned Supabase user ID (optional)
                 <input
                   name="assignedUserId"
                   placeholder="00000000-0000-0000-0000-000000000000"
@@ -1473,7 +1481,7 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
                 Grant duration days (optional)
                 <input
                   name="grantDurationDays"
@@ -1491,7 +1499,7 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
                 Grant expires at (optional)
                 <input
                   name="grantExpiresAt"
@@ -1507,7 +1515,7 @@ export default function AdminPage() {
                 />
               </label>
 
-              <label className="flex flex-col gap-2 text-sm text-zinc-300">
+              <label className="flex flex-col gap-2 text-sm text-[#374151]">
                 Code expires at (optional)
                 <input
                   name="expiresAt"
@@ -1526,9 +1534,10 @@ export default function AdminPage() {
               <div className="flex items-end">
                 <button
                   type="submit"
+                  disabled={promoBusy}
                   className="inline-flex w-full items-center justify-center rounded-xl border border-[#8fc6f2]/40 bg-[#223a52] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_28px_rgba(143,198,242,0.12)] transition-colors hover:bg-[#2b4a67] sm:w-auto"
                 >
-                  Save promo code
+                  {promoBusy ? "Saving code..." : "Save promo code"}
                 </button>
               </div>
             </form>
@@ -1538,20 +1547,20 @@ export default function AdminPage() {
             <SectionHeader
               icon={Ticket}
               title="Promo codes"
-              description="Manage redeemable analytics codes and quickly disable access campaigns when needed."
+              description="Manage redeemable analytics codes. Disabling a code also disables analytics entitlements granted by that code."
             />
             {dashboard.promoCodes.length === 0 ? (
               <div className="mt-4">
                 <EmptyState
                   icon={Ticket}
                   title="No analytics access codes yet"
-                  description="Create a code above to assign analytics access to a specific Supabase user ID or email."
+                  description="Create a general code for any signed-in user, or bind one to a specific Supabase user ID or email."
                 />
               </div>
             ) : (
               <div className={`${panelClass} mt-4 overflow-x-auto rounded-2xl`}>
                 <table className="min-w-full border-collapse">
-                  <thead className="bg-white/[0.04] text-left text-xs uppercase tracking-wide text-zinc-400">
+                  <thead className="bg-[#f8fafc] text-left text-xs uppercase tracking-wide text-[#667085]">
                     <tr>
                       <th className="px-4 py-3">Code</th>
                       <th className="px-4 py-3">Description</th>

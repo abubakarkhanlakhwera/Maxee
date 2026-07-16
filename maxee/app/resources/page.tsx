@@ -1,7 +1,10 @@
 import Link from "next/link";
 import Image from "next/image";
-import type { Metadata } from "next";
 import { ArrowRight, FileText, Newspaper } from "lucide-react";
+
+import { SiteFooter } from "@/components/site/SiteFooter";
+import Navbar from "@/components/ui/Navbar";
+import { createPageMetadata } from "@/lib/seo";
 
 const resourceLinks = [
   {
@@ -21,6 +24,8 @@ const resourceLinks = [
 export default function ResourcesIndexPage() {
   return (
     <main className="site-shell">
+      <Navbar />
+
       <section className="site-container pb-24 pt-28">
         <Link
           href="/"
@@ -67,11 +72,14 @@ export default function ResourcesIndexPage() {
           })}
         </section>
       </section>
+
+      <SiteFooter />
     </main>
   );
 }
 
-export const metadata: Metadata = {
+export const metadata = createPageMetadata({
   title: "Resources - maxee",
   description: "Resources from maxee: press, manifesto, docs, and downloads.",
-};
+  path: "/resources",
+});
